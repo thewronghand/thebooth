@@ -1,4 +1,4 @@
-import type { AnyLayout, BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, SlotName, Song, SmallView, SquareView, TrackerColors, VideoBackground, WideView } from '@/lib/api'
+import type { AnyLayout, BoxTone, ExportDefaults, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, SlotName, Song, SmallView, SquareView, TrackerColors, VideoBackground, WideView } from '@/lib/api'
 import { landscapeOutlines, type OutlinesOff } from './outlines'
 import { portraitPatch, portraitSettings, type PortraitSettings } from './portraitSettings'
 import { keptColors } from './trackerColors'
@@ -28,6 +28,7 @@ export interface MonitorSettings {
   outlinesOff?: OutlinesOff
   screenTheme?: ScreenTheme
   screenDots?: boolean
+  lyrics?: boolean
 }
 
 export interface EditorSettings extends MonitorSettings {
@@ -46,7 +47,7 @@ export function selectedBackground(choice: VideoBackground | null | undefined, v
   return selected
 }
 
-export function initialMonitorSettings(song: Song): EditorSettings {
+export function initialMonitorSettings(song: Pick<Song, 'source' | 'background'> & { export_defaults: Partial<ExportDefaults> | null }): EditorSettings {
   const video = Boolean(song.source?.video); const image = Boolean(song.background)
   let background: VideoBackground
   const slots = visualizerSlots(song.export_defaults)

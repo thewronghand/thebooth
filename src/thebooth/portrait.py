@@ -56,7 +56,7 @@ _NOTHING_CHOSEN = PortraitSettings()
 
 @dataclass(frozen=True)
 class PortraitScreen:
-    """폰용 연습 파일에 담을 세로 화면. 음표가 없으면 비주얼라이저가 없다."""
+    """폰용 연습 파일과 세로 MP4에 쓸 화면. 음표가 없으면 비주얼라이저가 없다."""
 
     layout: ScreenLayout
     visualizer: Slots | None

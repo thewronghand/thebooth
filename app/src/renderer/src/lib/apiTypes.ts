@@ -144,7 +144,7 @@ export interface PortraitDefaults {
 }
 export interface PreviewAreas { lyrics: LayerBox; pictures: LayerBox[]; slots: VisualizerBoxes }
 export interface PreviewPeak { reduction_db: number }
-export interface PreviewSubtitles { ass: string; overflow: number; areas: PreviewAreas; layout?: SceneLayout; words?: LyricWord[] }
+export interface PreviewSubtitles { ass: string; overflow: number; areas: PreviewAreas; layout?: SceneLayout; frame?: VideoFrame; words?: LyricWord[] }
 export interface PreviewVideoReady { ready: true }
 export interface PreviewVideoResult { song_id: string; ready: true }
 export interface ProjectPath { path: string }
@@ -215,7 +215,14 @@ export interface SoundStereo { rate: number; left: string; right: string }
 export type SoundTone = [number, number, number]
 export interface SoundWave { rate: number; data: string }
 export interface SourceSound { bands?: SoundBands; wave?: SoundWave; levels?: SoundBands; pan?: SoundBands; stereo?: SoundStereo; hits?: SoundHit[]; tones?: SoundTone[] }
-export interface SplitSlots { second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView }
+export interface SplitSlots {
+  second_view?: SquareView
+  third_view?: SmallView
+  fourth_view?: SmallView
+  fifth_view?: SmallView
+  sixth_view?: SmallView
+  sixth_source?: 'vocals' | 'mr' | 'both'
+}
 export type SquareView = 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_ink' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'keys'
 export type StageStatus = 'none' | 'ready' | 'stale'
 export interface StyleColors { smooth: string; dots: string; rpg: string }
@@ -261,6 +268,7 @@ export type TrackerColors = Partial<Record<TrackerSlot, TrackerColor>>
 export type TrackerSlot = 'square' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth'
 export interface UnreadableSong { id: string; title: string; added_at: null; status: SongStatus; has_lyrics: false; unreadable: true; job: null }
 export interface Variant { key: number; gender: Gender }
+export interface VideoFrame { size: [number, number]; kept: [number, number, number, number]; placed: [number, number, number, number] }
 export interface VisualizerBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox; fifth?: LayerBox; sixth?: LayerBox }
 export interface VisualizerFrameSpec extends VisualizerScene, SplitSlots {
   id: string

@@ -16,7 +16,7 @@ import { useMonitorFullscreen } from './useMonitorFullscreen'
 import { createSubtitleRenderer, type SubtitleFontCache, type SubtitleFonts } from './subtitleRenderer'
 import { drawnSources, splitLayout, type MonitorSettings } from './monitorSettings'
 import { PictureCloseup, VideoEcho } from './PictureCloseup'
-import { boxPlace, picturePlace } from './picturePlace'
+import { boxPlace, framePlace, picturePlace } from './picturePlace'
 import { PickButtons } from './PickButtons'
 import type { PickedArea } from './useAreaPick'
 import { filledSlots, screenFiles, withoutFilledViews, type SlotFiles, type SlotRecords } from './slotMedia'
@@ -58,6 +58,7 @@ interface Props {
   backgroundRevision?: number
   canvas?: string
   fill?: boolean
+  still?: boolean
   onPick?: (area: PickedArea) => void
   followVideo?: (player: HTMLVideoElement, time: number, playing: boolean) => void
 }
@@ -78,7 +79,7 @@ export function MonitorPlaceholder({ busy }: { busy: boolean }) {
   </div>
 }
 
-export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0, canvas, fill = false, onPick, followVideo = seekToClock }: Props) {
+export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0, canvas, fill = false, still = false, onPick, followVideo = seekToClock }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const renderer = useRef<JASSUB | null>(null)
@@ -113,6 +114,8 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   const place = picturePlace(shown, layout !== undefined && preview === null && previewError === null)
   const closeup = shown?.media?.closeup && covers.closeup ? undefined : shown?.closeup
   const videoReady = settings.background === 'source' && song.preview_video === 'ready'
+  const cut = still && upright ? preview?.frame : undefined
+  const seekStill = still ? { at: position, onSeeked: () => void drawRef.current() } : undefined
   const stageStyle = layout || shown ? stageColor(preview, latestPreview, canvas, previewError !== null) : STAGE_STYLE
 
   async function drawSubtitles(): Promise<void> {
@@ -185,18 +188,18 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
   }, [position, ass, audio, playing, drawRef, followVideo])
 
   const shapes = upright ? PORTRAIT : LANDSCAPE
-  return <div ref={frame} className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : 'contents'}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? shapes.fullscreen : fill ? shapes.fill : shapes.stage} stage group text-white`} style={stageStyle}>
+  return <div ref={frame} className={fullscreen ? 'fixed inset-0 z-50 flex items-center justify-center bg-black' : cut ? 'relative h-full w-full overflow-hidden' : 'contents'} style={cut && stageStyle}><div ref={stage} role="region" aria-label="영상 미리보기" data-testid="editor-monitor-stage" className={`${fullscreen ? shapes.fullscreen : cut ? 'absolute overflow-hidden text-sm' : fill ? shapes.fill : shapes.stage} stage group text-white`} style={cut ? { ...stageStyle, ...framePlace(cut, shown?.name) } : stageStyle}>
     {videoReady && <video ref={video} muted playsInline preload="auto" src={api.previewVideoUrl(song.id)} className="absolute inset-0 h-full w-full object-cover object-center" style={place} />}
     {settings.background === 'image' && <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className="absolute inset-0 h-full w-full object-cover object-center" style={place} />}
     {closeup && settings.background === 'image' && <PictureCloseup closeup={closeup} layout={shown?.name}>{(className, style) => <img key={backgroundRevision} src={api.previewBackgroundUrl(song.id)} alt="" className={className} style={style} />}</PictureCloseup>}
     {closeup && settings.background === 'source' && <PictureCloseup closeup={closeup} layout={shown?.name} {...STAGE_STYLE}>{(className, style) => videoReady && <VideoEcho video={video} className={className} style={style} />}</PictureCloseup>}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className={`absolute inset-0 flex flex-col items-center justify-center gap-2 ${shown ? 'text-center text-xs [&_button]:whitespace-normal' : ''}`} style={{ ...(shown?.picture && boxPlace(shown.picture, shown.name)), ...STAGE_STYLE }}><div className={`flex flex-col items-center gap-2 ${shown?.ruled ? 'relative z-10 bg-inherit' : onPick ? 'relative z-10' : ''}`}>{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div></div>}
-    {filledSlots(backdrops).length > 0 && <SlotMediaView api={api} songId={song.id} files={backdrops} places={upright ? shown?.media : scene?.data.boxes} layout={shown?.name} playing={playing} players={slotPlayers} />}
+    {filledSlots(backdrops).length > 0 && <SlotMediaView api={api} songId={song.id} files={backdrops} places={upright ? shown?.media : scene?.data.boxes} layout={shown?.name} playing={playing} players={slotPlayers} still={seekStill} />}
     {live && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} split={heard} layout={layout} shownLayout={shown?.name} slots={preview?.areas?.slots} boxTone={settings.boxTone} background={settings.boxTone === 'auto' || layout ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} theme={settings.screenTheme} dots={settings.screenDots} outlinesOff={settings.outlinesOff} words={words} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}${backdropRevision(backdrops)}`} trackers={trackers} audio={audio} drawRef={liveDraw} onArrival={fill ? undefined : setArrival} onShown={setScene} />}
-    <SlotMediaView api={api} songId={song.id} files={covers} places={shown?.media} layout={shown?.name} playing={playing} />
+    <SlotMediaView api={api} songId={song.id} files={covers} places={shown?.media} layout={shown?.name} playing={playing} still={seekStill} />
     {previewable && latestPreview !== null && latestPreview.ass !== null && <SubtitleCanvas key={`${song.id}-${latestPreview.style}-${rendererAttempt}`} api={api} ass={latestPreview.ass} layout={latestPreview.layout?.name} stale={preview === null} style={latestPreview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); return drawRef.current() }} />}
     {onPick && !fullscreen && <PickButtons areas={preview?.areas} layout={preview ? shown?.name : layout} scene={scene} files={upright ? covers : undefined} onPick={onPick} />}
-    {((previewable && (previewError || (visualizer && liveError))) || fullscreenError) && <p role="status" className="absolute bottom-1 left-1 right-1 rounded bg-black/80 p-1 text-xs">{fullscreenError ?? previewError ?? liveError}</p>}
+    {((previewable && (previewError || (visualizer && liveError))) || fullscreenError) && <p role="status" className={`absolute ${cut ? 'bottom-[5%]' : 'bottom-1'} left-1 right-1 rounded bg-black/80 p-1 text-xs`}>{fullscreenError ?? previewError ?? liveError}</p>}
     {!fill && <div className="absolute right-1 top-1 z-10 rounded bg-black/50 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"><IconAction label={fullscreen ? '전체 화면 끝내기' : '전체 화면'} icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} inverse quiet onClick={toggleFullscreen} /></div>}
   </div></div>
 }

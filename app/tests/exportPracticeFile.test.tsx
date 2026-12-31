@@ -21,7 +21,7 @@ describe('내보내기의 폰용 연습 파일', () => {
   it('형식으로 고르고 끌 수 있고 요청에 그대로 담긴다', () => {
     expect(toggleFormat(['mp3'], 'boothplay', true)).toEqual(['mp3', 'boothplay'])
     expect(toggleFormat(['mp3', 'boothplay'], 'mp3', false)).toEqual(['boothplay'])
-    expect(exportRequest(form({ formats: ['boothplay'] }), 'smooth').formats).toEqual(['boothplay'])
+    expect(exportRequest(form({ formats: ['boothplay'] }), 'smooth', 'landscape').formats).toEqual(['boothplay'])
     expect(initialExport(exportDefaults({ formats: ['boothplay'] })).formats).toEqual(['boothplay'])
     expect(screenText(draw(form({ formats: ['mp3'] })))).toContain('폰용 연습 파일')
   })

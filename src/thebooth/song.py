@@ -21,7 +21,7 @@ from thebooth.slot_media import LandscapeFiles, PortraitFiles
 from thebooth.subtitle_look import SubtitleExtras
 from thebooth.tone import Tone, ToneChoice
 from thebooth.tracker_color import LandscapeColors, TrackerColors
-from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
+from thebooth.video_options import IMAGE_EXTENSIONS, Orientation, Resolution
 from thebooth.visualizer.common import (
     DEFAULT_SOURCE,
     ScreenTheme,
@@ -336,12 +336,14 @@ class ScreenSettings(StrictModel):
 
 
 class ExportRequest(ExportSettings):
-    """내보내기 요청. 그림체는 앱이 화면 테마와 앱 테마에서 정해 보내고 곡에 저장하지 않는다."""
+    """내보내기 요청. 앱이 테마에서 정한 그림체와 MP4의 방향은 곡에 저장하지 않는다."""
 
     visualizer_style: VisualizerStyle = "smooth"
+    orientation: Orientation = "landscape"
 
     def settings(self) -> ExportSettings:
-        return ExportSettings.model_validate(self.model_dump(exclude={"visualizer_style"}))
+        chosen = self.model_dump(exclude={"visualizer_style", "orientation"})
+        return ExportSettings.model_validate(chosen)
 
 
 def without_legacy_style(defaults: dict[str, object]) -> dict[str, object]:

@@ -4,6 +4,10 @@ import type { Song } from '@/lib/api'
 
 interface Options { visible: boolean; busy: boolean; makeOpen: boolean; onStartProxy?: () => Promise<boolean> }
 
+export function lastProxyFailed(song: Pick<Song, 'job' | 'last_proxy_job'>): boolean {
+  return !song.job && (song.last_proxy_job?.status === 'failed' || song.last_proxy_job?.status === 'cancelled')
+}
+
 export function useAutoProxy(song: Song, { visible, busy, makeOpen, onStartProxy }: Options): { failed: boolean; retry: () => void } {
   const [proxyFailureCycle, setProxyFailureCycle] = useState<string | null>(null)
   const proxyAttempted = useRef(false)
@@ -25,7 +29,7 @@ export function useAutoProxy(song: Song, { visible, busy, makeOpen, onStartProxy
     void onStartProxy().then((started) => { if (proxyCycle.current === workCycle) setProxyFailureCycle(started ? null : workCycle) })
   }
   return {
-    failed: song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || Boolean(!song.job && song.last_proxy_job && (song.last_proxy_job.status === 'failed' || song.last_proxy_job.status === 'cancelled'))),
+    failed: song.preview_video !== 'ready' && (proxyFailureCycle === workCycle || lastProxyFailed(song)),
     retry
   }
 }

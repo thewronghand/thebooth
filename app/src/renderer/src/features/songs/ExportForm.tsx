@@ -1,4 +1,4 @@
-import { Badge, Button, Checkbox, DecimalInput, Input, Radio, Select, Slider, type SelectOption } from '@thewrong/ui'
+import { Badge, Button, Checkbox, DecimalInput, Input, Radio, SegmentedControl, Select, Slider, type SelectOption } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import { useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
@@ -8,14 +8,13 @@ import { ReasonButton } from '@/components/ReasonButton'
 import { Spinner } from '@/components/Spinner'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { TASTE_SECONDS } from '@/features/editor/tasteSegment'
-import { splitLayout } from '@/features/editor/monitorSettings'
-import { subtitlesDrawOutlines } from '@/features/editor/outlines'
-import { LAYOUT_NAMES, splitViews, visualizerLabel, visualizerSlots } from '@/features/editor/visualizer'
 import { visualizerStyle } from '@/features/theme/visualizerStyle'
 import type { WriteHelp } from '@/lib/folderCheck'
-import type { Api, BoxTone, ExportRequest, ExportSettings, Gender, Model, Song, Variant } from '@/lib/api'
+import type { Api, ExportRequest, ExportSettings, Gender, Model, Orientation, Song, Variant } from '@/lib/api'
+import { ExportPreview } from './ExportPreview'
+import { videoSummary } from './exportScreen'
 import { IconAction } from './IconAction'
-import { MR_METHODS, PRACTICE_FILE_LABEL, addVariant, boxEnabled, exportProblem, exportRequest, genderFromValue, genderName, hasAlignedLyrics, hasNotes, madePerKey, removeVariant, screenProblem, screenThemeSummary, selectedBackground, showsScreen, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
+import { MR_METHODS, PRACTICE_FILE_LABEL, addVariant, exportProblem, exportRequest, genderFromValue, genderName, hasAlignedLyrics, hasNotes, madePerKey, removeVariant, screenProblem, showsScreen, signedSemitones, toggleFormat, totalSemitones, variantLabel } from './songLogic'
 import { useGuidePreview, type GuidePreviewSettings } from './useGuidePreview'
 import { bridge } from '@/lib/bridge'
 
@@ -24,7 +23,7 @@ const heading = 'text-sm font-semibold'
 const GENDER_OPTIONS: SelectOption[] = [
   { value: 'none', label: '전환 없음' }, { value: 'm2f', label: '남→여 (+5)' }, { value: 'f2m', label: '여→남 (-5)' }
 ]
-const BOX_TONES: Record<BoxTone, string> = { dark: '어두운', light: '밝은', auto: '배경에 맞춘' }
+const ORIENTATIONS = [{ value: 'landscape', label: '가로' }, { value: 'portrait', label: '세로' }] as const
 const PRACTICE_FILE_HINT = '폰 앱에서 키를 바꿔 가며 연습하는 파일로, 곡마다 하나만 만듭니다. 처음 열 때는 키 목록의 첫 번째 키로 시작합니다.'
 const NO_VARIANT: Variant = { key: 0, gender: null }
 const keepTypedMinus = (db: number): number | string => Object.is(db, -0) ? '-0' : db
@@ -53,14 +52,18 @@ interface Props {
   onExport: (form: ExportRequest) => void
   value: ExportSettings
   onChange: Dispatch<SetStateAction<ExportSettings>>
+  orientation?: Orientation
+  onOrientation?: (orientation: Orientation) => void
   actionsTarget?: HTMLElement | null
   checkFolder?: (path: string) => Promise<WriteHelp | null>
   api?: Api
   previewStart?: number
+  scene?: number
+  onRetryProxy?: () => void
   onBeforePreview?: () => void
 }
 
-export function ExportForm({ song, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm, actionsTarget, checkFolder, api, previewStart = 0, onBeforePreview }: Props) {
+export function ExportForm({ song, models, busy, exportBlocked = false, onPrepare, onExport, value: form, onChange: setForm, orientation: chosenOrientation = 'landscape', onOrientation, actionsTarget, checkFolder, api, previewStart = 0, scene = 0, onRetryProxy, onBeforePreview }: Props) {
   const [key, setKey] = useState(0)
   const [gender, setGender] = useState<Gender>(null)
   const [error, setError] = useState<string | null>(null)
@@ -75,27 +78,16 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const problem = exportProblem(song, effectiveForm, models)
   const made = song.status.separation === 'ready'
   const mp4Selected = effectiveForm.formats.includes('mp4')
+  const orientation = mp4Selected ? chosenOrientation : 'landscape'
   const mp4Locked = !mp4Selected && reason ? reason.message : null
   const practiceSelected = effectiveForm.formats.includes('boothplay')
   const practiceLocked = !practiceSelected && practiceReason ? practiceReason.message : null
   const lyricsLocked = lyricsReady ? null : song.has_lyrics ? "가사 정렬이 끝나지 않아 가사 없이 내보냅니다. 편집기 '가사' 탭에서 고칠 수 있습니다." : "가사는 편집기 '가사' 탭에서 넣을 수 있습니다."
-  const selected = selectedBackground(normalizedForm, song)
-  const backgroundLabel = selected === 'source' ? '원본 영상' : selected === 'image' ? '배경 이미지' : '단색'
-  const layout = splitLayout({ layout: form.layout, background: selected })
-  const boxed = boxEnabled(form, selected !== 'solid')
-  const boxTone = BOX_TONES[form.box_tone ?? 'dark']
-  const boxLabel = layout ? form.box_tone === 'light' || form.box_tone === 'auto' ? '라이트' : '다크' : boxed ? `${boxTone} 박스 ${form.box_opacity}%` : '박스 없음'
-  const views = { ...visualizerSlots(form), ...splitViews(layout, form) }
-  const visualizer = visualizerLabel(views)
-  const visualizerSummary = layout || boxed ? visualizer : `${visualizer}(${boxTone} 바탕 ${form.box_opacity}%)`
-  const lyricScale = form.lyric_scale ?? 100
   const total = totalSemitones({ key, gender })
   const first = form.variants[0] ?? NO_VARIANT
   const fileSuffix = form.variants.length && madePerKey(form) ? `- ${variantLabel(first)}${form.variants.length > 1 ? ` 외 ${form.variants.length - 1}개` : ''}` : null
   const guideReady = hasNotes(song)
   const withLyrics = lyricsReady && form.lyrics !== false
-  const withVisualizer = visualizer !== '' && hasNotes(song)
-  const themeSummary = layout || withLyrics || withVisualizer || form.title_card ? screenThemeSummary(form, withVisualizer || subtitlesDrawOutlines({ layout, background: selected, lyrics: withLyrics, box: boxed, views, off: form.outlines_off ?? [] })) : null
   const previewSettings = (patch: Partial<GuidePreviewSettings> = {}): GuidePreviewSettings => ({ variant: first, mr_method: form.mr_method, guide_db: form.guide_level_db, ...patch })
   async function chooseFolder(): Promise<void> {
     try {
@@ -123,7 +115,7 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
     setForm((previous) => ({ ...previous, mr_method: method }))
     preview.retune(previewSettings({ mr_method: method }))
   }
-  const exportButton = <ReasonButton type="button" disabled={busy || exportBlocked || Boolean(problem)} reason={problem} onClick={() => { preview.stop(); onExport(exportRequest(effectiveForm, visualizerStyle(form.screen_theme ?? undefined))) }}>내보내기</ReasonButton>
+  const exportButton = <ReasonButton type="button" disabled={busy || exportBlocked || Boolean(problem)} reason={problem} onClick={() => { preview.stop(); onExport(exportRequest(effectiveForm, visualizerStyle(form.screen_theme ?? undefined), orientation)) }}>내보내기</ReasonButton>
   return <section className="space-y-5">
     <fieldset disabled={busy || !made} className="space-y-5 disabled:opacity-60">
       <div className="space-y-2">
@@ -137,9 +129,11 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
         </div>
         {reason?.settings && <p className="text-xs text-slate-500"><Button type="button" appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button></p>}
       </div>
-      <fieldset disabled={!showsScreen(effectiveForm)} aria-label="영상 설정" className="space-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
+      <fieldset disabled={!showsScreen(effectiveForm)} aria-label="영상 설정" className="space-y-2 rounded-xl bg-slate-50 px-4 py-3 text-sm disabled:opacity-50">
+        <LockTip fill reason={mp4Selected ? null : '영상 (MP4)를 고르면 정할 수 있습니다.'}><SegmentedControl aria-label="영상 방향" disabled={!mp4Selected} value={orientation} options={ORIENTATIONS} onValueChange={onOrientation} /></LockTip>
         <LockTip fill reason={lyricsLocked}><label className={`flex items-center gap-2 ${lyricsLocked ? 'text-slate-400' : ''}`}><Checkbox.Line size={20} checked={withLyrics} disabled={lyricsLocked !== null} onChange={(event) => setForm((previous) => ({ ...previous, lyrics: event.target.checked }))} />가사 포함</label></LockTip>
-        <p>{form.resolution.replace('x', '×')}{layout && ` · ${LAYOUT_NAMES[layout]}`} · {backgroundLabel}{(layout || withLyrics || withVisualizer) && ` · ${boxLabel}`}{themeSummary && ` · ${themeSummary}`}{withLyrics && lyricScale !== 100 && ` · 가사 ${lyricScale}%`}{withLyrics && form.ruby && song.has_ruby && ' · 루비'}{withLyrics && form.countdown && ' · 카운트다운'}{form.title_card && ' · 곡 정보 카드'}{withVisualizer && ` · ${visualizerSummary}`}</p>
+        <p>{videoSummary(song, effectiveForm, orientation)}</p>
+        {mp4Selected && !reason && api && <ExportPreview api={api} song={song} form={effectiveForm} orientation={orientation} position={scene} onRetryProxy={onRetryProxy} />}
       </fieldset>
       <div className="space-y-3"><h3 className={heading}>키 목록</h3><div className="flex items-center gap-2">
         <Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 낮추기" disabled={key <= -12} onClick={() => setKey((value) => value - 1)}>-</Button><output aria-label="키 단계" className="w-8 text-center text-sm">{signedSemitones(key)}</output><Button type="button" size="small" variant="secondary" appearance="outlined" aria-label="키 한 반음 높이기" disabled={key >= 12} onClick={() => setKey((value) => value + 1)}>+</Button>

@@ -14,7 +14,7 @@ from thebooth.video_options import Background, Closeup
 # (왼쪽, 위, 오른쪽, 아래)
 Box = tuple[float, float, float, float]
 LayoutChoice = Literal["tall", "sheet", "collage", "strip", "gauge", "scene"]
-# 폰을 세워 부를 때의 레이아웃. MP4에는 쓰지 않는다.
+# 폰을 세운 화면의 레이아웃. 폰용 연습 파일과 세로 MP4에 쓴다.
 PortraitChoice = Literal["panel", "cinema", "poster", "duo", "twin", "pillar"]
 type AnyLayout = LayoutChoice | PortraitChoice
 # 외곽선을 따로 끄는 영역. 「배경」은 그림 칸과 확대한 그림 칸을 함께 가리킨다.
@@ -442,6 +442,10 @@ _SPLITS: dict[AnyLayout, ScreenLayout] = {
 }
 # 작은 두 칸을 하나라도 쓸 때의 배치. 쓰지 않으면 그 자리를 옆 칸이 넓게 쓴다.
 _WITH_SMALL: dict[AnyLayout, ScreenLayout] = {"collage": COLLAGE_SMALL, "strip": STRIP_SMALL}
+
+
+def is_portrait(choice: AnyLayout | None) -> bool:
+    return choice in _PORTRAITS
 
 
 def choose_layout(

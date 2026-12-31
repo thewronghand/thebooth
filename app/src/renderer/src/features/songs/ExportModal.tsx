@@ -5,10 +5,11 @@ import { useRunningCloseToast } from '@/components/runningCloseToast'
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useReleaseEffect } from '@/hooks/useReleaseEffect'
-import type { Api, ExportRequest, ExportSettings, JobSnapshot, Model, Song, Variant } from '@/lib/api'
+import type { Api, ExportRequest, ExportSettings, JobSnapshot, Model, Orientation, Song, Variant } from '@/lib/api'
 import { checkFolder, type WriteHelp } from '@/lib/folderCheck'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { ExportForm } from './ExportForm'
+import { previewScene } from './ExportPreview'
 import { SongJobProgress } from './SongJobProgress'
 import { initialExport, showsScreen, unresolvedAlignmentCount } from './songLogic'
 import { initialTasteStart } from '@/features/editor/tasteSegment'
@@ -31,12 +32,15 @@ interface Props {
   api?: Api
   playhead?: { position: number; duration: number }
   onBeforePreview?: () => void
+  onRetryProxy?: () => void
 }
 
-export function ExportModal({ song, models, busy, visible, error, job, snapshot, variants, onClose, onPrepare, onCancel, onExport, api, playhead, onBeforePreview }: Props) {
+export function ExportModal({ song, models, busy, visible, error, job, snapshot, variants, onClose, onPrepare, onCancel, onExport, api, playhead, onBeforePreview, onRetryProxy }: Props) {
   const [savedFolder] = useState(() => song.export_defaults?.output_dir ?? '')
   const [form, setForm] = useState<ExportSettings>(() => ({ ...initialExport(song.export_defaults), output_dir: song.export_defaults?.output_dir_picked ? savedFolder : '', file_name: song.title, lyrics: song.has_lyrics && song.status.alignment === 'ready' ? song.export_defaults?.lyrics ?? true : false }))
   const [previewStart] = useState(() => initialTasteStart(playhead?.position ?? 0, playhead?.duration ?? 0))
+  const [scene] = useState(() => previewScene(playhead?.position ?? 0, playhead?.duration ?? 0))
+  const [orientation, setOrientation] = useState<Orientation>('landscape')
   const [defaultFolder, setDefaultFolder] = useState<string | null>(null)
   useAbortableEffect((signal) => {
     void bridge().getFolderSettings().then((settings) => settings.exportFolder ?? null, (reason: unknown) => { reportFailure('[export] 폴더 설정 읽기 실패', reason); return null }).then((folder) => {
@@ -94,7 +98,7 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
         {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
         {progress ? <SongJobProgress state={{ ...job, snapshot: exportSnapshot, error: (job.snapshot?.kind ?? song.job?.kind) === 'export' ? job.error : null }} fallback={exportSnapshot} variants={variants} onCancel={onCancel} /> : <>
           {folderHelp && <WriteHelpView help={folderHelp}><p>저장 폴더에 쓸 수 없어 내보내지 않았어요. 아래 [폴더 선택]으로 다른 폴더를 골라 주세요.</p></WriteHelpView>}
-          <ExportForm song={song} models={models} busy={busy} onPrepare={onPrepare} onExport={(value) => void exportNow(value)} value={form} onChange={setForm} actionsTarget={actions} checkFolder={api ? checkChosen : undefined} api={api} previewStart={previewStart} onBeforePreview={onBeforePreview} />
+          <ExportForm song={song} models={models} busy={busy} onPrepare={onPrepare} onExport={(value) => void exportNow(value)} value={form} onChange={setForm} orientation={orientation} onOrientation={setOrientation} actionsTarget={actions} checkFolder={api ? checkChosen : undefined} api={api} previewStart={previewStart} scene={scene} onRetryProxy={onRetryProxy} onBeforePreview={onBeforePreview} />
         </>}
       </div></AnimatedHeight>
     </Modal>

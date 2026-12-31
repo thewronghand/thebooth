@@ -40,8 +40,10 @@ class PreparedJob:
     # 가로 화면의 트래커에 깐 파일과 고른 색. 트래커를 그리는 칸만 있다
     backdrops: SlotFiles = field(default_factory=dict)
     colors: TrackerColors = field(default_factory=dict)
-    # 폰용 연습 파일을 만들 때만 있다
+    # 폰용 연습 파일이나 세로 MP4를 만들 때만 있다
     portrait: PortraitScreen | None = None
+    # MP4를 폰을 세운 화면으로 만드는지. 위의 가로 화면 자료는 연습 파일에만 쓴다
+    upright_video: bool = False
     # 칸에 넣은 사진·영상과 그 수정 시각
     slot_files: tuple[tuple[Path, int], ...] = ()
 

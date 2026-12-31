@@ -36,11 +36,12 @@ from thebooth.lyric_words import lyric_words
 from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
-from thebooth.screen_layout import OutlineArea, ScreenLayout
+from thebooth.screen_layout import MediaSlot, OutlineArea, ScreenLayout
 from thebooth.song import ExportSettings, Song, Variant, require_source
 from thebooth.stems import Stems
-from thebooth.tracker_color import TrackerPaint, TrackerSlot
-from thebooth.video_options import Backdrop, Inset, SlotLayer
+from thebooth.tracker_color import TrackerPaint
+from thebooth.video_options import SlotLayer
+from thebooth.video_screen import VideoScreen, video_screen
 from thebooth.visualizer.common import (
     Scene,
     Slots,
@@ -51,7 +52,7 @@ from thebooth.visualizer.common import (
 )
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.live import FrameRequest, FrameRequests
-from thebooth.visualizer.payload import PANEL_COLORS, media_boxes, tracker_boxes
+from thebooth.visualizer.payload import media_boxes, tracker_boxes
 from thebooth.visualizer.sound import (
     SoundNeed,
     measure_sound,
@@ -96,9 +97,11 @@ class _Export:
     stems: Stems
     guide_notes: list[Note] | None
     screen: Screen
+    # MP4로 그리는 화면
+    video: VideoScreen
     spans: dict[str, tuple[int, int]]
-    # MP4에서 트래커 뒤에 깔 파일을 칸 크기로 만들어 둔 것
-    layers: dict[TrackerSlot, SlotLayer] = field(default_factory=dict)
+    # MP4의 칸에 넣을 파일을 칸 크기로 만들어 둔 것
+    layers: dict[MediaSlot, SlotLayer] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -237,16 +240,16 @@ def _write_vocals(job: _Export, key: _Key, tmp: Path) -> None:
 
 
 def _write_subtitles(job: _Export, key: _Key, ass: Path) -> None:
-    look = subtitle_look(
+    landscape = subtitle_look(
         job.song, job.options, job.prepared, job.drawing.visualizer_style, job.screen.duration
     )
     pipeline.write_subtitles(
         ass,
         job.screen.units,
         job.screen.aligned,
-        look,
+        job.video.look(landscape, job.screen),
         overrides=job.screen.overrides,
-        visualizer=job.screen.scene,
+        visualizer=job.video.scene(job.screen),
     )
     job.reporter.check_cancelled()
     key.publish(ass, "ass", job.reporter)
@@ -257,19 +260,20 @@ def _live_layer(
     job: _Export, semitones: int, sound: Path
 ) -> AbstractContextManager[FrameRequest | None]:
     """앱이 그려 보낼 레이어 요청. 그릴 레이어가 없거나 렌더를 대신하면 None을 내는 빈 문맥."""
-    drawing, scene = job.drawing, job.screen.scene
+    drawing, scene = job.drawing, job.video.scene(job.screen)
     if drawing.live_frames is None or drawing.video_renderer is not None or scene is None:
         return nullcontext()
+    backed = {slot: job.layers[slot] for slot in tracker_slots(scene.slots) if slot in job.layers}
     request = FrameRequest(
         replace(
             scene,
             notes=transpose(scene.notes, semitones),
             sound=transpose_tones(scene.sound, semitones),
             trackers=replace(
-                scene.trackers, loops={slot: layer.seconds for slot, layer in job.layers.items()}
+                scene.trackers, loops={slot: layer.seconds for slot, layer in backed.items()}
             ),
         ),
-        shade=job.prepared.shade,
+        shade=job.video.shade,
         style=drawing.visualizer_style,
         dots=drawn_in_dots(drawing.visualizer_style, job.options.screen_dots),
         opacity=job.options.box_opacity,
@@ -281,23 +285,12 @@ def _live_layer(
 
 def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
     options, prepared, reporter = job.options, job.prepared, job.reporter
-    ass = tmp / "subtitles.ass" if subtitled(options, prepared.layout) else None
+    ass = tmp / "subtitles.ass" if subtitled(options, job.video.layout) else None
     if ass is not None:
         _write_subtitles(job, key, ass)
     reporter.message(f"{key.number}/{len(options.variants)} · {key.label} · MP4 렌더 중")
     mp4 = tmp / "video.mp4"
     start, end = job.spans["video"]
-    split = prepared.layout.split
-    inset = (
-        Inset(
-            split.picture,
-            PANEL_COLORS[job.drawing.visualizer_style][prepared.shade.first],
-            split.closeup,
-            split.gray_contrast,
-        )
-        if split is not None and split.picture is not None
-        else None
-    )
     with _live_layer(job, key.semitones, mr) as live:
         pipeline.render_video(
             ass,
@@ -306,11 +299,11 @@ def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
             prepared.ffmpeg,
             SpanProgress(reporter, key.base + start, end - start),
             job.drawing.video_renderer,
-            backdrop=Backdrop(
+            backdrop=job.video.backdrop(
                 options.resolution,
+                job.drawing.visualizer_style,
                 image=prepared.background_image,
                 source_video=job.source if prepared.background == "source" else None,
-                inset=inset,
                 slots=tuple(job.layers.values()),
             ),
             live=live,
@@ -325,7 +318,10 @@ def _export_key(job: _Export, index: int, variant: Variant) -> ExportedVariant:
     label = export_files.key_label(variant)
     reporter.message(f"{index + 1}/{len(options.variants)} · {label} · 오디오 만드는 중")
     targets = export_files.available_paths(
-        options.output_dir, options.file_name or job.song.title, variant
+        options.output_dir,
+        options.file_name or job.song.title,
+        variant,
+        upright=job.prepared.upright_video,
     )
     paths: dict[str, Path] = {}
     semitones = keys.total_semitones(variant.gender, variant.key)
@@ -353,28 +349,31 @@ def _export_key(job: _Export, index: int, variant: Variant) -> ExportedVariant:
 
 @contextmanager
 def _with_layers(job: _Export) -> Iterator[_Export]:
-    """트래커 뒤에 깔 파일을 한 번만 만들어 모든 키의 MP4에 쓴다."""
-    prepared = job.prepared
+    """칸에 넣을 파일을 한 번만 만들어 모든 키의 MP4에 쓴다."""
+    prepared, screen = job.prepared, job.video
     if (
-        not prepared.backdrops
+        not screen.files
         or "mp4" not in job.options.formats
         or job.drawing.video_renderer is not None
     ):
         yield job
         return
     assert prepared.ffmpeg is not None
-    folder, boxes = job.lib.folder(job.song.id), tracker_boxes(prepared.layout)
-    files: dict[TrackerSlot, video_slots.SlotFile] = {}
-    for slot in tracker_slots(prepared.visualizer):
-        if (media := prepared.backdrops.get(slot)) is not None:
-            path = folder / media.filename
-            files[slot] = video_slots.SlotFile(path, media.kind, boxes[slot])
+    folder = job.lib.folder(job.song.id)
+    files = {
+        slot: video_slots.SlotFile(folder / media.filename, media.kind, screen.boxes[slot])
+        for slot, media in screen.files.items()
+    }
     with export_files.work_errors():
         workspace = export_files.workspace(job.lib.cache_root)
     with workspace as work:
         with export_files.work_errors():
             layers = video_slots.prepare(
-                files, job.options.resolution, prepared.ffmpeg, Path(work), job.reporter
+                files,
+                job.options.resolution,
+                prepared.ffmpeg,
+                Path(work),
+                job.reporter,
             )
         yield replace(job, layers=layers)
 
@@ -419,9 +418,11 @@ def export(
     비주얼라이저를 고른 MP4는 `live_frames`가 있어야 한다(`video_renderer`가 렌더 전체를
     대신하는 테스트는 예외).
     """
+    drawn = video_screen(prepared)
     if (
-        prepared.visualizer
-        and "mp4" in options.formats
+        "mp4" in options.formats
+        and drawn.visualizer
+        and drawn.visualizer.used
         and drawing.live_frames is None
         and drawing.video_renderer is None
     ):
@@ -458,7 +459,8 @@ def export(
             stems=stems,
             guide_notes=guide_notes,
             screen=screen,
-            spans=key_spans(options, prepared.layout),
+            video=drawn,
+            spans=key_spans(options, drawn.layout),
         )
     ) as job:
         return _write_files(job)

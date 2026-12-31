@@ -1,5 +1,5 @@
 import { THEMES } from '@/features/theme/theme'
-import type { AlignmentIssues, ExportDefaults, ExportFormat, ExportRequest, ExportSettings, Gender, Model, Song, SongSummary, Variant, VideoBackground, VisualizerStyle } from '@/lib/api'
+import type { AlignmentIssues, ExportDefaults, ExportFormat, ExportRequest, ExportSettings, Gender, Model, Orientation, Song, SongSummary, Variant, VideoBackground, VisualizerStyle } from '@/lib/api'
 
 export function unresolvedAlignmentCount(song: SongSummary): number {
   const issues = song.alignment_issues
@@ -87,9 +87,9 @@ export function initialExport(defaults: ExportDefaults | null): ExportSettings {
   return defaults ? { ...initial, ...defaults, formats: [...(defaults.formats ?? initial.formats)], variants: (defaults.variants ?? initial.variants).map((variant) => ({ ...variant })) } : initial
 }
 
-export function exportRequest(form: ExportSettings, style: VisualizerStyle): ExportRequest {
+export function exportRequest(form: ExportSettings, style: VisualizerStyle, orientation: Orientation): ExportRequest {
   const { box, background, ...other } = form
-  return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })), file_name: form.file_name?.trim() || null, visualizer_style: style }
+  return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })), file_name: form.file_name?.trim() || null, visualizer_style: style, orientation }
 }
 
 export function screenThemeSummary({ screen_theme: theme, screen_dots: dots }: ExportSettings, withDots: boolean): string | null {
