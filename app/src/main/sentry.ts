@@ -1,4 +1,4 @@
-import { createStackParser, createTransport, type BaseTransportOptions, type Event } from '@sentry/core'
+import { createStackParser, createTransport, makeSession, type BaseTransportOptions, type Event } from '@sentry/core'
 import { ServerRuntimeClient } from '@sentry/core/server'
 import type { ErrorGpu, ErrorReport } from '@shared/errorReport'
 import { systemName } from './systemInfo'
@@ -15,7 +15,10 @@ export interface SentryOptions {
   fetch: (url: string, init: RequestInit) => Promise<Response>
 }
 
-export type SendReport = (report: ErrorReport) => void
+export interface SentrySender {
+  sendReport: (report: ErrorReport, userId: string | null) => void
+  sendLaunch: (userId: string) => void
+}
 
 function gpuContext({ name, memory_bytes: memory, driver }: ErrorGpu): Record<string, string | number> {
   return {
@@ -26,7 +29,7 @@ function gpuContext({ name, memory_bytes: memory, driver }: ErrorGpu): Record<st
   }
 }
 
-function sentryEvent(report: ErrorReport, { platform, osVersion, arch, variant }: SentryOptions): Event {
+function sentryEvent(report: ErrorReport, userId: string | null, { platform, osVersion, arch, variant }: SentryOptions): Event {
   const runtime = variant()
   const code = report.code ?? report.gpu?.code?.toString() ?? null
   const value = [code, report.note].filter(Boolean).join(' · ')
@@ -34,7 +37,7 @@ function sentryEvent(report: ErrorReport, { platform, osVersion, arch, variant }
     platform: report.source === 'engine' ? 'python' : 'javascript',
     level: report.level,
     // 외부 제약: Sentry 서버는 user.geo가 없으면 접속 IP로 국가·도시를 채워 저장한다.
-    user: { geo: {} },
+    user: { geo: {}, ...(userId ? { id: userId } : {}) },
     tags: { source: report.source, arch, ...(code ? { code } : {}), ...(runtime ? { variant: runtime } : {}) },
     contexts: { os: { name: systemName(platform), version: osVersion }, ...(report.gpu ? { gpu: gpuContext(report.gpu) } : {}) },
     exception: {
@@ -49,11 +52,13 @@ function sentryEvent(report: ErrorReport, { platform, osVersion, arch, variant }
   }
 }
 
-export function createSentrySender(options: SentryOptions): SendReport {
+export function createSentrySender(options: SentryOptions): SentrySender {
+  const release = `thebooth@${options.version}`
+  const environment = 'production'
   const client = new ServerRuntimeClient({
     dsn: options.dsn,
-    release: `thebooth@${options.version}`,
-    environment: 'production',
+    release,
+    environment,
     integrations: [],
     stackParser: createStackParser(),
     sendClientReports: false,
@@ -67,5 +72,8 @@ export function createSentrySender(options: SentryOptions): SendReport {
     })
   })
   client.init()
-  return (report) => { client.captureEvent(sentryEvent(report, options)) }
+  return {
+    sendReport: (report, userId) => { client.captureEvent(sentryEvent(report, userId, options)) },
+    sendLaunch: (userId) => { client.captureSession(makeSession({ did: userId, release, environment })) }
+  }
 }

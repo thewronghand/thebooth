@@ -3,7 +3,9 @@ import type { ReactElement, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppQuestions } from '@/features/questions/AppQuestions'
 import { QuestionWindow, type AppQuestion } from '@/features/questions/QuestionWindow'
+import { UsageSharingSetting } from '@/features/usage/UsageSharingSetting'
 import type { ErrorSharing } from '@shared/errorReport'
+import type { UsageSharing } from '@shared/usageSharing'
 import { findElement, HookHarness } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -18,10 +20,14 @@ function words(node: ReactNode): string[] {
 }
 
 let push: (state: ErrorSharing) => void = () => {}
+let pushUsage: (state: UsageSharing) => void = () => {}
 const bridge = {
   getErrorSharing: vi.fn(async (): Promise<ErrorSharing> => ({ available: true, consent: null, asking: null })),
   setErrorSharing: vi.fn(async () => ({ available: true, consent: 'on', asking: null })),
-  onErrorSharing: vi.fn((callback: (state: ErrorSharing) => void) => { push = callback; return () => {} })
+  onErrorSharing: vi.fn((callback: (state: ErrorSharing) => void) => { push = callback; return () => {} }),
+  getUsageSharing: vi.fn(async (): Promise<UsageSharing> => ({ available: false, consent: null })),
+  setUsageSharing: vi.fn(async () => ({ available: true, consent: 'on' })),
+  onUsageSharing: vi.fn((callback: (state: UsageSharing) => void) => { pushUsage = callback; return () => {} })
 }
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('window', { thebooth: bridge }) })
 
@@ -92,6 +98,49 @@ describe('동의 질문', () => {
     push({ ...asking, asking: 'renew' }); await view.flush(); await wait()
     expect(shownTitle()).toBeNull()
     expect(bridge.setErrorSharing).not.toHaveBeenCalled()
+  })
+
+  describe('사용 통계', () => {
+    const unanswered: UsageSharing = { available: true, consent: null }
+    const mainScreen = (shown: boolean) => busy.mockImplementation((selector) => shown && selector === '[data-main-screen]' ? {} : null)
+
+    it.each([['보내기', true], ['보내지 않기', false]] as const)('정한 문구로 묻고, %s를 고르면 저장하고 닫는다', async (label, on) => {
+      mainScreen(true)
+      pushUsage(unanswered); await view.flush(); await wait()
+      expect(shownTitle()).toBe('사용 통계를 보낼까요?')
+      expect(words(modal().props.children as ReactNode)).toEqual([
+        '버전별 사용 현황과 오류의 영향 범위를 파악하기 위해 익명 통계를 수집합니다.',
+        '(그리고 몇 명이 쓰는지 알고 싶어요 🥺',
+        '누군가 제가 만든 앱을 쓰고 있다는 사실만으로도 큰 힘이 돼요! 💪)',
+        '앱을 켠 시각, 앱 버전, 무작위로 만든 번호를 Sentry로 보내요',
+        '오류 정보 보내기를 켜 두었다면, 오류에도 이 번호를 함께 보내요',
+        '곡, 가수, 가사, 파일 정보는 보내지 않아요',
+        '환경설정에서 언제든 끌 수 있어요'
+      ])
+      await press(label)
+      expect(bridge.setUsageSharing).toHaveBeenCalledExactlyOnceWith(on)
+      pushUsage({ available: true, consent: on ? 'on' : 'off' }); await view.flush(); await wait()
+      expect(shownTitle()).toBeNull()
+    })
+
+    it('실행 환경이나 폴더를 준비하는 동안에는 기다리고, 그동안 난 오류는 묻는다', async () => {
+      mainScreen(false)
+      pushUsage(unanswered); await view.flush(); await wait()
+      expect(shownTitle()).toBeNull()
+      push(asking); await view.flush(); await wait()
+      expect(shownTitle()).toBe('오류 정보를 보낼까요?')
+      push({ available: true, consent: 'on', asking: null }); await view.flush()
+      mainScreen(true); await wait()
+      expect(shownTitle()).toBe('사용 통계를 보낼까요?')
+    })
+
+    it('그래픽카드 재동의를 먼저 묻고, 그 실행에서는 사용 통계를 묻지 않는다', async () => {
+      mainScreen(true)
+      pushUsage(unanswered); push({ ...asking, asking: 'renew' }); await view.flush(); await wait()
+      expect(shownTitle()).toBe('오류 정보에 그래픽카드 정보도 보낼까요?')
+      push({ available: true, consent: 'on', asking: null }); await view.flush(); await wait()
+      expect(shownTitle()).toBeNull()
+    })
   })
 
   it('다른 창이나 연습 화면이 떠 있으면 닫힌 뒤에 묻는다', async () => {
@@ -167,4 +216,17 @@ describe('여러 질문', () => {
     fail(); await wait()
     expect(findElement(modal()!.props.children as ReactNode, (item) => item.props.role === 'alert')).toBeUndefined()
   })
+})
+
+it('사용 통계 스위치는 지금 답을 보이고, 바꾸면 저장하며, 저장하지 못하면 알린다', async () => {
+  const view = new HookHarness(() => UsageSharingSetting())
+  await view.flush()
+  expect(view.tree).toBeNull()
+  pushUsage({ available: true, consent: 'on' }); await view.flush()
+  const toggle = () => findElement(view.tree, (item) => 'onCheckedChange' in item.props)!.props
+  expect(toggle().checked).toBe(true)
+  bridge.setUsageSharing.mockRejectedValueOnce(new Error('저장 실패'))
+  ;(toggle().onCheckedChange as (on: boolean) => void)(false)
+  await vi.waitFor(async () => { await view.flush(); expect(findElement(view.tree, (item) => item.props.role === 'alert')).toBeDefined() })
+  expect(bridge.setUsageSharing).toHaveBeenCalledExactlyOnceWith(false)
 })

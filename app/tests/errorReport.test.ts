@@ -236,11 +236,13 @@ describe('오류 기록과 동의', () => {
   })
 })
 
+const USER_ID = '7d444840-9dc0-41d1-b245-5ffdce74fad2'
 function sentry() {
   const bodies: string[] = []
   const fetch = vi.fn(async (_url: string, init: RequestInit) => { bodies.push(typeof init.body === 'string' ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return new Response('{}') })
-  const send = createSentrySender({ dsn: 'https://key@o1.ingest.de.sentry.io/2', version: '1.2.3', platform: 'win32', osVersion: '10.0.26100', arch: 'x64', variant: () => 'cu132', fetch })
-  return { bodies, fetch, send }
+  const { sendReport, sendLaunch } = createSentrySender({ dsn: 'https://key@o1.ingest.de.sentry.io/2', version: '1.2.3', platform: 'win32', osVersion: '10.0.26100', arch: 'x64', variant: () => 'cu132', fetch })
+  const send = (item: ErrorReport, userId: string | null = null) => sendReport(item, userId)
+  return { bodies, fetch, send, sendLaunch }
 }
 
 it('Sentry로 나가는 내용 전체에 정한 항목만 있다', async () => {
@@ -271,4 +273,21 @@ it('그래픽카드 오류를 Sentry로 보낼 때는 모델명·메모리·드�
   expect(full.contexts.gpu).toEqual({ name: CARD.name, memory_size: 6144, driver_version: '560.94' })
   expect(full.tags.code).toBe('719')
   expect(empty.contexts.gpu ?? {}).toEqual({}); expect(empty.tags).not.toHaveProperty('code')
+})
+
+it('통계에 동의한 사람의 오류에만 익명 번호를 붙인다', async () => {
+  const { bodies, send } = sentry()
+  send(report()); send(report(), USER_ID)
+  await vi.waitFor(() => { expect(bodies).toHaveLength(2) })
+  expect(bodies.map((body) => (JSON.parse(body.split('\n')[2]) as { user: unknown }).user)).toEqual([{ geo: {} }, { geo: {}, id: USER_ID }])
+})
+
+it('앱을 켠 기록에는 번호·버전·시각만 담는다', async () => {
+  const { bodies, sendLaunch } = sentry()
+  sendLaunch(USER_ID)
+  await vi.waitFor(() => { expect(bodies).toHaveLength(1) })
+  const [envelope, item, line] = bodies[0].split('\n').map((row) => JSON.parse(row) as Record<string, unknown>)
+  expect(Object.keys(envelope).sort()).toEqual(['sdk', 'sent_at'])
+  expect(item).toEqual({ type: 'session' })
+  expect(line).toEqual({ sid: expect.any(String) as string, init: true, started: expect.any(String) as string, timestamp: expect.any(String) as string, status: 'ok', errors: 0, did: USER_ID, duration: expect.any(Number) as number, attrs: { release: 'thebooth@1.2.3', environment: 'production' } })
 })

@@ -44,6 +44,7 @@ if (hasInstanceLock) void app.whenReady().then(async () => {
   Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, app.isPackaged, (type) => window.sendProjectCommand({ type }), () => void context.errorDialogs.openFeedback(false), updates && (() => void updates.check(true)))))
   await createWindow(context)
   void updates?.check(false)
+  void context.usage.countLaunch()
 }).catch((error: unknown) => {
   reportFailure('[app] 창을 열지 못했습니다.', error)
   app.quit()

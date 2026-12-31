@@ -2,7 +2,6 @@ import type { ErrorReport, ErrorSharing } from '@shared/errorReport'
 import { fingerprint, RecentErrors } from '@shared/recentErrors'
 import { readErrorConsent, writeErrorConsent } from './errorConsent'
 import { appendLog } from './logFile'
-import type { SendReport } from './sentry'
 
 const MAX_SENT = 20
 
@@ -10,7 +9,7 @@ interface ErrorReporterOptions {
   logPath: string
   settingsPath: string
   system: () => string
-  send: SendReport | null
+  send: ((report: ErrorReport) => void) | null
   onSharing: (sharing: ErrorSharing) => void
 }
 
