@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from thebooth import write_access
+from thebooth.gpu_failure import GpuFailure
 from thebooth.video import RenderError
 
 ERROR_PREFIX = "THEBOOTH_ERROR "
@@ -27,17 +28,22 @@ def locations(exc: BaseException) -> list[tuple[str, int, str]]:
     ]
 
 
-def log_unexpected(exc: BaseException, level: Level = "error") -> None:
+def log_unexpected(
+    exc: BaseException, level: Level = "error", *, gpu: GpuFailure | None = None
+) -> None:
     # 프레임의 소스 줄과 예외 메시지에는 사용자 내용이 들어갈 수 있다.
     print("Traceback (most recent call last):", file=sys.stderr)
     for file, line, call in locations(exc):
         print(f'  File "{file}", line {line}, in {call}', file=sys.stderr)
     print(type(exc).__name__, file=sys.stderr, flush=True)
-    report_failure(exc, level)
+    report_failure(exc, level, gpu=gpu)
 
 
-def report_failure(exc: BaseException, level: Level) -> None:
-    """앱이 띄운 처리 엔진이면 예외 종류와 코드 위치만 한 줄로 알린다. 예외 메시지는 싣지 않는다."""
+def report_failure(exc: BaseException, level: Level, *, gpu: GpuFailure | None = None) -> None:
+    """앱이 띄운 처리 엔진이면 예외 종류와 코드 위치만 한 줄로 알린다. 예외 메시지는 싣지 않는다.
+
+    그래픽카드 오류면 동의받은 항목(모델명·메모리·드라이버·오류 번호)을 더한다.
+    """
     if os.environ.get("THEBOOTH_ERROR_LINES") != "1":
         return
     origin = write_access.original(exc)
@@ -46,7 +52,7 @@ def report_failure(exc: BaseException, level: Level) -> None:
         code = origin.code
     elif isinstance(origin, OSError) and origin.errno is not None:
         code = errno.errorcode.get(origin.errno, origin.errno)
-    report = {
+    report: dict[str, object] = {
         "level": level,
         "kind": type(origin).__name__,
         "code": code,
@@ -55,4 +61,11 @@ def report_failure(exc: BaseException, level: Level) -> None:
             for file, line, call in reversed(locations(origin)[-30:])
         ],
     }
+    if gpu is not None:
+        report["gpu"] = {
+            "name": gpu["name"],
+            "memory_bytes": gpu["memory_bytes"],
+            "driver": gpu["driver"],
+            "code": gpu["code"],
+        }
     print(ERROR_PREFIX + json.dumps(report), file=sys.stderr, flush=True)

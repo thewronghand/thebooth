@@ -179,12 +179,37 @@ def test_job_reports_the_gpu_failure_without_the_message(
     }
     log = capsys.readouterr().err
     assert PRIVATE not in repr(events) and PRIVATE not in log
-    # 원격으로 보내는 줄에는 기기 정보와 오류 번호를 싣지 않는다.
     line = next(row for row in log.splitlines() if row.startswith("THEBOOTH_ERROR "))
     report = json.loads(line.removeprefix("THEBOOTH_ERROR "))
     assert (report["kind"], report["code"]) == ("AcceleratorError", None)
-    assert set(report) == {"level", "kind", "code", "frames"}
-    assert "GeForce" not in log and "591.44" not in log
+    assert set(report) == {"level", "kind", "code", "frames", "gpu"}
+    assert report["gpu"] == {"code": 719, **CARD}
+    rest = log.replace(line, "")
+    assert "GeForce" not in rest and "591.44" not in rest
+
+
+def test_other_errors_are_reported_without_the_card(
+    card: list[list[str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("THEBOOTH_ERROR_LINES", "1")
+    queue = JobQueue()
+
+    def fail(_progress: Progress) -> None:
+        raise RuntimeError(PRIVATE)
+
+    try:
+        wait_job(queue, queue.submit("make", fail), "failed")
+    finally:
+        queue.shutdown()
+    log = capsys.readouterr().err
+    line = next(row for row in log.splitlines() if row.startswith("THEBOOTH_ERROR "))
+    assert set(json.loads(line.removeprefix("THEBOOTH_ERROR "))) == {
+        "level",
+        "kind",
+        "code",
+        "frames",
+    }
+    assert card == []
 
 
 def _whisper(

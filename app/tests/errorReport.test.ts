@@ -46,7 +46,21 @@ describe('오류 보고에서 개인 내용 빼기', () => {
   })
 })
 
+const CARD = { name: 'NVIDIA GeForce RTX 3060 Laptop GPU', memory_bytes: 6 * 2 ** 30, driver: '560.94', code: 719 }
+
 describe('처리 엔진 오류 읽기', () => {
+  it('그래픽카드 정보는 정한 항목만, 엔진이 알린 오류에서만 받는다', () => {
+    const line = (gpu: unknown) => engineErrorLine(`THEBOOTH_ERROR ${JSON.stringify({ level: 'error', kind: 'AcceleratorError', code: null, frames: [], gpu })}`)
+    expect(line({ ...CARD, serial: '비밀 노래' })?.gpu).toEqual(CARD)
+    expect(line({ name: '/Users/hong/비밀 노래', memory_bytes: -1, driver: '비밀 노래', code: '719' })?.gpu).toEqual({ name: null, memory_bytes: null, driver: null, code: null })
+    for (const none of [undefined, null, '비밀 노래']) expect(line(none)).not.toHaveProperty('gpu')
+    expect(cleanReport({ ...report({ source: 'renderer' }), gpu: CARD })).not.toHaveProperty('gpu')
+  })
+
+  it('그래픽카드 정보는 로컬 기록·복사·의견 보내기에 쓰는 글에 넣지 않는다', () => {
+    expect(reportText(report({ source: 'engine', gpu: CARD }))).toBe(reportText(report({ source: 'engine' })))
+  })
+
   it('엔진이 알린 오류 줄을 읽고, 형식이 깨진 줄은 버린다', () => {
     expect(engineErrorLine('THEBOOTH_ERROR {"level":"error","kind":"RenderError","code":1,"frames":[{"file":"video.py","line":142,"call":"run"}]}'))
       .toEqual({ source: 'engine', level: 'error', kind: 'RenderError', code: '1', note: null, frames: [{ file: 'video.py', line: 142, call: 'run' }] })
@@ -83,15 +97,15 @@ describe('오류 기록과 동의', () => {
 
   it('동의 전에는 보내지 않고 묻기만 하다가, 동의하면 기다리던 것까지 보낸다', async () => {
     const { made, states, send } = reporter()
-    expect(await made.sharing()).toEqual({ available: true, consent: null, asking: false })
+    expect(await made.sharing()).toEqual({ available: true, consent: null, asking: null })
     made.record(report())
-    expect(await made.sharing()).toEqual({ available: true, consent: null, asking: true })
+    expect(await made.sharing()).toEqual({ available: true, consent: null, asking: 'first' })
     expect(send).not.toHaveBeenCalled()
-    expect(await made.setConsent(true)).toEqual({ available: true, consent: 'on', asking: false })
+    expect(await made.setConsent(true)).toEqual({ available: true, consent: 'on', asking: null })
     made.record(report({ kind: 'RangeError' }))
     await made.sharing()
     expect(send.mock.calls.map(([item]) => item.kind)).toEqual(['TypeError', 'RangeError'])
-    expect(states.at(-1)).toEqual({ available: true, consent: 'on', asking: false })
+    expect(states.at(-1)).toEqual({ available: true, consent: 'on', asking: null })
   })
 
   it('거절하면 기다리던 것을 버리고, 다시 켜도 거절 중에 난 오류는 보내지 않는다', async () => {
@@ -99,7 +113,7 @@ describe('오류 기록과 동의', () => {
     made.record(report())
     await made.setConsent(false)
     made.record(report({ kind: 'RangeError' }))
-    expect(await made.sharing()).toEqual({ available: true, consent: 'off', asking: false })
+    expect(await made.sharing()).toEqual({ available: true, consent: 'off', asking: null })
     await made.setConsent(true)
     expect(send).not.toHaveBeenCalled()
     for (let count = 0; count < 9; count += 1) made.record(report({ kind: 'RangeError' }))
@@ -113,6 +127,54 @@ describe('오류 기록과 동의', () => {
     const second = reporter()
     second.made.record(report()); await second.made.sharing()
     expect(second.send).toHaveBeenCalledOnce()
+  })
+
+  describe('그래픽카드 정보가 늘어난 뒤의 재동의', () => {
+    const settings = () => join(folder, 'error-sharing.json')
+    const saved = async (): Promise<unknown> => JSON.parse(await readFile(settings(), 'utf8')) as unknown
+    const old = (consent: 'on' | 'off') => writeFile(settings(), JSON.stringify({ consent }))
+
+    it('전부터 켜 둔 사람에게는 오류가 없어도 묻고, 동의하면 그동안 난 오류부터 보낸다', async () => {
+      await old('on')
+      const { made, send } = reporter()
+      expect(await made.sharing()).toEqual({ available: true, consent: null, asking: 'renew' })
+      made.record(report({ source: 'engine', gpu: CARD }))
+      expect((await made.sharing()).asking).toBe('renew')
+      expect(send).not.toHaveBeenCalled()
+      expect(await made.setConsent(true)).toEqual({ available: true, consent: 'on', asking: null })
+      expect(send.mock.calls.map(([item]) => item.gpu)).toEqual([CARD])
+      expect(await reporter().made.sharing()).toEqual({ available: true, consent: 'on', asking: null })
+    })
+
+    it('거부하면 꺼지고 그동안 난 오류를 버리며, 다시 켜면 묻지 않고 보낸다', async () => {
+      await old('on')
+      const { made, send } = reporter()
+      made.record(report())
+      expect(await made.setConsent(false)).toEqual({ available: true, consent: 'off', asking: null })
+      const next = reporter()
+      expect(await next.made.sharing()).toEqual({ available: true, consent: 'off', asking: null })
+      expect(await next.made.setConsent(true)).toEqual({ available: true, consent: 'on', asking: null })
+      next.made.record(report({ source: 'engine', gpu: CARD })); await next.made.sharing()
+      expect(send).not.toHaveBeenCalled(); expect(next.send).toHaveBeenCalledOnce()
+      expect((await reporter().made.sharing()).asking).toBeNull()
+    })
+
+    it('답하지 않으면 보내지 않고, 다음 실행 때 다시 묻는다', async () => {
+      await old('on')
+      const { made, send } = reporter()
+      made.record(report()); await made.sharing()
+      expect(send).not.toHaveBeenCalled()
+      expect(await saved()).toEqual({ consent: 'on' })
+      expect((await reporter().made.sharing()).asking).toBe('renew')
+    })
+
+    it('꺼 둔 사람과 처음 쓰는 사람, 보낼 곳이 없는 빌드에서는 묻지 않는다', async () => {
+      expect((await reporter().made.sharing()).asking).toBeNull()
+      await old('on')
+      expect((await reporter(null).made.sharing()).asking).toBeNull()
+      await old('off')
+      expect(await reporter().made.sharing()).toEqual({ available: true, consent: 'off', asking: null })
+    })
   })
 
   it('경고는 기록만 하고, 같은 오류는 한 번만 보내며 기록도 다섯 번까지만 남긴다', async () => {
@@ -138,7 +200,7 @@ describe('오류 기록과 동의', () => {
   it('보낼 곳이 없으면 묻지 않지만 기록과 복사는 된다', async () => {
     const { made, states } = reporter(null)
     made.record(report())
-    expect(await made.sharing()).toEqual({ available: false, consent: null, asking: false })
+    expect(await made.sharing()).toEqual({ available: false, consent: null, asking: null })
     expect(states.every((state) => !state.asking)).toBe(true)
     const text = await made.copyText()
     expect(text).toContain('thebooth 1.2.3 · macOS 26.5')
@@ -166,10 +228,15 @@ describe('오류 기록과 동의', () => {
   })
 })
 
-it('Sentry로 나가는 내용 전체에 정한 항목만 있다', async () => {
+function sentry() {
   const bodies: string[] = []
   const fetch = vi.fn(async (_url: string, init: RequestInit) => { bodies.push(typeof init.body === 'string' ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return new Response('{}') })
   const send = createSentrySender({ dsn: 'https://key@o1.ingest.de.sentry.io/2', version: '1.2.3', platform: 'win32', osVersion: '10.0.26100', arch: 'x64', variant: () => 'cu132', fetch })
+  return { bodies, fetch, send }
+}
+
+it('Sentry로 나가는 내용 전체에 정한 항목만 있다', async () => {
+  const { bodies, fetch, send } = sentry()
   send(errorReport('main', 'error', failure(), '[app] 창을 열지 못했습니다.'))
   await vi.waitFor(() => { expect(bodies).toHaveLength(1) })
   expect(fetch.mock.calls[0][0]).toMatch(/^https:\/\/o1\.ingest\.de\.sentry\.io\/api\/2\/envelope\//)
@@ -183,5 +250,17 @@ it('Sentry로 나가는 내용 전체에 정한 항목만 있다', async () => {
   expect(event.user).toEqual({ geo: {} })
   expect((event.exception as { values: { type: string; stacktrace: { frames: { function: string }[] } }[] }).values[0]).toMatchObject({ type: 'TypeError', value: 'ENOENT · [app] 창을 열지 못했습니다.' })
   expect((event.exception as { values: { stacktrace: { frames: { function: string }[] } }[] }).values[0].stacktrace.frames.at(-1)).toMatchObject({ function: 'openSong' })
+  expect(event.contexts).not.toHaveProperty('gpu')
   for (const secret of SECRETS) expect(bodies[0]).not.toContain(secret)
+})
+
+it('그래픽카드 오류를 Sentry로 보낼 때는 모델명·메모리·드라이버·오류 번호를 더한다', async () => {
+  const { bodies, send } = sentry()
+  send(report({ source: 'engine', kind: 'AcceleratorError', gpu: CARD }))
+  send(report({ source: 'engine', kind: 'AcceleratorError', gpu: { name: null, memory_bytes: null, driver: null, code: null } }))
+  await vi.waitFor(() => { expect(bodies).toHaveLength(2) })
+  const [full, empty] = bodies.map((body) => JSON.parse(body.split('\n')[2]) as { contexts: Record<string, unknown>; tags: Record<string, unknown> })
+  expect(full.contexts.gpu).toEqual({ name: CARD.name, memory_size: 6144, driver_version: '560.94' })
+  expect(full.tags.code).toBe('719')
+  expect(empty.contexts.gpu ?? {}).toEqual({}); expect(empty.tags).not.toHaveProperty('code')
 })

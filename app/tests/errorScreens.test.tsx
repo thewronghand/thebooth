@@ -17,14 +17,14 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 let push: (state: ErrorSharing) => void = () => {}
 const bridge = {
   reportError: vi.fn(async () => {}), copyErrorInfo: vi.fn(async () => {}), openFeedback: vi.fn(async () => {}), reloadWindow: vi.fn(async () => {}), screenLost: vi.fn(async () => {}), setWindowLayout: vi.fn(async () => {}),
-  getErrorSharing: vi.fn(async (): Promise<ErrorSharing> => ({ available: true, consent: null, asking: false })),
-  setErrorSharing: vi.fn(async () => ({ available: true, consent: 'on', asking: false })),
+  getErrorSharing: vi.fn(async (): Promise<ErrorSharing> => ({ available: true, consent: null, asking: null })),
+  setErrorSharing: vi.fn(async () => ({ available: true, consent: 'on', asking: null })),
   onErrorSharing: vi.fn((callback: (state: ErrorSharing) => void) => { push = callback; return () => {} })
 }
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal('window', { thebooth: bridge }) })
 
 describe('동의 질문', () => {
-  const asking: ErrorSharing = { available: true, consent: null, asking: true }
+  const asking: ErrorSharing = { available: true, consent: null, asking: 'first' }
   let view: HookHarness
   const busy = vi.fn<(selector: string) => object | null>()
   const modal = () => findElement(view.tree, (item) => item.type === Modal)!
@@ -49,8 +49,25 @@ describe('동의 질문', () => {
     expect(modal().props.open).toBe(true)
     await press(label)
     expect(bridge.setErrorSharing).toHaveBeenCalledExactlyOnceWith(on)
-    push({ available: true, consent: on ? 'on' : 'off', asking: false }); await view.flush(); await wait()
+    push({ available: true, consent: on ? 'on' : 'off', asking: null }); await view.flush(); await wait()
     expect(modal().props.open).toBe(false)
+  })
+
+  it.each([['동의', true], ['동의하지 않고 끄기', false]] as const)('전부터 켜 둔 사람에게는 더 보내는 항목을 보이고, %s를 고르면 저장하고 닫는다', async (label, on) => {
+    push({ ...asking, asking: 'renew' }); await view.flush(); await wait()
+    expect(modal().props).toMatchObject({ open: true, title: '오류 정보에 그래픽카드 정보도 보낼까요?' })
+    await press(label)
+    expect(bridge.setErrorSharing).toHaveBeenCalledExactlyOnceWith(on)
+    push({ available: true, consent: on ? 'on' : 'off', asking: null }); await view.flush()
+    expect(modal().props).toMatchObject({ open: false, title: '오류 정보에 그래픽카드 정보도 보낼까요?' })
+  })
+
+  it('재동의를 답하지 않고 닫으면 그 실행 동안 오류가 나도 다시 묻지 않는다', async () => {
+    push({ ...asking, asking: 'renew' }); await view.flush(); await wait()
+    ;(modal().props.onClose as () => void)(); await view.flush()
+    push({ ...asking, asking: 'renew' }); await view.flush(); await wait()
+    expect(modal().props.open).toBe(false)
+    expect(bridge.setErrorSharing).not.toHaveBeenCalled()
   })
 
   it('다른 창이나 연습 화면이 떠 있으면 닫힌 뒤에 묻는다', async () => {
@@ -84,9 +101,9 @@ it('보낼 수 없는 빌드에서는 설정을 숨기고, 보낼 수 있으면 
   await view.flush()
   const checked = () => findElement(view.tree, (item) => 'onCheckedChange' in item.props)!.props.checked
   expect(checked()).toBe(false)
-  push({ available: true, consent: 'on', asking: false }); await view.flush()
+  push({ available: true, consent: 'on', asking: null }); await view.flush()
   expect(checked()).toBe(true)
-  push({ available: false, consent: null, asking: false }); await view.flush()
+  push({ available: false, consent: null, asking: null }); await view.flush()
   expect(view.tree).toBeNull()
 })
 

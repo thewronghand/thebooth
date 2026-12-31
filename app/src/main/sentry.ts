@@ -1,6 +1,6 @@
 import { createStackParser, createTransport, type BaseTransportOptions, type Event } from '@sentry/core'
 import { ServerRuntimeClient } from '@sentry/core/server'
-import type { ErrorReport } from '@shared/errorReport'
+import type { ErrorGpu, ErrorReport } from '@shared/errorReport'
 import { systemName } from './systemInfo'
 
 export const SENTRY_DSN = 'https://6715dd63ed92bd8e2324f62f6a4a1010@o4512653758693376.ingest.de.sentry.io/4512653769506896'
@@ -17,16 +17,26 @@ export interface SentryOptions {
 
 export type SendReport = (report: ErrorReport) => void
 
+function gpuContext({ name, memory_bytes: memory, driver }: ErrorGpu): Record<string, string | number> {
+  return {
+    ...(name ? { name } : {}),
+    // 외부 제약: Sentry의 gpu.memory_size 단위는 MB다.
+    ...(memory ? { memory_size: Math.round(memory / 2 ** 20) } : {}),
+    ...(driver ? { driver_version: driver } : {})
+  }
+}
+
 function sentryEvent(report: ErrorReport, { platform, osVersion, arch, variant }: SentryOptions): Event {
   const runtime = variant()
-  const value = [report.code, report.note].filter(Boolean).join(' · ')
+  const code = report.code ?? report.gpu?.code?.toString() ?? null
+  const value = [code, report.note].filter(Boolean).join(' · ')
   return {
     platform: report.source === 'engine' ? 'python' : 'javascript',
     level: report.level,
     // 외부 제약: Sentry 서버는 user.geo가 없으면 접속 IP로 국가·도시를 채워 저장한다.
     user: { geo: {} },
-    tags: { source: report.source, arch, ...(report.code ? { code: report.code } : {}), ...(runtime ? { variant: runtime } : {}) },
-    contexts: { os: { name: systemName(platform), version: osVersion } },
+    tags: { source: report.source, arch, ...(code ? { code } : {}), ...(runtime ? { variant: runtime } : {}) },
+    contexts: { os: { name: systemName(platform), version: osVersion }, ...(report.gpu ? { gpu: gpuContext(report.gpu) } : {}) },
     exception: {
       values: [{
         type: report.kind,

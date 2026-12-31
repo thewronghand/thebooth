@@ -338,8 +338,8 @@ class JobQueue:
                     job.error = _one_line(f"실패: {exc}")
                     self._emit(job, "failed")
             except BaseException as exc:
-                log_unexpected(exc)
                 gpu = gpu_failure.describe(exc)
+                log_unexpected(exc, gpu=gpu)
                 with self.condition:
                     self._flush_progress(job)
                     job.partial = job.saved or None
