@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { posix, win32 } from 'node:path'
-import type { RuntimeDevice, RuntimeVariant } from '@shared/ipc'
+import type { RuntimeVariant } from '@shared/ipc'
 import { platformdirsEnv } from './dataPaths'
 
 export interface RuntimePaths {
@@ -27,40 +27,6 @@ export function runtimePaths(platform: NodeJS.Platform, data: string, cache: str
     executable: platform === 'win32' ? path.join(venv, 'Scripts', 'thebooth.exe') : path.join(venv, 'bin', 'thebooth'),
     uv: path.join(resources, 'uv', platform === 'win32' ? 'uv.exe' : 'uv')
   }
-}
-
-export type NvidiaProbe =
-  | { status: 'missing' }
-  | { status: 'failed' }
-  | { status: 'success'; output: string }
-
-export function windowsVariant(probe: NvidiaProbe, previous?: 'cpu' | 'cu132'): 'cpu' | 'cu132' {
-  if (probe.status === 'missing') return 'cpu'
-  if (probe.status === 'failed') return previous ?? 'cpu'
-  // 외부 제약: nvidia-smi는 드라이버 621부터 머리글을 "CUDA Version" 대신 "CUDA UMD Version"으로 표기한다.
-  const match = /CUDA (?:UMD )?Version:\s*(\d+)\.(\d+)/i.exec(probe.output)
-  if (!match) return previous ?? 'cpu'
-  const major = Number(match[1]); const minor = Number(match[2])
-  return major > 13 || (major === 13 && minor >= 2) ? 'cu132' : 'cpu'
-}
-
-export function recordedWindowsVariant(value: unknown): 'cpu' | 'cu132' | undefined {
-  if (typeof value !== 'object' || value === null || !('variant' in value)) return undefined
-  return value.variant === 'cpu' || value.variant === 'cu132' ? value.variant : undefined
-}
-
-export function gpuInstallMatches(state: unknown, lockHash: string): boolean {
-  return recordedWindowsVariant(state) === 'cu132' && (state as Record<string, unknown>).lockHash === lockHash
-}
-
-export function keptWindowsVariant(choice: unknown, previous: 'cpu' | 'cu132' | undefined, device: RuntimeDevice): unknown {
-  if (recordedWindowsVariant(choice)) return choice
-  return device === 'cpu' && previous === 'cu132' ? { variant: previous } : null
-}
-
-export function chosenWindowsVariant(choice: unknown, probe: () => Promise<NvidiaProbe>, previous?: 'cpu' | 'cu132'): Promise<'cpu' | 'cu132'> {
-  const chosen = recordedWindowsVariant(choice)
-  return chosen ? Promise.resolve(chosen) : probe().then((result) => windowsVariant(result, previous))
 }
 
 export function recordedReconfigurationReason(value: unknown): 'update' | 'rebuild' {

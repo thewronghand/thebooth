@@ -88,7 +88,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
   it('지금 구성 로직이 지원하는 실행 환경만 고를 수 있다(Windows: GPU·CPU, macOS: 하나). 문장형 설명은 없다', async () => {
     await mount()
     expect(text(harness!.tree)).toContain('실행 환경')
-    expect(select().props.options).toEqual([{ value: 'cu132', label: 'NVIDIA GPU (CUDA 13.2)' }, { value: 'cpu', label: 'CPU' }])
+    expect(select().props.options).toEqual([{ value: 'gpu', label: 'NVIDIA GPU' }, { value: 'cpu', label: 'CPU' }])
     expect(select().props.value).toBe('cpu')
     expect(text(harness!.tree)).not.toContain('준비되었습니다')
     expect(text(harness!.tree)).not.toContain('사용하도록 설정')
@@ -106,7 +106,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     expect(apply().props.disabled).toBe(true)
     ;(apply().props.onClick as () => void)(); await settle()
     expect(api.listJobs).not.toHaveBeenCalled()
-    ;(select().props.onValueChange as (value: string) => void)('cu132'); await settle()
+    ;(select().props.onValueChange as (value: string) => void)('gpu'); await settle()
     expect(apply().props.disabled).toBe(false)
     ;(select().props.onValueChange as (value: string) => void)('cpu'); await settle()
     expect(apply().props.disabled).toBe(true)
@@ -116,20 +116,20 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     let finish: () => void = () => {}
     bridge.reconfigureRuntime.mockImplementation(() => new Promise<RuntimeReconfigureResult>((resolve) => { finish = () => resolve({ ok: true }) }))
     await mount()
-    ;(select().props.onValueChange as (value: string) => void)('cu132'); await settle()
+    ;(select().props.onValueChange as (value: string) => void)('gpu'); await settle()
     ;(apply().props.onClick as () => void)(); await settle()
     expect(api.listJobs).toHaveBeenCalledOnce()
     expect(bridge.reconfigureRuntime).not.toHaveBeenCalled()
-    expect(text(confirmDialog('실행 환경 다시 구성')!.props.children as ReactNode)).toContain('NVIDIA GPU (CUDA 13.2)')
+    expect(text(confirmDialog('실행 환경 다시 구성')!.props.children as ReactNode)).toContain('NVIDIA GPU(으)로')
     choose('실행 환경 다시 구성', '적용'); await settle()
-    expect(bridge.reconfigureRuntime).toHaveBeenCalledWith('cu132')
+    expect(bridge.reconfigureRuntime).toHaveBeenCalledWith('gpu')
     expect(text(findElement(harness!.tree, (item) => item.props.role === 'status')?.props.children as ReactNode)).toContain('다시 구성하는 중')
     expect(apply().props.disabled).toBe(true)
     finish(); await settle()
     expect(apply().props.disabled).toBe(false)
   })
 
-  const pickGpu = async () => { ;(select().props.onValueChange as (value: string) => void)('cu132'); await settle() }
+  const pickGpu = async () => { ;(select().props.onValueChange as (value: string) => void)('gpu'); await settle() }
 
   it('확인에서 취소하면 요청하지 않는다', async () => {
     await mount(); await pickGpu()
@@ -164,7 +164,7 @@ describe('실행 환경: 셀렉트 + 적용', () => {
   })
 
   it('메인이 거부하면 이유별로 안내한다(문구 비교 없이 결과의 reason으로)', async () => {
-    for (const reason of ['busy', 'jobs-unknown', 'in-progress', 'unsupported-gpu'] as const) {
+    for (const reason of ['busy', 'jobs-unknown', 'in-progress', 'unsupported-gpu', 'old-driver'] as const) {
       bridge.reconfigureRuntime.mockResolvedValueOnce({ ok: false, reason })
       await mount(); await pickGpu()
       ;(apply().props.onClick as () => void)(); await settle()
@@ -173,7 +173,8 @@ describe('실행 환경: 셀렉트 + 적용', () => {
       harness!.unmount()
     }
     expect(RUNTIME_REFUSALS.busy).toBe(RUNTIME_BUSY)
-    expect(new Set(Object.values(RUNTIME_REFUSALS)).size).toBe(4)
+    expect(new Set(Object.values(RUNTIME_REFUSALS)).size).toBe(5)
+    expect(RUNTIME_REFUSALS['old-driver']).toBe('그래픽카드 드라이버가 오래돼 GPU로 계산할 수 없어요. 드라이버를 업데이트한 뒤 다시 골라 주세요.')
     harness = undefined
   })
 
@@ -193,21 +194,35 @@ describe('실행 환경: 셀렉트 + 적용', () => {
   it('CPU로 바꿔 둔 GPU 환경은 CPU로 보이고, GPU로 되돌려도 재설치하지 않는다', async () => {
     await mount({ status: 'ready', variant: 'cu132', device: 'cpu' }, RUNTIME_PROJECT_OPEN)
     expect(select().props.value).toBe('cpu')
-    await change('cu132')
+    await change('gpu')
     choose('계산 장치 바꾸기', '적용'); await settle()
     expect(bridge.changeRuntimeDevice).toHaveBeenCalledWith('auto')
     expect(bridge.reconfigureRuntime).not.toHaveBeenCalled()
   })
 
+  it.each(['cu126', 'cu132'] as const)('깔린 GPU용(%s)이 카드와 안 맞으면 GPU로 되돌릴 때 확인을 받아 다시 구성하고, 프로젝트가 열려 있으면 막는다', async (variant) => {
+    const state: RuntimeState = { status: 'ready', variant, device: 'cpu', reinstallForGpu: true }
+    await mount(state, RUNTIME_PROJECT_OPEN)
+    expect(select().props.value).toBe('cpu')
+    await change('gpu')
+    expect(alertText()).toBe(RUNTIME_PROJECT_OPEN)
+    harness!.unmount()
+    await mount(state)
+    await change('gpu')
+    choose('실행 환경 다시 구성', '적용'); await settle()
+    expect(bridge.reconfigureRuntime).toHaveBeenCalledWith('gpu')
+    expect(bridge.changeRuntimeDevice).not.toHaveBeenCalled()
+  })
+
   it('CPU 환경만 설치돼 있으면 GPU는 재설치하고, 프로젝트가 열려 있으면 막는다', async () => {
     await mount({ status: 'ready', variant: 'cpu', device: 'cpu' }, RUNTIME_PROJECT_OPEN)
-    await change('cu132')
+    await change('gpu')
     expect(alertText()).toBe(RUNTIME_PROJECT_OPEN)
     harness!.unmount()
     await mount({ status: 'ready', variant: 'cpu', device: 'cpu' })
-    await change('cu132')
+    await change('gpu')
     choose('실행 환경 다시 구성', '적용'); await settle()
-    expect(bridge.reconfigureRuntime).toHaveBeenCalledWith('cu132')
+    expect(bridge.reconfigureRuntime).toHaveBeenCalledWith('gpu')
     expect(bridge.changeRuntimeDevice).not.toHaveBeenCalled()
   })
 

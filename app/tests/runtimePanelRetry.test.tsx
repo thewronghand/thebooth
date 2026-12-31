@@ -50,10 +50,10 @@ it('실행 기록은 접어 두었다가 [자세히]로 펼치고, 펼침 상태
 })
 
 describe('실행 환경 구성 실패·취소 뒤 다시 고르기', () => {
-  it('실패하면 실행 환경을 다른 것으로 골라 다시 시도할 수 있다', async () => {
-    await mount({ status: 'failed', message: 'CUDA 패키지를 받지 못했습니다.', logs: [], variant: 'cu132' })
-    expect(select()?.props.value).toBe('cu132')
-    expect(select()?.props.options).toEqual([{ value: 'cu132', label: 'NVIDIA GPU (CUDA 13.2)' }, { value: 'cpu', label: 'CPU' }])
+  it.each(['cu126', 'cu132'] as const)('실패하면 실행 환경을 다른 것으로 골라 다시 시도할 수 있다(%s)', async (variant) => {
+    await mount({ status: 'failed', message: 'CUDA 패키지를 받지 못했습니다.', logs: [], variant })
+    expect(select()?.props.value).toBe('gpu')
+    expect(select()?.props.options).toEqual([{ value: 'gpu', label: 'NVIDIA GPU' }, { value: 'cpu', label: 'CPU' }])
     await pick('cpu')
     await press('다시 시도')
     expect(bridge.retryRuntime).toHaveBeenCalledWith('cpu')
@@ -73,9 +73,9 @@ describe('실행 환경 구성 실패·취소 뒤 다시 고르기', () => {
 
   it('취소한 뒤에도 실행 환경을 바꿔 다시 시작할 수 있다', async () => {
     await mount({ status: 'cancelled', variant: 'cpu' })
-    await pick('cu132')
+    await pick('gpu')
     await press('다시 시작')
-    expect(bridge.retryRuntime).toHaveBeenCalledWith('cu132')
+    expect(bridge.retryRuntime).toHaveBeenCalledWith('gpu')
   })
 
   it('선택지가 하나뿐(macOS)이거나 구성 중이면 고르는 칸이 없다', async () => {

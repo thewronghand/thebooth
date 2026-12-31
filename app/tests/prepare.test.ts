@@ -5,7 +5,7 @@ import { canPullModel, downloadProgressLabel, formatSize, licenseLabel, licenseL
 import { modelOf, snapshot } from './fixtures'
 import { runtimeDisplay, runtimeDownloadNotice, variantName } from '@/features/prepare/runtimeDisplay'
 import { appScreen, appView, canRebuildRuntime, windowLayoutOf } from '@/features/prepare/appView'
-import { runtimeVariantChoices } from '@shared/ipc'
+import { runtimeChoices } from '@shared/ipc'
 
 const model: Model = modelOf({
   id: 'model', arch: 'test', purpose: 'vocal-separation', description: '설명', details: null,
@@ -45,11 +45,12 @@ describe('준비 화면 표시', () => {
     expect(variantName('default')).toBe('Apple Silicon (MPS)')
     expect(variantName('development')).toBe('개발 환경')
     expect(variantName('cu132')).toBe('NVIDIA GPU (CUDA 13.2)')
+    expect(variantName('cu126')).toBe('NVIDIA GPU (CUDA 12.6)')
     expect(variantName('cpu')).toBe('CPU')
   })
   it('고를 수 있는 실행 환경은 지금 구성 로직이 지원하는 것만이다', () => {
-    expect(runtimeVariantChoices('win32')).toEqual(['cu132', 'cpu'])
-    expect(runtimeVariantChoices('darwin')).toEqual(['default'])
+    expect(runtimeChoices('win32')).toEqual(['gpu', 'cpu'])
+    expect(runtimeChoices('darwin')).toEqual(['default'])
   })
   it('모델을 유형별 섹션으로 나누고 모르는 유형은 맨 뒤에 둔다', () => {
     const items = [{ ...model, id: 'f', purpose: 'tool' }, { ...model, id: 'x', purpose: 'other' }, { ...model, id: 'a' }, { ...model, id: 'w', purpose: 'lyrics-alignment' }, { ...model, id: 'b' }]

@@ -8,4 +8,4 @@ version = "0.1.0"
 source = { editable = "." }
 
 [package.metadata]
-provides-extras = ["cpu", "cu132"]
+provides-extras = ["cpu", "cu126", "cu132"]

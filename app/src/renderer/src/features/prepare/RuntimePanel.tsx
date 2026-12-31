@@ -1,11 +1,11 @@
 import { Button, Collapsible, Select } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import { useId, useRef, useState } from 'react'
-import { runtimeVariantChoices, type RuntimeState, type RuntimeVariant } from '@shared/ipc'
+import { runtimeChoices, type RuntimeChoice, type RuntimeState } from '@shared/ipc'
 import { CopyErrorInfo } from '@/features/errors/CopyErrorInfo'
 import { InfoTip } from '@/components/InfoTip'
 import { ProgressBar } from '@/components/ProgressBar'
-import { cancelAndRetryRuntime, runtimeDisplay, runtimeDownloadNotice, variantName } from './runtimeDisplay'
+import { cancelAndRetryRuntime, choiceName, choiceOf, cpuReasonText, runtimeDisplay, runtimeDownloadNotice, variantName } from './runtimeDisplay'
 import { bridge } from '@/lib/bridge'
 import { IconAction } from '@/features/songs/IconAction'
 import { useInterval } from '@/hooks/useInterval'
@@ -29,17 +29,17 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
   const [restarting, setRestarting] = useState(false)
   const restartLock = useRef(false)
   const retrySelectId = useId()
-  const [retryChoice, setRetryChoice] = useState<RuntimeVariant | null>(null)
+  const [retryChoice, setRetryChoice] = useState<RuntimeChoice | null>(null)
   const startedAt = state.status === 'checking' || state.status === 'syncing' ? state.startedAt : null
   const display = runtimeDisplay(state)
   const notice = runtimeDownloadNotice(state)
   const logs = state.status === 'syncing' || state.status === 'failed' ? state.logs : []
   const variant = state.status === 'checking' ? undefined : state.variant
-  const unsupportedGpu = 'unsupportedGpu' in state ? state.unsupportedGpu : undefined
+  const cpuReason = 'cpuReason' in state ? state.cpuReason : undefined
   const stalled = state.status === 'syncing' && state.stage === 'installing' && state.stalled === true
-  const retryChoices = display.action === 'retry' ? runtimeVariantChoices(bridge().platform) : []
+  const retryChoices = display.action === 'retry' ? runtimeChoices(bridge().platform) : []
   const canChoose = retryChoices.length > 1
-  const shownChoice = retryChoice ?? retryChoices.find((choice) => choice === variant) ?? ''
+  const shownChoice = retryChoice ?? retryChoices.find((choice) => variant && choice === choiceOf(variant)) ?? ''
 
   const restart = async () => {
     if (restartLock.current) return
@@ -74,7 +74,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
       </div>
       <p className="text-sm text-slate-700" role="status">{display.message}</p>
       {variant && <p className="text-sm text-slate-600">{variantName(variant)}</p>}
-      {unsupportedGpu && <p className="text-sm text-slate-600" role="status">{unsupportedGpu} 그래픽카드는 GPU 처리를 지원하지 않아 CPU용으로 준비합니다.</p>}
+      {cpuReason && <p className="text-sm text-slate-600" role="status">{cpuReasonText(cpuReason)}</p>}
       {(state.status === 'checking' || state.status === 'syncing') && <>
         <ProgressBar value={null} label="실행 환경 구성 진행 중" />
         {startedAt !== null && <RuntimeElapsed key={startedAt} startedAt={startedAt} />}
@@ -87,7 +87,7 @@ export function RuntimePanel({ state }: { state: RuntimeState }) {
       {logs.length > 0 && <RuntimeLogs logs={logs} />}
       {canChoose && <div className="flex flex-wrap items-center gap-2 text-sm">
         <label htmlFor={retrySelectId}>다시 시도할 실행 환경</label>
-        <Select id={retrySelectId} variant="box" size="small" containerProps={{ className: 'w-60' }} placeholder="지난 선택 그대로" value={shownChoice} options={retryChoices.map((value) => ({ value, label: variantName(value) }))} onValueChange={(value) => { const choice = retryChoices.find((item) => item === value); if (choice) setRetryChoice(choice) }} />
+        <Select id={retrySelectId} variant="box" size="small" containerProps={{ className: 'w-60' }} placeholder="지난 선택 그대로" value={shownChoice} options={retryChoices.map((value) => ({ value, label: choiceName(value) }))} onValueChange={(value) => { const choice = retryChoices.find((item) => item === value); if (choice) setRetryChoice(choice) }} />
       </div>}
       {actionError && <p className="text-sm text-rose-700" role="alert">{actionError}</p>}
     </section>

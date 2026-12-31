@@ -44,11 +44,18 @@ describe('실행 환경 정지 안내', () => {
   })
 
   it('지원하지 않는 그래픽카드면 환경 이름 아래에 CPU용으로 준비하는 이유를 보인다', () => {
-    const reason = 'NVIDIA GeForce GTX 1060 그래픽카드는 GPU 처리를 지원하지 않아 CPU용으로 준비합니다.'
-    const unsupportedGpu = 'NVIDIA GeForce GTX 1060'
-    const states: RuntimeState[] = [{ ...installing, variant: 'cpu', unsupportedGpu }, { ...installing, stage: 'resetting', variant: 'cpu', unsupportedGpu }]
+    const reason = 'NVIDIA GeForce GTX 770 그래픽카드는 GPU 처리를 지원하지 않아 CPU용으로 준비합니다.'
+    const cpuReason = { cause: 'unsupported', card: 'NVIDIA GeForce GTX 770' } as const
+    const states: RuntimeState[] = [{ ...installing, variant: 'cpu', cpuReason }, { ...installing, stage: 'resetting', variant: 'cpu', cpuReason }]
     for (const state of states) expect(screenText(renderToStaticMarkup(<RuntimePanel state={state} />))).toMatch(new RegExp(`CPU\\s*${reason}`))
     expect(renderToStaticMarkup(<RuntimePanel state={{ ...installing, variant: 'cpu' }} />)).not.toContain('지원하지 않아')
+  })
+
+  it('드라이버가 오래됐으면 같은 자리에 드라이버 안내 하나만 보인다', () => {
+    const cpuReason = { cause: 'old-driver', card: 'NVIDIA GeForce GTX 1060' } as const
+    const shown = screenText(renderToStaticMarkup(<RuntimePanel state={{ ...installing, variant: 'cpu', cpuReason }} />))
+    expect(shown).toContain('NVIDIA GeForce GTX 1060 그래픽카드의 드라이버가 오래돼 CPU용으로 준비합니다. 드라이버를 업데이트하고 앱을 다시 켜면 GPU용으로 바꿉니다.')
+    expect(shown).not.toContain('지원하지 않아')
   })
 
   it('취소 완료를 기다려 한 번 재시도하고, 취소가 실패하면 재시도하지 않는다', async () => {

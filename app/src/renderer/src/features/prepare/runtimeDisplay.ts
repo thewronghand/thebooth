@@ -1,4 +1,4 @@
-import type { RuntimeState, RuntimeVariant, TheboothApi } from '@shared/ipc'
+import type { RuntimeChoice, RuntimeCpuReason, RuntimeState, RuntimeVariant, TheboothApi } from '@shared/ipc'
 
 export async function cancelAndRetryRuntime(
   api: Pick<TheboothApi, 'cancelRuntime' | 'retryRuntime'>,
@@ -10,10 +10,27 @@ export async function cancelAndRetryRuntime(
   await retry
 }
 
+export type ShownChoice = RuntimeChoice | 'development'
+
+export function choiceOf(variant: RuntimeVariant | 'development'): ShownChoice {
+  return variant === 'cu126' || variant === 'cu132' ? 'gpu' : variant
+}
+
+export function choiceName(choice: ShownChoice): string {
+  return choice === 'gpu' ? 'NVIDIA GPU' : variantName(choice)
+}
+
+export function cpuReasonText({ cause, card }: RuntimeCpuReason): string {
+  return cause === 'old-driver'
+    ? `${card} 그래픽카드의 드라이버가 오래돼 CPU용으로 준비합니다. 드라이버를 업데이트하고 앱을 다시 켜면 GPU용으로 바꿉니다.`
+    : `${card} 그래픽카드는 GPU 처리를 지원하지 않아 CPU용으로 준비합니다.`
+}
+
 export function variantName(variant: RuntimeVariant | 'development'): string {
   switch (variant) {
     case 'development': return '개발 환경'
     case 'default': return 'Apple Silicon (MPS)'
+    case 'cu126': return 'NVIDIA GPU (CUDA 12.6)'
     case 'cu132': return 'NVIDIA GPU (CUDA 13.2)'
     case 'cpu': return 'CPU'
   }
