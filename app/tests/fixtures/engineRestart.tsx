@@ -42,11 +42,13 @@ class FakeEvents extends EventTarget {
 Object.assign(window, { EventSource: FakeEvents })
 
 let songOnOld: Song = base
+let brokenJob = snapshot({ id: 'broken', status: 'running', stage: 'separate' })
 function answer(origin: string, method: string, address: URL): unknown {
   const route = `${method} ${address.pathname}`
   if (route === 'GET /songs/test') return origin === OLD ? songOnOld : base
   if (route === 'POST /projects/open') return { song: base, recovered: false, restored: false }
   if (route === 'GET /projects/recent' || route === 'GET /projects/legacy' || route === 'GET /jobs') return []
+  if (route === 'GET /jobs/broken' && origin === OLD) return brokenJob
   if (route === 'GET /models') return [modelOf()]
   if (route === 'GET /songs/test/timing') return { blocks: [block] }
   if (route === 'GET /songs/test/waveform') {
@@ -136,10 +138,9 @@ async function run() {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 
   await createApi({ baseUrl: OLD, token: 'old' }).makeSong('test')
-  await waitFor('작업 구독', () => events.has('broken'))
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  await waitFor('작업 확인', () => requests.includes(`${OLD} GET /jobs/broken`))
   songOnOld = { ...base, last_job: failed }
-  for (const source of events.get('broken')!) source.dispatchEvent(new MessageEvent('failed', { data: JSON.stringify(failed), lastEventId: '2' }))
+  brokenJob = failed
   await waitFor('토스트', () => buttons('자세히 보기').length > 0)
   await waitFor('자동 재시작', () => recoveries.length >= 2)
   await new Promise((resolve) => setTimeout(resolve, 1200))

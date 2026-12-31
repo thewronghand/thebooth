@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApi, type GpuFailure } from '@/lib/api'
 import { engineWritesSettled, engineWriting } from '@/lib/engineWrites'
 import { subscribeGpuFailures, type GpuFailureEvent } from '@/lib/gpuFailures'
-import { endJobStreams, getJobStreamState, JOB_INTERRUPTED_MESSAGE, subscribeJobStream, watchStartedJobs } from '@/lib/jobStream'
+import { endJobStreams, getJobStreamState, JOB_INTERRUPTED_MESSAGE, subscribeJobStream } from '@/lib/jobStream'
+import { JOB_CHECK_MS, watchStartedJobs } from '@/lib/startedJobWatch'
 import { FinishedJobs } from '@/features/songs/finishedJobs'
 import { alignmentIssues, snapshot, songOf } from './fixtures'
 
@@ -34,7 +35,7 @@ beforeEach(() => {
   FakeEventSource.instances = []
   vi.stubGlobal('EventSource', FakeEventSource)
 })
-afterEach(() => { for (const stop of stops) stop(); vi.unstubAllGlobals() })
+afterEach(() => { for (const stop of stops) stop(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 function follow(jobId: string): FakeEventSource {
   stops.push(subscribeJobStream(baseUrl, token, jobId, () => {}))
@@ -59,17 +60,49 @@ describe('그래픽카드 오류 알리기', () => {
     expect(heard).toEqual([])
   })
 
-  it('여기서 시작한 작업은 화면이 구독하지 않아도, 붙기 전에 이미 실패했어도 알린다', async () => {
+  it('화면이 구독하지 않는 작업도 연결을 붙잡지 않고 하나씩 물어 실패를 한 번만 알린다', async () => {
+    vi.useFakeTimers()
     stops.push(watchStartedJobs())
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ job_id: 'quick' }))))
-    await createApi({ baseUrl, token }).makeSong('song')
-    const source = FakeEventSource.instances.at(-1)!
-    expect(source.url).toContain('/jobs/quick/events')
-    source.emit('status', snapshot({ id: 'quick', status: 'failed', detail }), '1')
-    expect(heard.map(({ jobId }) => jobId)).toEqual(['quick'])
-    expect(source.readyState).toBe(FakeEventSource.CLOSED)
-    follow('quick').emit('status', snapshot({ id: 'quick', status: 'failed', detail }), '1')
+    const ids = Array.from({ length: 8 }, (_, index) => `queued-${count}-${index}`)
+    const jobs = new Map(ids.map((id) => [id, snapshot({ id, status: 'queued' })]))
+    let made = 0; let open = 0; let most = 0; let asked = 0
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { made += 1; return new Response(JSON.stringify({ job_id: ids[made - 1] })) }
+      asked += 1; open += 1; most = Math.max(most, open)
+      await Promise.resolve(); open -= 1
+      const job = jobs.get(new URL(input).pathname.split('/').at(-1)!)
+      return job ? new Response(JSON.stringify(job)) : new Response('{}', { status: 404 })
+    }))
+    const api = createApi({ baseUrl, token })
+    while (made < ids.length) await api.makeSong('song')
+    await vi.advanceTimersByTimeAsync(JOB_CHECK_MS)
+    expect(FakeEventSource.instances).toHaveLength(0); expect(asked).toBe(8); expect(most).toBe(1); expect(heard).toEqual([])
+    jobs.set(ids[0], snapshot({ id: ids[0], status: 'failed', detail }))
+    jobs.set(ids[1], snapshot({ id: ids[1], status: 'done' }))
+    jobs.delete(ids[2])
+    await vi.advanceTimersByTimeAsync(JOB_CHECK_MS)
+    expect(heard).toEqual([{ baseUrl, jobId: ids[0], failure: detail }])
+    asked = 0
+    await vi.advanceTimersByTimeAsync(JOB_CHECK_MS)
+    expect(asked).toBe(5); expect(heard).toHaveLength(1)
+    follow(ids[0]).emit('status', snapshot({ id: ids[0], status: 'failed', detail }), '1')
     expect(heard).toHaveLength(1)
+    endJobStreams(baseUrl, token); asked = 0
+    await vi.advanceTimersByTimeAsync(JOB_CHECK_MS * 2)
+    expect(asked).toBe(0)
+  })
+
+  it('잠깐 응답이 없으면 다음 차례에 다시 묻는다', async () => {
+    vi.useFakeTimers()
+    stops.push(watchStartedJobs())
+    const id = `retry-${count}`
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ job_id: id }))))
+    await createApi({ baseUrl, token }).makeSong('song')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('끊김') }))
+    await vi.advanceTimersByTimeAsync(JOB_CHECK_MS)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(snapshot({ id, status: 'failed', detail })))))
+    await vi.advanceTimersByTimeAsync(JOB_CHECK_MS)
+    expect(heard.map(({ jobId }) => jobId)).toEqual([id])
   })
 })
 

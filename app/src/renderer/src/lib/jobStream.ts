@@ -2,7 +2,7 @@ import { ApiError, createApi, type Api, type JobSnapshot } from './api'
 import { announceGpuFailure } from './gpuFailures'
 import { initialJobEventsState, isTerminal, jobEventsReducer, type JobEventAction, type JobEventsState } from './jobEvents'
 import { timeout } from './scheduler'
-import { noteSeenJob, subscribeStartedJobs, wasStartedHere } from './startedJobs'
+import { noteSeenJob, wasStartedHere } from './startedJobs'
 
 const eventNames = ['status', 'progress', 'message', 'done', 'failed', 'cancelled'] as const
 type JobEventName = typeof eventNames[number]
@@ -20,6 +20,10 @@ function streamKey(baseUrl: string, token: string, jobId: string): string {
 
 function connectionKey(baseUrl: string, token: string): string {
   return JSON.stringify([baseUrl, token])
+}
+
+export function connectionEnded(baseUrl: string, token: string): boolean {
+  return endedConnections.has(connectionKey(baseUrl, token))
 }
 
 function parseSnapshot(data: string, jobId: string): JobSnapshot {
@@ -151,7 +155,7 @@ class JobStream {
   }
 
   private ended(): boolean {
-    return endedConnections.has(connectionKey(this.baseUrl, this.token))
+    return connectionEnded(this.baseUrl, this.token)
   }
 
   private async recoverSnapshot(): Promise<void> {
@@ -214,22 +218,4 @@ export function subscribeJobStream(baseUrl: string, token: string, jobId: string
 export function endJobStreams(baseUrl: string, token: string): void {
   endedConnections.add(connectionKey(baseUrl, token))
   for (const stream of [...streams.values()]) if (stream.belongsTo(baseUrl, token)) stream.end()
-}
-
-export function watchStartedJobs(): () => void {
-  const watches = new Set<() => void>()
-  const stopListening = subscribeStartedJobs(({ baseUrl, token }, jobId) => {
-    let stop = () => {}
-    const check = () => {
-      const { snapshot, error } = getJobStreamState(baseUrl, token, jobId)
-      if (error || (snapshot && isTerminal(snapshot.status))) { watches.delete(stop); stop() }
-    }
-    stop = subscribeJobStream(baseUrl, token, jobId, check)
-    watches.add(stop)
-    check()
-  })
-  return () => {
-    stopListening()
-    for (const stop of watches) stop()
-  }
 }
