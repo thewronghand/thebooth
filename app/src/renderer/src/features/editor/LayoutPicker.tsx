@@ -151,7 +151,28 @@ function DuoDrawing() {
   </Drawing>
 }
 
-const UPRIGHT_DRAWINGS: Record<UprightLayout, ReactNode> = { panel: <PanelDrawing />, cinema: <CinemaDrawing />, poster: <PosterDrawing />, duo: <DuoDrawing /> }
+function TwinDrawing() {
+  return <Drawing upright>
+    <rect x="3" y="6" width="13" height="34" rx="1" className={PICTURE} />
+    <path d="M18.5 6.5h23v12h-23zM18.5 21.5h23v18h-23z" className={PANEL} />
+    <rect x="3" y="44" width="36" height="3" rx="1.5" className={LYRIC} />
+    <rect x="3" y="50" width="24" height="2" rx="1" className={LYRIC} />
+    <rect x="3" y="56" width="13" height="33" rx="1" className={PICTURE} />
+    <path d="M18.5 56.5h23v15h-23zM18.5 74.5h10v14h-10zM31.5 74.5h10v14h-10z" className={PANEL} />
+  </Drawing>
+}
+
+function PillarDrawing() {
+  return <Drawing upright>
+    <rect x="3" y="6" width="14" height="83" rx="1" className={PICTURE} />
+    <path d="M19.5 6.5h22v10h-22zM19.5 19.5h22v16h-22zM19.5 38.5h9v10h-9zM32.5 38.5h9v10h-9zM19.5 51.5h22v11h-22z" className={PANEL} />
+    <rect x="20" y="68" width="22" height="3" rx="1.5" className={LYRIC} />
+    <rect x="20" y="74" width="17" height="3" rx="1.5" className={LYRIC} />
+    <rect x="20" y="84" width="14" height="2" rx="1" className={LYRIC} />
+  </Drawing>
+}
+
+const UPRIGHT_DRAWINGS: Record<UprightLayout, ReactNode> = { panel: <PanelDrawing />, cinema: <CinemaDrawing />, poster: <PosterDrawing />, duo: <DuoDrawing />, twin: <TwinDrawing />, pillar: <PillarDrawing /> }
 
 export function UprightLayoutPicker({ value, disabled, onChange }: { value: UprightLayout; disabled: boolean; onChange: (layout: UprightLayout) => void }) {
   const name = useId()

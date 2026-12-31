@@ -92,6 +92,14 @@ def test_the_normal_lyrics_area_leaves_room_to_press_the_background() -> None:
         ),
         ({"layout": "duo", "background": "solid"}, [28, 458, 692, 658], []),
         ({"layout": "poster"}, [28, 824, 692, 1024], [[28, 94, 360, 812]]),
+        (
+            {"layout": "twin"},
+            [28, 658, 692, 858],
+            [[28, 94, 248, 646], [28, 870, 248, 1420]],
+        ),
+        ({"layout": "twin", "background": "solid"}, [28, 658, 692, 858], []),
+        ({"layout": "pillar"}, [296, 1060, 692, 1420], [[28, 94, 276, 1420]]),
+        ({"layout": "pillar", "background": "solid"}, [28, 1180, 692, 1420], []),
     ],
 )
 def test_the_preview_reports_where_lyrics_and_pictures_are(
@@ -151,6 +159,8 @@ def test_the_practice_file_does_not_carry_the_areas(
         {"layout": "cinema", "square_view": "ridge", "fourth_view": "vector"},
         {"layout": "poster", "square_view": "ring", "sixth_view": "spectrum"},
         {"layout": "duo", "square_view": "radar", "fifth_view": "score"},
+        {"layout": "twin", "square_view": "ridge", "fourth_view": "spectrum"},
+        {"layout": "pillar", "square_view": "ridge", "fourth_view": "wave"},
     ],
 )
 def test_the_preview_places_the_slots_where_the_scene_draws_them(

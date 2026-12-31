@@ -13,12 +13,12 @@ import pytest
 from pydantic import ValidationError
 
 from tests.flat_options import subtitle_look
-from tests.test_phone_subtitles import UNITS, aligned
+from tests.test_phone_subtitles import UNITS, aligned, unit
 from tests.test_practice_file import fake_encoder, opened, out, save
 from tests.test_screen_layout import pictured
 from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
-from thebooth import library, portrait, subtitles
+from thebooth import library, phone_fonts, portrait, subtitles
 from thebooth.screen_layout import (
     CINEMA,
     CINEMA_PLAIN,
@@ -27,16 +27,23 @@ from thebooth.screen_layout import (
     FULL,
     PANEL,
     PANEL_PLAIN,
+    PILLAR,
+    PILLAR_PLAIN,
     POSTER,
     POSTER_PLAIN,
+    TWIN,
+    TWIN_PLAIN,
     PortraitChoice,
     ScreenLayout,
     choose_layout,
 )
 from thebooth.song import PortraitSettings, ScreenSettings
 from thebooth.song_export import Drawing
+from thebooth.subtitles.flow import flow_layouts, next_layouts
+from thebooth.subtitles.widths import box_width_factor
 from thebooth.tone import DARK, LIGHT
 from thebooth.video_options import Resolution
+from thebooth.visualizer.common import VisualizerStyle
 from thebooth.visualizer.payload import layout_payload, slot_boxes
 
 __all__ = ["fake_encoder", "pictured"]
@@ -59,6 +66,8 @@ UPRIGHT: dict[PortraitChoice, tuple[ScreenLayout, ScreenLayout]] = {
     "cinema": (CINEMA, CINEMA_PLAIN),
     "poster": (POSTER, POSTER_PLAIN),
     "duo": (DUO, DUO_PLAIN),
+    "twin": (TWIN, TWIN_PLAIN),
+    "pillar": (PILLAR, PILLAR_PLAIN),
 }
 
 
@@ -116,6 +125,42 @@ def test_the_lyrics_stay_in_their_cell_on_the_upright_screen(
     for _, anchor, x, y in lines:
         assert (anchor, int(x)) == aligned_at and top <= int(y) < bottom
     assert all(int(x) <= right for x in re.findall(r"RUBY.*?\\pos\((\d+),", ass))
+
+
+LONG = unit(
+    "とても長い長い影が坂道の向こうまで伸びていく午後",
+    4,
+    "토테모 나가이 나가이 카게가 사카미치노 무코오마데 노비테 이쿠 고고",
+    "아주 길고 긴 그림자가 언덕길 너머까지 뻗어 가는 오후의 조용한 거리",
+    ((3, 4, "なが"), (5, 6, "なが"), (9, 11, "さかみち"), (12, 13, "む"), (22, 24, "ごご")),
+)
+
+
+@pytest.mark.parametrize("layout", [TWIN, TWIN_PLAIN, PILLAR, PILLAR_PLAIN])
+@pytest.mark.parametrize("theme", ["smooth", "dots", "rpg"])
+@pytest.mark.parametrize("ruby", [False, True])
+@pytest.mark.parametrize("percent", [100, 180])
+def test_a_long_lyric_stays_readable_in_the_column_layouts(
+    percent: int, ruby: bool, theme: VisualizerStyle, layout: ScreenLayout
+) -> None:
+    look = subtitle_look(
+        ruby=ruby, lyric_scale=percent, layout=layout, shade=LIGHT, duration=22.0, theme=theme
+    )
+    faces = phone_fonts.faces()
+    _, overflow = subtitles.generate_with_warnings([*UNITS[:3], LONG], aligned(), look, faces=faces)
+    assert overflow == 0 and layout.split is not None
+    left, top, right, bottom = layout.split.lyrics
+    floor = layout.split.next_top
+    assert floor is not None
+    sung = flow_layouts([LONG], look, None, ruby, faces)[0]
+    brief = next_layouts([(LONG, sung.ratio)], look, faces)[0]
+    for block, (highest, lowest) in ((sung, (top, floor)), (brief, (floor, bottom))):
+        assert block.jp_size >= 24
+        last = block.lines[-1]
+        assert highest <= block.y and block.y + last.offset + last.size <= lowest
+        for line, metrics in zip(block.lines, block.own, strict=True):
+            width = box_width_factor(line.text, line.style, faces, metrics) * line.size
+            assert width + max(len(line.text) - 1, 0) * line.spacing <= right - left
 
 
 def test_the_app_shows_the_same_starting_views() -> None:

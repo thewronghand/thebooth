@@ -28,6 +28,8 @@ from thebooth.screen_layout import (
     OUTLINE_AREAS,
     PANEL,
     PANEL_PLAIN,
+    PILLAR,
+    PILLAR_PLAIN,
     POSTER,
     POSTER_PLAIN,
     SCENE,
@@ -35,6 +37,8 @@ from thebooth.screen_layout import (
     STRIP,
     STRIP_SMALL,
     TALL,
+    TWIN,
+    TWIN_PLAIN,
     Box,
     OutlineArea,
     ScreenLayout,
@@ -66,6 +70,10 @@ SEPARATE = [
     POSTER_PLAIN,
     DUO,
     DUO_PLAIN,
+    TWIN,
+    TWIN_PLAIN,
+    PILLAR,
+    PILLAR_PLAIN,
 ]
 Pictured = tuple[library.Library, library.Song]
 
@@ -397,6 +405,14 @@ LINED_UP: dict[str, tuple[ScreenLayout, dict[str, list[Box | None]]]] = {
     "cinema": (CINEMA, {"sides": [CINEMA.wide]}),
     "poster": (POSTER, {"sides": [POSTER.wide]}),
     "duo": (DUO, {"sides": [DUO.wide]}),
+    "twin": (TWIN, {"left": [_split(TWIN).picture], "right": [TWIN.wide, TWIN.square]}),
+    "pillar": (
+        PILLAR,
+        {
+            "sides": [PILLAR.wide, PILLAR.square, _split(PILLAR).second],
+            "bottom": [_split(PILLAR).picture],
+        },
+    ),
 }
 EDGES = {"left": (0,), "top": (1,), "right": (2,), "bottom": (3,), "sides": (0, 2)}
 

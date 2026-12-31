@@ -11,6 +11,7 @@ import type { OutlineArea } from './outlines'
 import type { SlotFiles } from './slotMedia'
 import { AddSlotFile, RemoveSlotFile } from './SlotFileActions'
 import { PickSection } from './PickSection'
+import { hasSecondPicture } from './uprightLayout'
 import type { AreaPick } from './useAreaPick'
 import type { InputDrafts } from './useInputDrafts'
 import type { ScreenSettings } from './useScreenSettings'
@@ -44,7 +45,7 @@ export function backgroundGroup(song: Song, screen: ScreenSettings, { locked, pi
     <Select variant="box" size="small" label="종류" labelOption="sustain" aria-label="미리보기 배경" disabled={locked} value={draft.background} options={backgroundOptions} onValueChange={(value) => { if (value === 'source' || value === 'image' || value === 'solid') edit({ background: value }) }} />
     {song.background && <p className="break-all">{song.background.original_name}</p>}
     <div className="flex gap-2"><Button size="small" variant="secondary" appearance="outlined" disabled={locked} onClick={() => void screen.changeBackground(false)}>{song.background ? '배경 이미지 바꾸기' : '배경 이미지 고르기'}</Button>{song.background && <IconAction label="배경 이미지 지우기" icon="trash" disabled={locked} onClick={() => void screen.changeBackground(true)} />}</div>
-    {draft.layout === 'duo' && draft.background !== 'solid' && secondPicture(screen, files, locked)}
+    {hasSecondPicture(draft.layout) && draft.background !== 'solid' && secondPicture(screen, files, locked)}
     {outline('background', '배경')}
   </fieldset></PickSection>
 }

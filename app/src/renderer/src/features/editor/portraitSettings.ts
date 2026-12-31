@@ -13,7 +13,9 @@ export const UPRIGHT_VIEWS: Record<UprightLayout, VisualizerSlots> = {
   panel: { square: 'radar', wide: 'bars', second: 'graph', third: 'ring', fourth: 'wave', fifth: 'vector', sixth: 'spectrum' },
   cinema: { square: 'ridge', wide: 'bars', second: 'graph', third: 'ring', fourth: 'vector' },
   poster: { square: 'ring', wide: 'bars', second: 'graph', third: 'ridge', fourth: 'wave', fifth: 'vector', sixth: 'spectrum' },
-  duo: { square: 'radar', wide: 'heat', second: 'graph', third: 'ring', fourth: 'wave', fifth: 'score' }
+  duo: { square: 'radar', wide: 'heat', second: 'graph', third: 'ring', fourth: 'wave', fifth: 'score' },
+  twin: { square: 'ridge', wide: 'bars', second: 'graph', third: 'ring', fourth: 'spectrum' },
+  pillar: { square: 'ridge', wide: 'bars', second: 'graph', third: 'ring', fourth: 'wave' }
 }
 
 export function portraitSettings(saved: PortraitDefaults | null | undefined): PortraitSettings {
