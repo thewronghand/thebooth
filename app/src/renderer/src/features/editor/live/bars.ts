@@ -34,7 +34,7 @@ export class Bars implements SlotPainter {
   private readonly rollRight: number
   private readonly line: number
   private readonly lead: number
-  private readonly trail: number
+  readonly trail: number
   private readonly lowest: number
   private readonly highest: number
   private readonly row: number

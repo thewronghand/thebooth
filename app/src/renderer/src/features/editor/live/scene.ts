@@ -1,4 +1,4 @@
-import type { AnyLayout } from '@/lib/api'
+import type { AnyLayout, SoundSource } from '@/lib/api'
 import { isUpright } from '../uprightLayout'
 import type { Tone } from './palette'
 import type { Sound } from './sound'
@@ -8,17 +8,16 @@ export type Span = readonly [start: number, end: number]
 export interface Note { start: number; end: number; midi: number }
 export type ShadeChange = readonly [at: number, tone: Tone]
 export type Word = readonly [start: number, end: number, text: string, line: number]
-export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number; sound?: Sound; alone?: Partial<Record<'vocals' | 'mr', Sound>>; words?: readonly Word[] }
+export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number; sound?: Sound; source?: SoundSource; alone?: Partial<Record<'vocals' | 'mr', Sound>>; words?: readonly Word[] }
 export interface Held { start: number; end: number; midi: number; order: number }
 
 export const stageSize = (layout?: AnyLayout): readonly [width: number, height: number] => isUpright(layout) ? [720, 1560] : [1280, 720]
 export const FPS = 30
 export const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const
 const INTERVALS = ['', 'm2', 'M2', 'm3', 'M3', 'P4', 'TT', 'P5', 'm6', 'M6', 'm7', 'M7', 'P8'] as const
-const FADE_SECONDS = 0.2
 const SPAN_JOIN_SECONDS = 1
 const HOLD_SECONDS = 0.25
-export const LINGER_SECONDS = 2
+export const LINGER_SECONDS = Infinity
 const MIN_NOW_SECONDS = 0.12
 const MIN_SEMITONES = 12
 const FALL = 0.18
@@ -102,19 +101,6 @@ export function visibleSpans(notes: readonly Note[], lead: number, trail: number
     else joined.push([start, end])
   }
   return joined
-}
-
-export function spanFade(spans: readonly Span[], moment: number): number {
-  let low = 0
-  let high = spans.length
-  while (low < high) {
-    const middle = (low + high) >> 1
-    if (spans[middle][0] <= moment) low = middle + 1
-    else high = middle
-  }
-  const span = spans[low - 1]
-  if (!span || moment > span[1]) return 0
-  return Math.max(0, Math.min(1, (moment - span[0]) / FADE_SECONDS, (span[1] - moment) / FADE_SECONDS))
 }
 
 export function levelAt(scene: Scene, moment: number): number {

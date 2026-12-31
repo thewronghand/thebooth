@@ -2,7 +2,7 @@ import { color, text, type Context, type Look } from './look'
 import { GLOW, GRID, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from './palette'
 import { CELL_HEIGHT, LABEL_GAP, radarLayout, type RadarLayout } from './radarLayout'
 import { LINGER_SECONDS, NAMES, Timeline, bisectRight, held, levelBetween, noteName, noteRange, pitchClass, pythonFixed, roundHalfEven, smoothed, stepText, visibleSpans, type Box, type Scene, type Span } from './scene'
-import type { SlotPainter } from './slot'
+import { RESUME_SECONDS, type SlotPainter } from './slot'
 import { tempoOf } from './sound'
 
 const RECENT = 8
@@ -43,6 +43,8 @@ function trend(recent: readonly number[]): string {
 export class Radar implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail = TRAIL_SECONDS
+  readonly rise = LEAD_SECONDS - RESUME_SECONDS
   private readonly low: number
   private readonly high: number
   private readonly layout: RadarLayout

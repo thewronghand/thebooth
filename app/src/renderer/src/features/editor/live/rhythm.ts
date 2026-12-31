@@ -22,6 +22,7 @@ const TAIL = faded(UPCOMING, 0x90)
 export class Rhythm implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail = TRAIL_SECONDS
   private readonly notes: readonly Note[]
   private readonly vx: number
   private readonly vy: number

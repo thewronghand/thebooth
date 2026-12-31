@@ -1,7 +1,7 @@
 import { clipTo, color, text, type Context, type Look } from './look'
 import { GLOW, INK, LABEL, NOW, UPCOMING, faded } from './palette'
 import { LINGER_SECONDS, Timeline, bisectLeft, bisectRight, held, levelBetween, noteName, noteRange, roundHalfEven, smoothed, visibleSpans, type Box, type Held, type Note, type Scene, type Span } from './scene'
-import type { SlotPainter } from './slot'
+import { RESUME_SECONDS, type SlotPainter } from './slot'
 import { CAMERA_SECONDS, HEADER, trailLayout, type TrailLayout } from './trailLayout'
 
 const MIN_STEP = 10
@@ -144,6 +144,8 @@ export function seeded(seed: number): () => number {
 export class Trail implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail = TRAIL_SECONDS
+  readonly rise = LEAD_SECONDS - RESUME_SECONDS
   readonly pages: readonly Page[]
   readonly stars: readonly Point[]
   private readonly layout: TrailLayout
