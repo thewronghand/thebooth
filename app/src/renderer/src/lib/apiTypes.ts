@@ -55,6 +55,7 @@ export interface ExportDefaults {
 export type ExportFormat = 'mp3' | 'mp4' | 'boothplay'
 export interface ExportResult { variants: ExportedVariant[] }
 export interface ExportedVariant { key?: number; gender?: Gender; label: string; paths: Record<string, string> }
+export interface FlattenedNotes { notes: VocalNote[]; picked: number[] }
 export interface FolderProbe { ok: true; executable: string }
 export interface Font { key: string; family: string; style?: 'smooth' | 'dots' | 'rpg' }
 export interface Fonts { default_font: string; fonts: Font[] }
@@ -379,6 +380,7 @@ export interface Responses {
   'GET /songs/{song_id}/waveform': WaveformRange | Waveform
   'GET /songs/{song_id}/notes': SongNotes
   'PUT /songs/{song_id}/notes': SongNotes
+  'POST /songs/{song_id}/notes/flatten': FlattenedNotes
   'GET /songs/{song_id}/preview/peak': PreviewPeak
   'GET /songs/{song_id}/playback/keys': PlaybackKeys
   'POST /songs/{song_id}/preview/subtitles': PreviewSubtitles

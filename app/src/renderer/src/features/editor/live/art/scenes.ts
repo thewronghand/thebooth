@@ -1,3 +1,4 @@
+import { dividedEnd } from '../noteGap'
 import type { Drawing, Point } from './stage'
 import { BEATS, chance, clamp, mix, noise, noteName, smooth, type Track } from './track'
 
@@ -151,9 +152,11 @@ export function rhythmScore(track: Track): Drawing {
         if (kind === 0) s.disc(x(at), y, size, place, alpha)
         else if (kind === 1) { s.line([x(at) - size * 0.7, y - size * 0.7], [x(at) + size * 0.7, y + size * 0.7], place, alpha, 0.7); s.line([x(at) - size * 0.7, y + size * 0.7], [x(at) + size * 0.7, y - size * 0.7], place, alpha, 0.7) } else s.line([x(at), y - size], [x(at), y + size], place, alpha, 0.7)
       }
-      for (const [start, end, midi] of track.within(from, to)) {
+      for (const tone of track.within(from, to)) {
+        const [start, end, midi] = tone
         const y = top + tall * mix(0.46, 0.02, track.height(midi))
-        const [x0, x1] = [Math.max(left, x(start)), Math.min(left + wide, x(end) - s.unit)]
+        const x0 = Math.max(left, x(start))
+        const x1 = Math.min(left + wide, dividedEnd(x0, x(end) - s.unit, x(track.repeat(tone)), s.unit * 1.1 + s.noteGap, 0))
         const live = start <= t && end > t
         s.line([x0, y], [Math.max(x0, x1), y], live ? s.accent : -1, start > t ? 0.2 : 0.9, 1.1)
       }

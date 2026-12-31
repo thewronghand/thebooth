@@ -14,7 +14,7 @@ export function historyKey(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlK
   if (key === 'z') return event.shiftKey ? 'redo' : 'undo'
   return !mac && key === 'y' && !event.shiftKey ? 'redo' : null
 }
-function typingTarget(target: EventTarget | null): boolean {
+export function typingTarget(target: EventTarget | null): boolean {
   const element = target as { tagName?: unknown; isContentEditable?: unknown } | null
   return Boolean(element && (element.isContentEditable === true || (typeof element.tagName === 'string' && ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName))))
 }
@@ -31,6 +31,7 @@ export function cycleTab(event: Pick<KeyboardEvent, 'shiftKey' | 'preventDefault
   else if (!event.shiftKey && (current < 0 || current === items.length - 1)) { event.preventDefault(); items[0].focus() }
 }
 export function inListbox(target: EventTarget | null): boolean { return Boolean(closest(target, '[role="listbox"]')) }
+export function inMenu(target: EventTarget | null): boolean { return Boolean(closest(target, '[role="menu"], [aria-haspopup="menu"][aria-expanded="true"]')) }
 
 interface HistoryKeys { asking: () => boolean; step: (direction: 'undo' | 'redo') => void }
 

@@ -1,3 +1,4 @@
+import { repeatStarts } from '../noteGap'
 import { bisectRight, type Word } from '../scene'
 
 export type HitKind = number
@@ -56,6 +57,7 @@ export class Track {
   private readonly hitTimes: readonly number[]
   private readonly loudness: Float32Array
   private readonly longest: number
+  private readonly repeats: ReadonlyMap<Tone, number>
   readonly lines: readonly LyricLine[]
   private readonly lineStarts: readonly number[]
 
@@ -63,6 +65,7 @@ export class Track {
     this.starts = data.notes.map(([start]) => start)
     this.hitTimes = data.hits.map(([at]) => at)
     this.longest = data.notes.reduce((most, [start, end]) => Math.max(most, end - start), 0)
+    this.repeats = repeatStarts(data.notes)
     this.lines = linesOf(data.words)
     this.lineStarts = this.lines.map(({ start }) => start)
     const pitches = data.notes.map(([, , midi]) => midi)
@@ -147,6 +150,8 @@ export class Track {
   within(from: number, to: number): readonly Tone[] {
     return this.data.notes.slice(Math.max(0, bisectRight(this.starts, from - this.longest) - 1), bisectRight(this.starts, to)).filter(([, end]) => end > from)
   }
+
+  repeat(tone: Tone): number { return this.repeats.get(tone) ?? Infinity }
 
   sounding(moment: number): readonly Tone[] { return this.within(moment, moment) }
 

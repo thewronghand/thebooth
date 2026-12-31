@@ -62,6 +62,11 @@ class SongNotes(TypedDict):
     edited: bool
 
 
+class FlattenedNotes(TypedDict):
+    notes: list[VocalNote]
+    picked: list[int]
+
+
 class PreviewPeak(TypedDict):
     reduction_db: float
 

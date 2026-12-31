@@ -16,6 +16,7 @@ from thebooth import (
     pipeline,
     pitch,
     preview_video,
+    song_notes,
     song_status,
 )
 from thebooth.audio import Audio
@@ -33,7 +34,6 @@ if TYPE_CHECKING:
     from thebooth.align import Alignment
     from thebooth.alignment_report import AlignmentReport
     from thebooth.library import Library
-    from thebooth.note import Note
 
 KARAOKE_MODEL = "melband-roformer-karaoke"
 ALIGN_VOCALS_MODEL = "htdemucs"
@@ -273,19 +273,21 @@ def _make_notes(work: _Work, vocals: Audio) -> None:
     extractor = work.song.make_settings.pitch_extractor
     path = work.folder / "notes.json"
     melody_key = f"{work.note_key['extractor_key']}-v{work.note_key['version']}"
-    if work.state["notes"] == "ready" and cache.load_melody_file(path, melody_key) is not None:
+    if work.state["notes"] == "ready" and cache.load_curve_file(path, melody_key) is not None:
         return
-    notes: list[Note] | None = cache.load_melody(
+    cached = cache.melody_path(
         lib.cache_root,
         song_status.separation_input_sha(work.song),
         str(work.separation_key["model_key"]),
         melody_key,
     )
-    if notes is None:
+    notes = cache.load_melody_file(cached, melody_key)
+    curve = cache.load_curve_file(cached, melody_key)
+    if notes is None or curve is None:
         reporter.stage("pitch")
         reporter.message(f"음높이 추출 중 ({extractor})...")
         reporter.check_cancelled()
-        notes = pipeline.extract_notes(
+        notes, curve = pipeline.extract_notes(
             vocals,
             extractor,
             lib.models_root,
@@ -298,7 +300,7 @@ def _make_notes(work: _Work, vocals: Audio) -> None:
         reporter.message("음표 캐시 재사용")
     reporter.check_cancelled()
     with lib.lock:
-        cache.save_melody_file(path, melody_key, notes)
+        cache.save_melody_file(path, melody_key, notes, curve)
         current = lib.read(work.song.id)
         current.results.notes = work.note_key
         lib.save(current)
@@ -412,6 +414,7 @@ def make(
         and work.state["alignment"] != "ready"
     ):
         _make_alignment(work, work.alignment_key, mix, stems.vocals)
+    song_notes.follow_lyrics(lib, song_id)
     result: MakeResult = {
         "song_id": song_id,
         "cache_hit": work.hits,

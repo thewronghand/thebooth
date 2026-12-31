@@ -23,6 +23,7 @@ from thebooth.stems import Stems
 if TYPE_CHECKING:
     from thebooth.align import Word
     from thebooth.melody import Note
+    from thebooth.pitch_curve import PitchCurve
 
 _CHUNK = 1024 * 1024
 
@@ -152,13 +153,36 @@ def load_melody_file(path: Path, extractor_key: str) -> list[Note] | None:
         return None  # 깨진 캐시는 없는 것으로 보고 다시 추출한다
 
 
+def load_curve_file(path: Path, extractor_key: str) -> PitchCurve | None:
+    """음표와 함께 저장한 평탄화 전 음높이."""
+    from thebooth import pitch_curve
+
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return None
+    if not isinstance(raw, dict) or raw.get("extractor_key") != extractor_key:
+        return None
+    return pitch_curve.from_json(raw.get("curve"))
+
+
 def save_melody(
-    root: Path, input_sha: str, model_key: str, extractor_key: str, notes: list[Note]
+    root: Path,
+    input_sha: str,
+    model_key: str,
+    extractor_key: str,
+    notes: list[Note],
+    curve: PitchCurve | None = None,
 ) -> None:
-    save_melody_file(melody_path(root, input_sha, model_key, extractor_key), extractor_key, notes)
+    path = melody_path(root, input_sha, model_key, extractor_key)
+    save_melody_file(path, extractor_key, notes, curve)
 
 
-def save_melody_file(path: Path, extractor_key: str, notes: list[Note]) -> None:
+def save_melody_file(
+    path: Path, extractor_key: str, notes: list[Note], curve: PitchCurve | None = None
+) -> None:
+    from thebooth import pitch_curve
+
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp: Path | None = None
     try:
@@ -170,6 +194,7 @@ def save_melody_file(path: Path, extractor_key: str, notes: list[Note]) -> None:
                 {
                     "extractor_key": extractor_key,
                     "notes": [[n.start, n.end, n.midi] for n in notes],
+                    **({} if curve is None else {"curve": pitch_curve.to_json(curve)}),
                 },
                 fp,
                 allow_nan=False,

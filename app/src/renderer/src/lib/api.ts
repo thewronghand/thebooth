@@ -62,6 +62,8 @@ export interface PreviewKeyRequest { semitones: number; gender: Gender; start: n
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
 export type WaveformKind = 'vocals' | 'mr' | 'original'
 export interface TimingUpdate { index: number; span?: [number, number]; chars?: [number, number][] }
+export type FlattenStrength = 'none' | 'light' | 'normal' | 'strong'
+export interface FlattenRequest { notes: VocalNote[]; ranges: [number, number][] | null; strength: FlattenStrength; lyrics: [text: string, starts: number[]][] }
 export interface RecordedTake { frame: number; frames: number; position: number; semitones: number }
 export interface OpenProjectOptions { relink?: string; on_conflict?: 'keep_workspace' | 'use_file' }
 
@@ -208,6 +210,7 @@ const soundApi = ({ request, responseFor, mediaUrl }: Transport) => ({
   },
   getNotes: (id: string, signal?: AbortSignal) => request('GET /songs/{song_id}/notes', { song_id: id }, { signal }),
   saveNotes: (id: string, notes: VocalNote[] | null) => request('PUT /songs/{song_id}/notes', { song_id: id }, { json: { notes } }),
+  flattenNotes: (id: string, body: FlattenRequest, signal?: AbortSignal) => request('POST /songs/{song_id}/notes/flatten', { song_id: id }, { json: body, signal }),
   audioUrl: (id: string, kind: 'mix' | 'vocals') => mediaUrl(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}`),
   mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide' | 'original', method: MrMethod, signal?: AbortSignal, semitones = 0) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true${semitones ? `&semitones=${semitones}` : ''}`, { signal })),
   previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal, semitones = 0) => request('GET /songs/{song_id}/preview/peak', { song_id: id }, {

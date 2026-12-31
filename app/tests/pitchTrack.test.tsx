@@ -3,7 +3,7 @@ import { SegmentedControl } from '@thewrong/ui'
 import type { Api, VocalNote } from '@/lib/api'
 import { defaultMutes } from './fixtures/lanes'
 import { timingBlock } from './fixtures'
-import { noPitch } from './fixtures/pitch'
+import { noFlatten, noPitch } from './fixtures/pitch'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -161,6 +161,11 @@ describe('빈 곳과 키보드', () => {
     expect(findElement(harness!.tree, (item) => item.props['data-note-index'] === 0)).toBeUndefined()
     expect(bar(1)).toBeDefined()
   })
+  it('맞닿은 같은 높이의 막대만 2px 짧게 그린다', async () => {
+    notes = [[1, 2, 60], [2, 3, 60], [3, 4, 62]]; await mount()
+    const width = (index: number) => (find((item) => item.props['data-note-index'] === index).props.style as { width: string }).width
+    expect(width(0)).toBe('min(10%, max(2px, 10% - 2px))'); expect(width(1)).toBe('10%')
+  })
   it('지운 것을 되돌려 음 개수가 달라지면 엉뚱한 음이 골라져 있지 않다', async () => {
     await mount()
     await press(bar(2), 600, 60); await release(600, 60)
@@ -210,7 +215,7 @@ describe('끄는 동안과 초점', () => {
   })
   it('고친 뒤에는 새로 고른 막대로, 고른 것이 없으면 피아노 롤로 초점을 옮긴다', async () => {
     await mount(); expect(focused).toEqual([])
-    const use = async (position: number, label: string) => { focused.length = 0; (findElement(PitchTools({ editor, position, duration: 10 }), (item) => item.type === IconAction && item.props.label === label)!.props.onClick as () => void)(); await harness!.flush(); return [...focused] }
+    const use = async (position: number, label: string) => { focused.length = 0; (findElement(PitchTools({ editor, flatten: noFlatten, position, duration: 10 }), (item) => item.type === IconAction && item.props.label === label)!.props.onClick as () => void)(); await harness!.flush(); return [...focused] }
     expect(await use(5, '음표 추가')).toEqual(['2'])
     expect(await use(5.1, '나누기')).toEqual(['3'])
     expect(await use(5, '지우기')).toEqual(['roll'])
@@ -232,7 +237,7 @@ describe('끄는 동안과 초점', () => {
 })
 
 describe('도구와 전환', () => {
-  const tool = (position: number, label: string): Element => findElement(PitchTools({ editor, position, duration: 10 }), (item) => item.type === IconAction && item.props.label === label)!
+  const tool = (position: number, label: string): Element => findElement(PitchTools({ editor, flatten: noFlatten, position, duration: 10 }), (item) => item.type === IconAction && item.props.label === label)!
   it('쓸 수 없는 도구는 이유를 달아 잠근다', async () => {
     await mount()
     expect(tool(1.5, '음표 추가').props).toMatchObject({ disabled: true, reason: expect.stringContaining('이미 음이 있습니다') })
@@ -321,6 +326,14 @@ describe('도구와 전환', () => {
     expect(pressed.preventDefault).toHaveBeenCalled(); expect(notes).toEqual([START[0], START[2]])
     trackProps().editor.select([1]); await harness!.flush(); await change('lyrics')
     await fire(section(), 'onKeyDown', event('Delete')); expect(notes).toHaveLength(2)
+  })
+  it('평탄화 메뉴 안에서 누른 Esc와 Delete는 고른 음을 건드리지 않는다', async () => {
+    await mountTimeline(); await change('pitch')
+    trackProps().editor.select([1]); await harness!.flush()
+    const section = find((item) => item.props['aria-label'] === '타임라인')
+    const event = (key: string) => ({ key, metaKey: false, ctrlKey: false, altKey: false, target: { closest: (selector: string) => selector.includes('[role="menu"]') ? {} : null }, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+    const escape = event('Escape'); await fire(section, 'onKeyDownCapture', escape); await fire(section, 'onKeyDown', event('Delete'))
+    expect(escape.stopPropagation).not.toHaveBeenCalled(); expect([...trackProps().editor.picked]).toEqual([1]); expect(onChange).not.toHaveBeenCalled()
   })
   it('파형 전 자리표시에서도 전환은 잠겨 있다', () => {
     const tree = TimelinePlaceholder({ wave: 'idle', mutes: defaultMutes, fill: false, compact: 'normal' })
