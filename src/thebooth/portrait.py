@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -17,6 +17,7 @@ from thebooth.screen_layout import (
 from thebooth.slot_media import SlotFiles
 from thebooth.song import PortraitSettings
 from thebooth.tone import DARK, LIGHT, Shade
+from thebooth.tracker_color import TrackerColors
 from thebooth.video_options import Background
 from thebooth.visualizer.common import (
     DEFAULT_SOURCE,
@@ -26,6 +27,7 @@ from thebooth.visualizer.common import (
     SquareView,
     WideView,
     slots,
+    tracker_slots,
 )
 from thebooth.visualizer.payload import media_boxes
 
@@ -63,12 +65,17 @@ class PortraitScreen:
     outlines_off: tuple[OutlineArea, ...] = ()
     # 이 화면에 보이는 칸에 넣은 사진과 영상
     media: SlotFiles = field(default_factory=dict)
+    # 트래커를 그리는 칸에서 고른 색
+    colors: TrackerColors = field(default_factory=dict)
 
 
 def portrait_slots(
     saved: PortraitSettings, layout: ScreenLayout, filled: Collection[MediaSlot] = ()
 ) -> Slots:
-    """칸마다 그릴 비주얼라이저. 사진이나 영상을 넣은 칸(`filled`)은 그리지 않는다."""
+    """칸마다 그릴 비주얼라이저.
+
+    사진이나 영상을 넣은 칸(`filled`)은 그리지 않는다. 트래커는 그 파일을 배경으로 깔고 그린다.
+    """
     start = STARTING_VIEWS[saved.layout or DEFAULT_LAYOUT]
     small = (saved.third_view, saved.fourth_view, saved.fifth_view, saved.sixth_view)
     # 이 레이아웃에 없는 칸에 저장된 값은 그리지 않는다.
@@ -90,13 +97,19 @@ def portrait_slots(
         tuple(view or usual for view, usual in zip(small, start.small, strict=False)),
         sources._replace(**missing),
     )
-    empty = [slot for slot in filled if slot != "closeup"]
+    empty = [slot for slot in covered_slots(filled, chosen) if slot != "closeup"]
     return chosen._replace(
         **dict.fromkeys(empty),
         sources=chosen.sources._replace(
             **{slot: DEFAULT_SOURCE for slot in empty if slot != "wide"}
         ),
     )
+
+
+def covered_slots(filled: Iterable[MediaSlot], drawn: Slots | None) -> tuple[MediaSlot, ...]:
+    """파일을 넣은 칸 중 파일이 그림을 대신하는 칸. 나머지는 트래커의 배경이다."""
+    backed = tracker_slots(drawn)
+    return tuple(slot for slot in filled if slot not in backed)
 
 
 def portrait_screen(
@@ -109,11 +122,14 @@ def portrait_screen(
     chosen = saved or _NOTHING_CHOSEN
     layout = choose_layout(chosen.layout or DEFAULT_LAYOUT, background)
     media = {slot: files[slot] for slot in media_boxes(layout, files)}
+    drawn = portrait_slots(chosen, layout, media) if notes else None
+    trackers = tracker_slots(drawn)
     return PortraitScreen(
         layout,
-        portrait_slots(chosen, layout, media) if notes else None,
+        drawn,
         chosen.lyric_scale or 100,
         DARK if chosen.box_tone == "dark" else LIGHT,
         tuple(chosen.outlines_off or ()),
         media,
+        {slot: c for slot, c in (chosen.tracker_colors or {}).items() if slot in trackers},
     )

@@ -15,6 +15,7 @@ import { livePainters, lookOf, type SplitViews } from './live'
 import type { Look } from './look'
 import { stageSize } from './scene'
 import { paintFrame, type FadeLayer } from './slot'
+import { trackerTints, type TrackerScreen } from './trackerTint'
 
 const LOAD_FAILED = '비주얼라이저 미리보기를 불러오지 못했습니다.'
 
@@ -40,13 +41,14 @@ interface Props {
   outlinesOff?: OutlinesOff
   revision: string
   words?: string
+  trackers?: TrackerScreen
   audio: RefObject<PlaybackClock | null>
   drawRef: RefObject<(() => void) | null>
   onArrival?: (arrival: SceneArrival) => void
   onShown?: (scene: ShownScene | null) => void
 }
 
-export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, slots, boxTone, background, semitones, opacity, theme, dots, outlinesOff, revision, words, audio, drawRef, onArrival, onShown }: Props) {
+export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, slots, boxTone, background, semitones, opacity, theme, dots, outlinesOff, revision, words, trackers, audio, drawRef, onArrival, onShown }: Props) {
   const style = useVisualizerStyle(theme)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
@@ -83,8 +85,8 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
   const painters = useMemo(() => {
     if (!shown) return []
     const { data, views } = shown
-    return livePainters(words === undefined ? data : { ...data, words: JSON.parse(words) as LyricWord[] }, views.square, views.wide, semitones, style, { ...views.split, dots })
-  }, [shown, words, semitones, style, dots])
+    return livePainters(words === undefined ? data : { ...data, words: JSON.parse(words) as LyricWord[] }, views.square, views.wide, semitones, style, { ...views.split, dots, tints: trackers && trackerTints(data, trackers) })
+  }, [shown, words, semitones, style, dots, trackers])
   const look = useMemo<Look | null>(() => shown ? lookOf(shown.data, opacity, style, outlinesOff) : null, [shown, opacity, style, outlinesOff])
   const failure = loaded?.wanted === wanted ? loaded.failure : null
 

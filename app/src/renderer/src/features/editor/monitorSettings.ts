@@ -1,4 +1,4 @@
-import type { AnyLayout, BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, VideoBackground, WideView } from '@/lib/api'
+import type { AnyLayout, BoxTone, ExportSettings, LayoutChoice, ScreenSettingsPatch, ScreenTheme, Song, SmallView, SquareView, TrackerColors, VideoBackground, WideView } from '@/lib/api'
 import { landscapeOutlines, type OutlinesOff } from './outlines'
 import { portraitPatch, portraitSettings, type PortraitSettings } from './portraitSettings'
 import { isUpright } from './uprightLayout'
@@ -21,6 +21,7 @@ export interface MonitorSettings {
   fifthView?: SmallView
   sixthView?: SmallView
   sources?: SlotSources
+  trackerColors?: TrackerColors
   layout?: AnyLayout
   lyricScale?: number
   outlinesOff?: OutlinesOff

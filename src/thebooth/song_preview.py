@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from thebooth import (
     cache,
     lyrics,
     models,
+    slot_backdrop,
     song_notes,
     song_shade,
     song_timing,
@@ -17,6 +19,7 @@ from thebooth import (
 )
 from thebooth.audio import SAMPLE_RATE
 from thebooth.lyric_words import lyric_words
+from thebooth.portrait import covered_slots
 from thebooth.screen_layout import (
     FULL,
     AnyLayout,
@@ -41,6 +44,7 @@ from thebooth.visualizer.common import (
     WideView,
     drawn_in_dots,
     slots,
+    tracker_slots,
     uses_small_boxes,
 )
 from thebooth.visualizer.payload import (
@@ -81,7 +85,7 @@ class PreviewScreen:
     lyric_scale: int | None = None
     small_views: SmallViews = NO_SMALL_VIEWS
     outlines_off: tuple[OutlineArea, ...] = ()
-    # 세로 화면에서 비주얼라이저 대신 사진이나 영상을 보이는 칸
+    # 세로 화면에서 사진이나 영상을 넣은 칸
     media_slots: tuple[MediaSlot, ...] = ()
 
 
@@ -213,7 +217,7 @@ def preview_subtitles(
             layout=layout,
             lyric_scale=screen.lyric_scale or 100,
             outlines_off=screen.outlines_off,
-            media_slots=screen.media_slots,
+            media_slots=covered_slots(screen.media_slots, chosen if scene is not None else None),
             duration=_duration(lib, song_id),
         )
         ass, overflow = subtitles.generate_with_warnings(
@@ -249,6 +253,15 @@ def _saved_words(lib: Library, song: Song) -> tuple[LyricWord, ...]:
     return lyric_words(units, aligned, overrides)
 
 
+def _ffmpeg(lib: Library) -> Path | None:
+    from thebooth import tools
+
+    try:
+        return tools.ffmpeg_path(lib.models_root)
+    except models.ModelNotInstalledError:
+        return None
+
+
 def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> VisualizerScene:
     """앱 화면이 비주얼라이저를 직접 그리는 데 쓰는 자료."""
     layout = _layout(lib, song_id, choice)
@@ -268,8 +281,10 @@ def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> Visuali
         if notes is None:
             raise ValueError(song_notes.NO_NOTES)
         words = _saved_words(lib, song) if chosen.needs_words else ()
+        folder = lib.folder(song_id)
+        files, boxes = song.slot_media, media_boxes(layout, song.slot_media)
     levels = song_notes.saved_vocal_levels(lib, song_id) if chosen.needs_levels else ()
-    return scene_payload(
+    scene = scene_payload(
         notes,
         levels,
         shade,
@@ -278,3 +293,9 @@ def visualizer_scene(lib: Library, song_id: str, choice: SceneChoice) -> Visuali
         sound=song_notes.saved_sound(lib, song_id, chosen),
         words=words,
     )
+    if boxes and tracker_slots(chosen):
+        # 처음 재는 영상은 몇 초 걸리므로 잠금 밖에서 잰다.
+        found = slot_backdrop.backdrops(folder, files, boxes, chosen, _ffmpeg(lib))
+        if found:
+            scene["backdrops"] = found
+    return scene

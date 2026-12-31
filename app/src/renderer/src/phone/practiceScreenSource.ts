@@ -24,6 +24,7 @@ function drawnViews(visualizer: PracticeVisualizer | null) {
     fifthView: visualizer?.fifth,
     sixthView: visualizer?.sixth,
     sources: visualizer?.sources,
+    trackerColors: visualizer?.trackerColors,
     outlinesOff: visualizer?.outlinesOff
   }
 }

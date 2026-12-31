@@ -18,6 +18,7 @@ import type { SlotPainter } from './slot'
 import { decodeSound } from './sound'
 import { Spectrum } from './spectrum'
 import { Trail } from './trail'
+import type { SlotTints } from './trackerTint'
 import { Waveform } from './wave'
 
 type Painter = new (scene: Scene, box: LayerBox, dots?: boolean) => SlotPainter
@@ -30,7 +31,7 @@ const SQUARE_PAINTERS: Readonly<Record<LiveSquare, Painter>> = { radar: Radar, g
 const isArt = (view: SquareView): view is ArtView => view in PIECES
 const WIDE_PAINTERS: Readonly<Record<LiveWide, Painter>> = { bars: Bars, heat: Heat, rhythm: Rhythm }
 
-export interface Drawing extends SplitViews { dots?: boolean }
+export interface Drawing extends SplitViews { dots?: boolean; tints?: SlotTints }
 
 const RECOLORS: Readonly<Record<VisualizerStyle, Recolor | undefined>> = { smooth: undefined, dots: TERMINAL, rpg: RPG }
 
@@ -54,7 +55,7 @@ export function sceneOf(notes: readonly Note[], { levels, level_rate: levelRate,
   return { notes, levels, levelRate, sound: decoded('both'), alone: { vocals: decoded('vocals'), mr: decoded('mr') }, words }
 }
 
-export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth', { second, third, fourth, fifth, sixth, sources = {}, dots: chosen }: Drawing = {}): SlotPainter[] {
+export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth', { second, third, fourth, fifth, sixth, sources = {}, dots: chosen, tints = {} }: Drawing = {}): SlotPainter[] {
   if (scene.notes.length === 0) return []
   const dots = drawsDots(style, chosen)
   const dotted = (painter: SlotPainter): SlotPainter => dots ? new Dots(painter) : painter
@@ -62,7 +63,7 @@ export function slotPainters(scene: Scene, square: SquareView, wide: WideView, b
     const [box, source = 'both'] = [boxes[slot], sources[slot]]
     const heard = source === 'both' ? scene : { ...scene, sound: scene.alone?.[source] }
     if (view === 'off' || !box) return []
-    if (isArt(view)) return [new ArtPainter(heard, box, PIECES[view], { style, dots }, source)]
+    if (isArt(view)) return [new ArtPainter(heard, box, PIECES[view], { style, dots, ...(view === 'tracker' && { tint: tints[slot] }) }, source)]
     return [dotted(new SQUARE_PAINTERS[view](heard, box, dots))]
   }
   return [

@@ -10,7 +10,8 @@ import { Stage, type Canvas, type Colors, type Drawing } from './stage'
 import { Track, type Tone as Sounding } from './track'
 
 const SURFACE_FAILED = '그림판을 만들지 못했습니다.'
-export interface ArtLook { style: VisualizerStyle; dots: boolean }
+export interface Tint { veil?: number; ink?: string; strike?: string }
+export interface ArtLook { style: VisualizerStyle; dots: boolean; tint?: (tone: Tone) => Tint }
 
 const LEVEL_COUNT = 48
 const GLOW_SCALE = 1.5
@@ -30,6 +31,10 @@ export const THEME_COLORS: Readonly<Record<VisualizerStyle, Readonly<Record<Tone
   }
 }
 
+export function tinted(theme: Colors, { ink, strike = theme.ink }: Tint): Colors {
+  return ink ? { ...theme, ink, hues: theme.hues.map(() => strike) } : theme
+}
+
 export function trackOf({ notes, sound = {}, words = [] }: Scene, source: SoundSource): Track {
   const melody = source === 'mr' ? [] : notes.map(({ start, end, midi }): Sounding => [start, end, midi])
   const tones = [...melody, ...(source === 'vocals' ? [] : sound.tones ?? [])].sort((a, b) => a[0] - b[0])
@@ -45,6 +50,7 @@ export function trackOf({ notes, sound = {}, words = [] }: Scene, source: SoundS
 }
 
 interface Sheet { image: OffscreenCanvas; context: Canvas; stage: Stage }
+interface Laid { scale: number; alpha: number; tint: Tint }
 
 export class ArtPainter implements SlotPainter {
   readonly spans: readonly Span[]
@@ -63,20 +69,25 @@ export class ArtPainter implements SlotPainter {
 
   cover(target: Surface, look: Look, moment: number, scale: number): void {
     const [current, following, amount] = toneAt(look.shade, moment, CHANGE_SECONDS)
-    const solid = 1 - panelTransparency(look.opacity) / 255
+    const [tint, next] = [this.tint(current), this.tint(following)]
+    const solid = tint.veil === undefined ? 1 - panelTransparency(look.opacity) / 255 : 1
     const over = solid * amount
-    this.lay(target, current, moment, { scale, alpha: over < 1 ? (solid - over) / (1 - over) : 0 })
-    if (amount > 0) this.lay(target, following, moment, { scale, alpha: over })
+    this.lay(target, current, moment, { scale, tint, alpha: over < 1 ? (solid - over) / (1 - over) : 0 })
+    if (amount > 0) this.lay(target, following, moment, { scale, tint: next, alpha: over })
     if (look.bare?.includes(this.box)) return
     if (this.dottedEdge) this.dottedEdge.cover(target, look, moment, scale, 'drawing')
     else edge(target, look, this.box, moment)
   }
 
-  private lay(target: Surface, tone: Tone, moment: number, { scale, alpha }: { scale: number; alpha: number }): void {
+  private tint(tone: Tone): Tint { return this.art.tint?.(tone) ?? {} }
+
+  private lay(target: Surface, tone: Tone, moment: number, { scale, alpha, tint }: Laid): void {
     const [left, top, right, bottom] = this.box
-    const { image, context, stage } = this.open(tone, this.art.dots ? 1 / CELL : scale)
+    const { image, context, stage } = this.open(tone, this.art.dots ? 1 / CELL : scale, tint)
     context.save()
+    if (tint.veil !== undefined) { context.clearRect(0, 0, image.width, image.height); context.globalAlpha = tint.veil }
     stage.block(0, 0, image.width, image.height)
+    if (tint.veil !== undefined) context.globalAlpha = 1
     this.draw(stage, moment)
     context.restore()
     target.save()
@@ -86,17 +97,19 @@ export class ArtPainter implements SlotPainter {
     target.restore()
   }
 
-  private open(tone: Tone, scale: number): Sheet {
+  private open(tone: Tone, scale: number, tint: Tint): Sheet {
     const [left, top, right, bottom] = this.box
     const [width, height] = [Math.max(1, Math.round((right - left) * scale)), Math.max(1, Math.round((bottom - top) * scale))]
     const known = this.sheets[tone]
-    if (known?.image.width === width && known.image.height === height) return known
-    const image = new OffscreenCanvas(width, height)
-    const context = image.getContext('2d')
-    if (!context) throw new Error(SURFACE_FAILED)
     const { style, dots } = this.art
+    const colors = tinted(THEME_COLORS[style][tone], tint)
+    const fits = known?.image.width === width && known.image.height === height
+    if (fits && known.stage.colors.ink === colors.ink && known.stage.colors.hues[0] === colors.hues[0]) return known
+    const image = fits ? known.image : new OffscreenCanvas(width, height)
+    const context = fits ? known.context : image.getContext('2d')
+    if (!context) throw new Error(SURFACE_FAILED)
     const grain = { scale, glow: dots ? 1 : GLOW_SCALE / scale, dots }
-    const sheet = { image, context, stage: new Stage(context, width, height, THEME_COLORS[style][tone], grain) }
+    const sheet = { image, context, stage: new Stage(context, width, height, colors, grain) }
     this.sheets[tone] = sheet
     return sheet
   }

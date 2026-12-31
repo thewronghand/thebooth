@@ -7,7 +7,7 @@ import { uprightSettings, type PortraitSettings } from './portraitSettings'
 import { useNotifiedState } from './useNotifiedState'
 import type { SettingWrites } from './useSettingWrites'
 
-const SLOT_FILE_OPTIONS = { title: '사진이나 영상 선택', filters: [{ name: '사진과 영상', extensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'm4v', 'mov', 'mkv', 'webm'] }] }
+const SLOT_FILE_OPTIONS = { title: '사진이나 영상 선택', filters: [{ name: '사진·영상·GIF', extensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'm4v', 'mov', 'mkv', 'webm', 'gif'] }] }
 
 interface Options { busy: boolean; writes: SettingWrites; notifyUnsaved: () => void; onSaved: (song: Song) => void }
 
