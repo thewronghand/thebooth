@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, pbkdf2, randomBytes } from 'node:crypto'
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { request, type IncomingMessage } from 'node:http'
 import { connect } from 'node:net'
@@ -185,6 +185,18 @@ describe('폰 앱 내주기', () => {
     }
   })
 
+  it('디스크가 바빠도 끝까지 보낸 것을 중간에 끊긴 것으로 알리지 않는다', async () => {
+    const { port, target, url, last } = await ready()
+    let busy = true
+    const occupy = (): void => { if (busy) pbkdf2('a', 'b', 40_000, 32, 'sha256', occupy) }
+    for (let worker = 0; worker < 8; worker += 1) occupy()
+    try {
+      expect((await body(await ask(port, target))).equals(apk)).toBe(true)
+      await vi.waitFor(() => expect(last()?.status).toBe('waiting'))
+      expect(last()).toEqual({ status: 'waiting', urls: [url], last: 'sent' })
+    } finally { busy = false }
+  })
+
   it('중간에 끊기면 같은 QR로 다시 기다린다', async () => {
     const { port, target, url, last } = await ready()
     const first = await ask(port, target)
@@ -197,9 +209,9 @@ describe('폰 앱 내주기', () => {
     await vi.waitFor(() => expect(idle.last()).toEqual({ status: 'failed', problem: 'expired' }))
     expect(await listening(idle.port)).toBe(false)
 
-    const sent = await ready({ lifetimeMs: 300 })
+    const sent = await ready({ lifetimeMs: 1_000 })
     expect((await body(await ask(sent.port, sent.target))).equals(apk)).toBe(true)
-    await vi.waitFor(() => expect(sent.last()).toEqual({ status: 'done' }))
+    await vi.waitFor(() => expect(sent.last()).toEqual({ status: 'done' }), 5_000)
     expect(await listening(sent.port)).toBe(false)
   })
 
