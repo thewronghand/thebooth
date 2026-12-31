@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Sequence
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -203,6 +204,27 @@ def test_note_added_next_to_the_voice_stays(
     for strength in melody.STRENGTHS:
         request = Flattening([added], ranges, strength, LYRICS)
         assert added in flatten(_curve(f0), request)[0]
+
+
+@pytest.mark.parametrize(
+    ("added", "left"),
+    [
+        (Note(0.48, 0.9, 64), [(50, 90, 64)]),
+        (Note(0.9, 1.53, 64), [(90, 150, 64)]),
+        (Note(0.4999999999999996, 0.9, 64), [(50, 90, 64)]),
+        (Note(0.9, 1.5000000000000004, 64), [(90, 150, 64)]),
+        (Note(0.47, 0.54, 64), []),
+        (Note(0.48, 1.52, 64), [(50, 150, 64)]),
+        (Note(0.3, 0.9, 64), []),
+    ],
+)
+def test_note_reaching_into_the_voice_keeps_the_rest(
+    added: Note, left: list[tuple[int, int, int]]
+) -> None:
+    curve = _curve(_sung((57, 50), (0, 100), (57, 50)))
+    notes, _ = flatten(curve, Flattening([added], None, "normal", []))
+    assert _frames(notes) == [(0, 50, 57), *left, (150, 200, 57)]
+    assert all(a.end <= b.start for a, b in pairwise(notes))
 
 
 def test_short_note_left_by_a_weaker_strength_goes_away() -> None:

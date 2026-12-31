@@ -65,10 +65,23 @@ def _heard(curve: PitchCurve, note: Note) -> bool:
     return int(voiced.sum()) >= round(MIN_PIECE_SECONDS / hop)
 
 
+def _rest(note: Note, fresh: Sequence[Note]) -> list[Note]:
+    """시간순인 `fresh`가 차지하고 남은 자리. 경계는 새 음의 값 그대로라 겹치지 않는다."""
+    rest: list[Note] = []
+    start = note.start
+    for other in fresh:
+        if other.end <= start or other.start >= note.end:
+            continue
+        rest.append(Note(start, other.start, note.midi))
+        start = other.end
+    rest.append(Note(start, note.end, note.midi))
+    return [piece for piece in rest if piece.end - piece.start >= MIN_PIECE_SECONDS - EPSILON]
+
+
 def flatten(curve: PitchCurve, request: Flattening) -> tuple[list[Note], list[int]]:
     """(곡 전체의 음표, 범위에서 새로 나온 음의 번호). 곡 전체를 바꿀 때 번호는 비어 있다.
 
-    소리가 음 하나만큼도 잡히지 않은 자리에 손으로 넣은 음은 대신할 것이 없으므로 그대로 둔다.
+    소리가 음 하나만큼도 잡히지 않은 자리에 손으로 넣은 음은 새 음과 겹치지 않는 만큼 남긴다.
     """
     frames = curve.syllable_frames(syllable_starts(request.lyrics))
     fresh = melody.to_notes(curve.track, frames, request.strength)
@@ -77,11 +90,10 @@ def flatten(curve: PitchCurve, request: Flattening) -> tuple[list[Note], list[in
         _check(ranges)
         fresh = [piece for start, end in ranges for piece in _clip(fresh, start, end)]
     inside = [note for note in request.notes if ranges is None or _overlaps(note, ranges)]
-    taken = [(note.start, note.end) for note in fresh]
-    silent = {note for note in inside if not _heard(curve, note) and not _overlaps(note, taken)}
-    replaced = set(inside) - silent
+    silent = [piece for note in inside if not _heard(curve, note) for piece in _rest(note, fresh)]
+    replaced = set(inside)
     kept = [note for note in request.notes if note not in replaced]
-    result = sorted([*kept, *fresh], key=lambda note: note.start)
+    result = sorted([*kept, *silent, *fresh], key=lambda note: note.start)
     if ranges is None:
         return result, []
     new = {*fresh, *silent}
