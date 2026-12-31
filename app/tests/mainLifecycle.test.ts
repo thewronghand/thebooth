@@ -31,6 +31,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; crashBeforeRe
   const quit = vi.fn()
   const writeText = vi.fn()
   const sendReport = vi.fn()
+  const sendLaunch = vi.fn()
   const trashItem = vi.fn(async () => {})
   const showOpenDialog = vi.fn(async () => ({ canceled: false, filePaths: ['/tmp/output'] }))
   const showMessageBox = vi.fn(async () => ({ response: 1, checkboxChecked: false }))
@@ -146,7 +147,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; crashBeforeRe
   vi.doMock('@main/splash', () => ({ createSplash: vi.fn(() => splash) }))
   vi.doMock('@main/processErrors', async (original) => ({ ...await original<typeof import('@main/processErrors')>(), watchProcess }))
   vi.doMock('@main/systemInfo', () => ({ systemName: () => 'macOS', systemVersion: () => '26.5' }))
-  vi.doMock('@main/sentry', () => ({ SENTRY_DSN: 'https://key@example.com/1', createSentrySender: () => ({ sendReport, sendLaunch: vi.fn() }) }))
+  vi.doMock('@main/sentry', () => ({ SENTRY_DSN: 'https://key@example.com/1', createSentrySender: () => ({ sendReport, sendLaunch }) }))
   vi.doMock('@main/runtime', () => ({ RuntimeManager: FakeRuntime }))
   vi.doMock('@main/sidecar', () => ({ SidecarManager: FakeSidecar }))
   await import('@main/index')
@@ -164,7 +165,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; crashBeforeRe
   const beforeQuit = listeners.get('before-quit')
   if (!rebuild || !beforeQuit) throw new Error('종료 또는 재구성 핸들러가 없습니다.')
   const setRuntimeState = (value: RuntimeState) => { runtimeState = value }
-  return { exit, showErrorBox, watchProcess, writeText, sendReport, setAppIcon, askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, phone, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
+  return { exit, showErrorBox, watchProcess, writeText, sendReport, sendLaunch, setAppIcon, askForMediaAccess, permissionRequest, permissionCheck, splash, splashListeners, addRecentDocument, beforeQuit, chooseVariant, openExternal, engines, event, handlers, messages, phone, quit, rebuild, runtimeCancel, runtimeStart, setRuntimeState, showMessageBox, showOpenDialog, showSaveDialog, trashItem, updaters, window, listeners }
 }
 
 afterEach(async () => {
@@ -1066,10 +1067,25 @@ describe('오류 기록 IPC', () => {
     expect(sendReport).not.toHaveBeenCalled()
     await expect(handlers.get('errors:set-sharing')!(event, 'yes')).rejects.toThrow('설정')
     await handlers.get('errors:set-sharing')!(event, true)
-    expect(sendReport).toHaveBeenCalledWith(report)
+    expect(sendReport).toHaveBeenCalledWith(report, null)
     await handlers.get('errors:copy')!(event)
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('thebooth 0.1.0 · macOS 26.5'))
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('[renderer] 오류 TypeError'))
+  })
+
+  it('사용 통계에 동의하면 켠 기록을 보내고, 그 뒤의 오류에 같은 번호를 붙인다', async () => {
+    const { event, handlers, messages, sendLaunch, sendReport } = await createHarness()
+    const set = handlers.get('usage:set-sharing')!
+    await expect(set({ sender: {}, senderFrame: {} }, true)).rejects.toThrow('허용되지 않은')
+    await expect(set(event, 'yes')).rejects.toThrow('설정')
+    expect(await handlers.get('usage:get-sharing')!(event)).toEqual({ available: true, consent: null })
+    expect(sendLaunch).not.toHaveBeenCalled()
+    await set(event, true)
+    expect(messages).toContainEqual({ channel: 'usage:sharing', state: { available: true, consent: 'on' } })
+    expect(sendLaunch).toHaveBeenCalledOnce()
+    await handlers.get('errors:set-sharing')!(event, true)
+    handlers.get('errors:report')!(event, report)
+    await vi.waitFor(() => { expect(sendReport).toHaveBeenCalledWith(report, sendLaunch.mock.calls[0][0]) })
   })
 
   it('의견 보내기는 버전과 OS만 채우고, 오류 화면에서 열 때만 오류 정보를 넣는다', async () => {
@@ -1113,6 +1129,6 @@ describe('오류 기록 IPC', () => {
     engines[0].emit(failed); engines[0].emit(failed)
     await handlers.get('errors:get-sharing')!(event)
     expect(sendReport).toHaveBeenCalledOnce()
-    expect(sendReport).toHaveBeenCalledWith(expect.objectContaining({ source: 'engine', kind: 'EngineFailed' }))
+    expect(sendReport).toHaveBeenCalledWith(expect.objectContaining({ source: 'engine', kind: 'EngineFailed' }), null)
   })
 })

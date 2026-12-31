@@ -27,6 +27,7 @@ import { ModelSettings } from '@/features/prepare/ModelSettings'
 import { ModelDetailList } from '@/features/prepare/ModelDetails'
 import { RUNTIME_PROJECT_OPEN, SettingsModal } from '@/features/prepare/SettingsModal'
 import { ErrorSharingSetting } from '@/features/errors/ErrorSharingSetting'
+import { UsageSharingSetting } from '@/features/usage/UsageSharingSetting'
 import { FolderPreferences } from '@/features/start/FolderSettings'
 import { ThemeSetting } from '@/features/theme/ThemeSetting'
 import { THEME_KEY } from '@/features/theme/theme'
@@ -469,7 +470,7 @@ describe('모델 목록과 환경 설정 모달', () => {
     const [general, environment] = tabs.props.items as { label: string; content: ReactNode }[]
     const has = (node: ReactNode, type: unknown) => findElement(node, (item) => item.type === type) !== undefined
     expect([general.label, environment.label]).toEqual(['일반', '환경'])
-    expect([ThemeSetting, FolderPreferences, ErrorSharingSetting].every((type) => has(general.content, type))).toBe(true)
+    expect([ThemeSetting, FolderPreferences, ErrorSharingSetting, UsageSharingSetting].every((type) => has(general.content, type))).toBe(true)
     expect([RuntimeSetting, ModelSettings].every((type) => has(environment.content, type))).toBe(true)
     expect(findElement(environment.content, (item) => item.type === RuntimeSetting)?.props.blockedReason).toBe(RUNTIME_PROJECT_OPEN)
     ;(modal.props.onClose as () => void)()
