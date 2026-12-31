@@ -1,7 +1,7 @@
 import { color, type Context, type Look } from './look'
 import { GRID, SUNG, faded } from './palette'
 import { visibleSpans, type Box, type Scene, type Span } from './scene'
-import { STEADY_LEAD, STEADY_TRAIL, type SlotPainter } from './slot'
+import { STEADY_LEAD, STEADY_RISE, STEADY_TRAIL, type SlotPainter } from './slot'
 import { Wave } from './sound'
 
 const COLUMNS = 8
@@ -11,6 +11,8 @@ const HEIGHT_SHARE = 0.42
 export class Waveform implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail = STEADY_TRAIL
+  readonly rise = STEADY_RISE
   readonly steady: boolean
   private readonly wave: Wave
 

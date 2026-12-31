@@ -34,7 +34,7 @@ export class Heat implements SlotPainter {
   private readonly endX: number
   private readonly line: number
   private readonly lead: number
-  private readonly trail: number
+  readonly trail: number
   private readonly low: number
   private readonly high: number
   private readonly starts: number[]

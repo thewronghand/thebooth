@@ -1,7 +1,7 @@
 import { clipTo, color, text, type Context, type Look } from './look'
 import { GLOW, INK, LABEL, NOW, UPCOMING, faded } from './palette'
 import { LINGER_SECONDS, Timeline, bisectLeft, bisectRight, held, levelBetween, noteName, noteRange, roundHalfEven, smoothed, visibleSpans, type Box, type Held, type Note, type Scene, type Span } from './scene'
-import type { SlotPainter } from './slot'
+import { RESUME_SECONDS, type SlotPainter } from './slot'
 import { CAMERA_SECONDS, HEADER, trailLayout, type TrailLayout } from './trailLayout'
 
 const MIN_STEP = 10
@@ -31,16 +31,16 @@ const STAR_AREA = 260 * 260
 const STAR_SEED = 11
 const STAR_DRIFT = 0.3
 const TWINKLE = 1.7
-const SWAP_SECONDS = 0.6
 
 type Point = readonly [number, number]
 export type Line = readonly [x1: number, y1: number, x2: number, y2: number]
 export interface Segment { readonly appear: number; readonly duration: number; readonly line: Line; readonly bend: number }
 export interface Mark { readonly order: number; readonly midi: number; readonly at: Point; readonly label: Point }
 export interface Row { readonly at: number; readonly base: number }
-interface View { readonly page: Page; readonly camera: number; readonly shown: number }
+interface View { readonly page: Page; readonly camera: number }
 export interface Page {
   readonly start: number
+  readonly end: number
   readonly segments: Segment[]
   readonly rows: Row[]
   readonly marks: Mark[]
@@ -83,7 +83,7 @@ export function pages(notes: readonly Note[], spans: readonly Span[], box: Box):
     const span = spans[bisectRight(starts, note.start) - 1]
     if (page === null || page.start !== span[0]) {
       base = 0
-      page = { start: span[0], segments: [], rows: [{ at: note.start, base }], marks: [], appears: [], rowStarts: [], orders: [] }
+      page = { start: span[0], end: span[1], segments: [], rows: [{ at: note.start, base }], marks: [], appears: [], rowStarts: [], orders: [] }
       result.push(page)
       x = left
       direction = 1
@@ -144,6 +144,8 @@ export function seeded(seed: number): () => number {
 export class Trail implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail = TRAIL_SECONDS
+  readonly rise = LEAD_SECONDS - RESUME_SECONDS
   readonly pages: readonly Page[]
   readonly stars: readonly Point[]
   private readonly layout: TrailLayout
@@ -171,14 +173,7 @@ export class Trail implements SlotPainter {
 
   page(moment: number): Page | null {
     const index = bisectRight(this.starts, moment) - 1
-    return this.pages[index] ?? null
-  }
-
-  shown(moment: number): number {
-    const following = bisectRight(this.starts, moment)
-    const left = (this.starts[following] ?? Infinity) - moment
-    const since = following > 1 ? moment - this.starts[following - 1] : Infinity
-    return following === 0 ? 1 : Math.min(1, left / SWAP_SECONDS, since / SWAP_SECONDS)
+    return index >= 0 && moment < this.pages[index].end ? this.pages[index] : null
   }
 
   camera(page: Page, moment: number): number {
@@ -209,11 +204,10 @@ export class Trail implements SlotPainter {
     const [left, top, right, bottom] = this.box
     const page = this.page(moment)
     const camera = page === null ? this.layout.rest : this.camera(page, moment)
-    const shown = this.shown(moment)
-    this.sky(context, look, moment, { camera, shown })
+    this.sky(context, look, moment, camera)
     text(context, look, [left + 12, top + 16], { body: 'MELODY TRAIL', size: 11, paints: faded(LABEL, 0x30) }, moment)
     if (page === null) return
-    const view: View = { page, camera, shown }
+    const view: View = { page, camera }
     const position = this.timeline.position(moment)
     const head = this.head(page, moment)
     const entry = position === null || head === null ? null : this.timeline.entries[position]
@@ -249,7 +243,7 @@ export class Trail implements SlotPainter {
     text(context, look, [x, y + 16], { body: noteName(entry.midi), size: 13 * pop, paints: INK, anchor: 'center', bold: true }, moment)
   }
 
-  private sky(context: Context, look: Look, moment: number, { camera, shown }: Omit<View, 'page'>): void {
+  private sky(context: Context, look: Look, moment: number, camera: number): void {
     const [, top, , bottom] = this.box
     const span = bottom - top - 40
     this.stars.forEach(([x, y], index) => {
@@ -258,7 +252,7 @@ export class Trail implements SlotPainter {
       const twinkle = 0.55 + 0.45 * Math.sin(moment * TWINKLE * (0.6 + phase) + phase * Math.PI * 2)
       context.beginPath()
       context.arc(x, shifted, 1, 0, Math.PI * 2)
-      context.fillStyle = color(look, faded(LABEL, 0xA0), moment, undefined, twinkle * shown)
+      context.fillStyle = color(look, faded(LABEL, 0xA0), moment, undefined, twinkle)
       context.fill()
     })
   }
@@ -267,7 +261,7 @@ export class Trail implements SlotPainter {
     return Math.min(1, Math.max(0, (y - this.box[1] - HEADER + 8) / EDGE_FADE), (this.box[3] + 4 - y) / EDGE_FADE)
   }
 
-  private lines(context: Context, look: Look, moment: number, { page, camera, shown }: View): void {
+  private lines(context: Context, look: Look, moment: number, { page, camera }: View): void {
     const { rowY, pitchSpan, rowGap } = this.layout
     const firstRow = Math.min(page.rows.length - 1, Math.max(0, Math.floor((camera - rowY - pitchSpan) / rowGap)))
     const first = bisectLeft(page.appears, page.rowStarts[firstRow])
@@ -282,7 +276,7 @@ export class Trail implements SlotPainter {
         if (fade <= 0) continue
         const seen = this.trace(context, segment, moment, camera)
         if (seen <= 0) continue
-        context.strokeStyle = color(look, GLOW, moment, undefined, strength * fade * fade * seen * shown)
+        context.strokeStyle = color(look, GLOW, moment, undefined, strength * fade * fade * seen)
         context.stroke()
       }
     }
@@ -293,7 +287,7 @@ export class Trail implements SlotPainter {
       if (seen <= 0) continue
       const age = Math.min(1, Math.max(0, (moment - segment.appear - FADE_AFTER) / FADE_SECONDS))
       const alpha = roundHalfEven(FRESH_ALPHA + (FADED_ALPHA - FRESH_ALPHA) * age)
-      context.strokeStyle = color(look, faded(UPCOMING, alpha), moment, undefined, seen * shown)
+      context.strokeStyle = color(look, faded(UPCOMING, alpha), moment, undefined, seen)
       context.stroke()
     }
   }

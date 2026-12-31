@@ -139,7 +139,7 @@ describe('내보내기용 비주얼라이저 프레임', () => {
   it('묶음 안 프레임은 전체 순번/fps 시각으로 그린다', () => {
     const { canvas } = fakeCanvas()
     const moments: number[] = []
-    const painter = { box: [40, 448, 300, 708] as const, spans: [[0, 100]] as const, paint: (_context: unknown, _look: unknown, moment: number) => { moments.push(moment) } }
+    const painter = { box: [40, 448, 300, 708] as const, spans: [[0, 100]] as const, trail: 0, paint: (_context: unknown, _look: unknown, moment: number) => { moments.push(moment) } }
     drawBatch(spec, canvas, [painter], frameLook(spec), 2)
     expect(moments).toEqual([16 / 30, 17 / 30, 18 / 30, 19 / 30])
   })

@@ -4,7 +4,7 @@ import { Radar } from '@/features/editor/live/radar'
 import { Rhythm } from '@/features/editor/live/rhythm'
 import { tempo } from '@/features/editor/live/scene'
 import { Ring } from '@/features/editor/live/ring'
-import { REST_STRENGTH, paintFrame, strengthAt } from '@/features/editor/live/slot'
+import { REST_STRENGTH, paintFrame, shotsAt } from '@/features/editor/live/slot'
 import { Bands, Beats, Wave, decodeSound, tempoOf } from '@/features/editor/live/sound'
 import { Spectrum } from '@/features/editor/live/spectrum'
 import type { VisualizerScene, VisualizerStyle } from '@/lib/api'
@@ -112,7 +112,7 @@ describe('소리를 그리는 네 그림', () => {
     paintFrame(context, painters, lookOf(scene, 90, 'smooth'), 5, 1, () => null)
     expect(made.filter(([name]) => name === 'stroke').length).toBeGreaterThan(16)
     const strengths = (source: 'vocals' | 'mr' | 'both', moment: number, style: VisualizerStyle = 'smooth') =>
-      livePainters(scene, 'string', 'off', 0, style, { ...split, sources: { square: source, third: source, fourth: source, fifth: source } }).map((painter) => strengthAt(painter, moment))
+      livePainters(scene, 'string', 'off', 0, style, { ...split, sources: { square: source, third: source, fourth: source, fifth: source } }).map((painter) => shotsAt(painter, moment)[0].strength)
     for (const style of ['smooth', 'dots'] as const) {
       expect(strengths('vocals', 5, style)).toEqual([REST_STRENGTH, 1, REST_STRENGTH, REST_STRENGTH, REST_STRENGTH])
       expect(strengths('vocals', 20.5, style)).toEqual([1, 1, 1, 1, 1])

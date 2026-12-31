@@ -15,10 +15,9 @@ export const stageSize = (layout?: AnyLayout): readonly [width: number, height: 
 export const FPS = 30
 export const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const
 const INTERVALS = ['', 'm2', 'M2', 'm3', 'M3', 'P4', 'TT', 'P5', 'm6', 'M6', 'm7', 'M7', 'P8'] as const
-const FADE_SECONDS = 0.2
 const SPAN_JOIN_SECONDS = 1
 const HOLD_SECONDS = 0.25
-export const LINGER_SECONDS = 2
+export const LINGER_SECONDS = Infinity
 const MIN_NOW_SECONDS = 0.12
 const MIN_SEMITONES = 12
 const FALL = 0.18
@@ -102,19 +101,6 @@ export function visibleSpans(notes: readonly Note[], lead: number, trail: number
     else joined.push([start, end])
   }
   return joined
-}
-
-export function spanFade(spans: readonly Span[], moment: number): number {
-  let low = 0
-  let high = spans.length
-  while (low < high) {
-    const middle = (low + high) >> 1
-    if (spans[middle][0] <= moment) low = middle + 1
-    else high = middle
-  }
-  const span = spans[low - 1]
-  if (!span || moment > span[1]) return 0
-  return Math.max(0, Math.min(1, (moment - span[0]) / FADE_SECONDS, (span[1] - moment) / FADE_SECONDS))
 }
 
 export function levelAt(scene: Scene, moment: number): number {
