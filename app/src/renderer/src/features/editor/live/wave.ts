@@ -11,12 +11,13 @@ const HEIGHT_SHARE = 0.42
 export class Waveform implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
-  readonly steady = true
+  readonly steady: boolean
   private readonly wave: Wave
 
   constructor(scene: Scene, box: Box) {
     this.box = box
     this.spans = visibleSpans(scene.notes, STEADY_LEAD, STEADY_TRAIL)
+    this.steady = scene.source !== 'vocals'
     this.wave = new Wave(scene.sound)
   }
 

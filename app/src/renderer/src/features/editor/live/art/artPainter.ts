@@ -48,37 +48,46 @@ interface Sheet { image: OffscreenCanvas; context: Canvas; stage: Stage }
 
 export class ArtPainter implements SlotPainter {
   readonly spans: readonly Span[]
-  readonly steady = true
+  readonly steady: boolean
   private readonly draw: Drawing
   private readonly dottedEdge: Dots | null
   private readonly sheets: Partial<Record<Tone, Sheet>> = {}
 
   constructor(scene: Scene, readonly box: Box, make: Piece, private readonly art: ArtLook, source: SoundSource) {
     this.spans = visibleSpans(scene.notes, STEADY_LEAD, STEADY_TRAIL)
+    this.steady = source !== 'vocals'
     this.draw = make(trackOf(scene, source))
     this.dottedEdge = art.dots ? new Dots({ box, spans: this.spans, paint: (context, look, moment) => edge(context, look, box, moment) }) : null
   }
 
   paint(target: Surface, look: Look, moment: number): void { this.cover(target, look, moment, 1) }
 
-  cover(target: Surface, look: Look, moment: number, scale: number): void {
+  cover(target: Surface, look: Look, moment: number, scale: number): void { this.dimmed(target, look, moment, scale, 1) }
+
+  dimmed(target: Surface, look: Look, moment: number, scale: number, strength: number): void {
     const [current, following, amount] = toneAt(look.shade, moment, CHANGE_SECONDS)
     const solid = 1 - panelTransparency(look.opacity) / 255
     const over = solid * amount
-    this.lay(target, current, moment, { scale, alpha: over < 1 ? (solid - over) / (1 - over) : 0 })
-    if (amount > 0) this.lay(target, following, moment, { scale, alpha: over })
+    this.lay(target, current, moment, { scale, strength, alpha: over < 1 ? (solid - over) / (1 - over) : 0 })
+    if (amount > 0) this.lay(target, following, moment, { scale, strength, alpha: over })
     if (look.bare?.includes(this.box)) return
     if (this.dottedEdge) this.dottedEdge.cover(target, look, moment, scale, 'drawing')
     else edge(target, look, this.box, moment)
   }
 
-  private lay(target: Surface, tone: Tone, moment: number, { scale, alpha }: { scale: number; alpha: number }): void {
+  private lay(target: Surface, tone: Tone, moment: number, { scale, strength, alpha }: { scale: number; strength: number; alpha: number }): void {
     const [left, top, right, bottom] = this.box
     const { image, context, stage } = this.open(tone, this.art.dots ? 1 / CELL : scale)
     context.save()
     stage.block(0, 0, image.width, image.height)
     this.draw(stage, moment)
     context.restore()
+    if (strength < 1) {
+      context.save()
+      context.globalAlpha = 1 - strength
+      stage.block(0, 0, image.width, image.height)
+      context.restore()
+    }
     target.save()
     target.globalAlpha *= alpha
     target.imageSmoothingEnabled = !this.art.dots

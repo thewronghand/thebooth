@@ -17,12 +17,13 @@ const OLDEST = 0.4
 export class Ridge implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
-  readonly steady = true
+  readonly steady: boolean
   private readonly bands: Bands
 
   constructor(scene: Scene, box: Box) {
     this.box = box
     this.spans = visibleSpans(scene.notes, STEADY_LEAD, STEADY_TRAIL)
+    this.steady = scene.source !== 'vocals'
     this.bands = new Bands(scene.sound)
   }
 

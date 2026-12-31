@@ -11,7 +11,7 @@ import { Bars } from '@/features/editor/live/bars'
 import { Graph } from '@/features/editor/live/graph'
 import { Radar } from '@/features/editor/live/radar'
 import { FPS, LINGER_SECONDS, held, spanFade, type Held } from '@/features/editor/live/scene'
-import { paintFrame, type FadeLayer, type SlotPainter } from '@/features/editor/live/slot'
+import { REST_STRENGTH, paintFrame, type FadeLayer, type SlotPainter } from '@/features/editor/live/slot'
 import { Trail } from '@/features/editor/live/trail'
 
 type Call = readonly [string, ...unknown[]]
@@ -60,7 +60,7 @@ describe('실시간 비주얼라이저', () => {
     }
   })
 
-  it.each(['smooth', 'dots', 'rpg'] as const)('%s 세로 그림은 켠 칸 셋을 제자리에 그리고, 쉬는 구간에는 판만 남긴다', (style) => {
+  it.each(['smooth', 'dots', 'rpg'] as const)('%s 세로 그림은 켠 칸 셋을 제자리에 그리고, 쉬는 구간에도 판과 그림을 남긴다', (style) => {
     const layout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
     const boxes = { square: [962, 28, 1252, 318], wide: [296, 420, 934, 636], second: [962, 346, 1252, 636] } as VisualizerScene['boxes']
     const tall: VisualizerScene = { ...scene, layout, boxes }
@@ -73,8 +73,9 @@ describe('실시간 비주얼라이저', () => {
       paintFrame(recorder().context, watched, lookOf(data, 100, style), moment, 1, fakeLayer)
       return seen
     }
-    expect(parts(tall, 30)).toEqual(['panel', 'panel', 'panel'])
-    expect(parts({ ...tall, layout: undefined }, 30)).toEqual([])
+    const resting = ['panel', 'drawing', 'panel', 'drawing', 'panel', 'drawing']
+    expect(parts(tall, 30)).toEqual(resting)
+    expect(parts({ ...tall, layout: undefined }, 30)).toEqual(resting)
     expect(parts(tall, 2)).toEqual(['whole', 'whole', 'whole'])
   })
 
@@ -102,17 +103,14 @@ describe('실시간 비주얼라이저', () => {
     vi.unstubAllGlobals()
   })
 
-  it('세로 그림에서 사라지는 동안 판은 그대로 두고 그림만 흐려진다', () => {
+  it('쉬는 구간으로 들어가는 동안 판은 그대로 두고 그림만 흐려진다', () => {
     const [painter] = livePainters(scene, 'radar', 'off', 0)
     const end = painter.spans[0][1]
     const seen: string[] = []
     const watched: SlotPainter = { box: painter.box, spans: painter.spans, paint: () => {}, cover: (_context, _look, _moment, _scale, part) => { seen.push(part ?? 'whole') } }
     const moment = Array.from({ length: 200 }, (_, index) => end - 1 + index / 100).find((at) => { const fade = spanFade(painter.spans, at); return fade > 0.2 && fade < 0.8 && at > 2 })!
-    paintFrame(recorder().context, [watched], { ...look, panelsStay: true }, moment, 1, fakeLayer)
-    expect(seen).toEqual(['panel', 'drawing'])
-    seen.length = 0
     paintFrame(recorder().context, [watched], look, moment, 1, fakeLayer)
-    expect(seen).toEqual(['whole'])
+    expect(seen).toEqual(['panel', 'drawing'])
   })
 
   it('레이더는 시각만으로 그림이 정해진다: 순서를 바꾸거나 멀리 탐색했다 돌아와도 같은 프레임', () => {
@@ -127,13 +125,20 @@ describe('실시간 비주얼라이저', () => {
     expect(frame(fresh, 2)).toEqual(forward[2 * FPS])
   })
 
-  it('부르는 음의 이름·주파수와 키 이동을 보이고, 음표가 없는 동안은 칸을 그리지 않는다', () => {
+  it('부르는 음의 이름·주파수와 키 이동을 보이고, 음표가 없는 동안은 칸만 흐리게 남긴다', () => {
     const [painter] = livePainters(scene, 'radar', 'off', 0) as Radar[]
     expect(texts(frame(painter, 1.8))).toEqual(expect.arrayContaining(['E', 'E4', '329.6 Hz', '+4 · M3 ▲']))
     const [moved] = livePainters(scene, 'radar', 'off', -2) as Radar[]
     expect(texts(frame(moved, 1.8))).toEqual(expect.arrayContaining(['D4', '293.7 Hz']))
-    expect(frame(painter, 7)).toEqual([])
-    expect(frame(painter, 0)).toEqual([])
+    for (const moment of [0, 7, 100]) {
+      const calls: Call[] = []
+      const { context, calls: outer } = recorder()
+      paintFrame(context, [painter], look, moment, 1, () => { const made = recorder(); return { context: new Proxy(made.context, { get: (target, key) => key === 'fillText' ? (...args: unknown[]) => { calls.push(['fillText', ...args]) } : Reflect.get(target, key) as unknown }), image: {} as CanvasImageSource } })
+      expect(outer.filter(([name]) => name === 'fillRect')).toHaveLength(1)
+      expect(outer.find((call) => call[0] === 'set' && call[1] === 'globalAlpha')?.[2]).toBeCloseTo(REST_STRENGTH, 2)
+      expect(texts(calls)).toEqual(expect.arrayContaining(['NOTE', 'FREQ']))
+      expect(texts(calls)).not.toContain('D4')
+    }
   })
 
   it('쉼 동안 다음 음이 오거나 정해진 시간이 지날 때까지 앞 음을 지금 음으로 둔다', () => {
@@ -178,7 +183,7 @@ describe('실시간 비주얼라이저', () => {
     const fading = frame(painter, 8.6)
     expect(fading.filter((call) => call[0] === 'drawImage')).toHaveLength(1)
     const alpha = fading.find((call) => call[0] === 'set' && call[1] === 'globalAlpha')?.[2]
-    expect(alpha).toBeCloseTo(0.5, 1)
+    expect(alpha).toBeCloseTo((1 + REST_STRENGTH) / 2, 1)
     expect(frame(painter, 10.5).some((call) => call[0] === 'drawImage')).toBe(false)
   })
 
@@ -195,7 +200,7 @@ describe('실시간 비주얼라이저', () => {
     const { context, calls } = recorder()
     paintFrame(context, [painter], look, 8.6, 1, () => null)
     expect(calls.some((call) => call[0] === 'drawImage')).toBe(false)
-    expect(calls.find((call) => call[0] === 'set' && call[1] === 'globalAlpha')?.[2]).toBeCloseTo(0.5, 1)
+    expect(calls.find((call) => call[0] === 'set' && call[1] === 'globalAlpha')?.[2]).toBeCloseTo((1 + REST_STRENGTH) / 2, 1)
     expect(calls.some((call) => call[0] === 'fillText')).toBe(true)
   })
 
@@ -239,6 +244,19 @@ describe('실시간 비주얼라이저', () => {
   it('키를 옮기면 그래프 노드 이름과 멜로디 트레일 음 이름이 따라 바뀐다', () => {
     expect(texts(frame(livePainters(scene, 'graph', 'off', 2)[0], 2))).toContain('F#4')
     expect(texts(frame(livePainters(scene, 'trail', 'off', -1)[0], 1.8))).toContain('D#4')
+  })
+
+  it('멜로디 트레일은 쉬는 구간에도 부른 선을 남기고, 다음 소절 앞에서 서서히 지운다', () => {
+    const [painter] = livePainters(scene, 'trail', 'off', 0) as Trail[]
+    const [before, next] = painter.pages
+    const strokes = (moment: number) => { const { context, calls } = recorder(); painter.paint(context, look, moment); return calls.filter(([name]) => name === 'stroke').length }
+    expect(painter.page(next.start - 0.01)).toBe(before)
+    expect(strokes(7.5)).toBeGreaterThan(0)
+    expect(painter.page(100)).toBe(next)
+    expect([0, 2, 7.5, 100].map((moment) => painter.shown(moment))).toEqual([1, 1, 1, 1])
+    expect(painter.shown(next.start - 0.3)).toBeCloseTo(0.5)
+    expect(painter.shown(next.start)).toBe(0)
+    expect(painter.shown(next.start + 0.3)).toBeCloseTo(0.5)
   })
 
   it('멜로디 트레일의 별은 고정 시드라 매번 같은 자리이고 칸 안에 있다', () => {

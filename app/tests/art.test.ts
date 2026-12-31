@@ -8,9 +8,10 @@ import { balanced, breadth } from '@/features/editor/live/art/type'
 import { livePainters, slotPainters } from '@/features/editor/live/live'
 import type { Look } from '@/features/editor/live/look'
 import type { Scene } from '@/features/editor/live/scene'
+import { REST_STRENGTH, paintFrame } from '@/features/editor/live/slot'
 import type { Sound } from '@/features/editor/live/sound'
 import { ART_GROUPS, drawsSound } from '@/features/editor/visualizer'
-import { LOOK, SONG, recorder, type Call } from './fixtures/liveCalls'
+import { LOOK, SONG, SONG_END, recorder, type Call } from './fixtures/liveCalls'
 
 const VIEWS = Object.keys(PIECES) as ArtView[]
 const STYLES: readonly VisualizerStyle[] = ['smooth', 'dots', 'rpg']
@@ -304,6 +305,21 @@ describe('새 비주얼라이저 그림', () => {
     painted('string', [3], { size: [200, 100], scale: 1.5, bare: true })
     painted('string', [3], { size: [200, 100], style: 'dots', scale: 1.5, bare: true })
     expect(sheets.filter(({ width }) => width > 1).map(({ width, height }) => [width, height])).toEqual([[300, 150], [100, 50]])
+  })
+
+  it('보컬만 따라가는 그림은 노래가 쉬는 동안 바탕은 두고 내용만 바탕색 쪽으로 흐려진다', () => {
+    const quiet = SONG_END + 30
+    const veils = (source: SoundSource, moment: number) => {
+      sheets = []
+      const [painter] = slotPainters(FULL, 'string', 'off', { square: [0, 0, 200, 100], wide: [0, 0, 1, 1] }, 'smooth', { sources: { square: source } })
+      const target = recorder()
+      paintFrame(target.context, [painter], { shade: [[0, 'dark']], opacity: 100 }, moment, 1, () => null)
+      expect(target.calls.filter(([name]) => name === 'drawImage')).toHaveLength(1)
+      return sheets.flatMap(({ calls }) => calls).filter(([name, key]) => name === 'set' && key === 'globalAlpha').map(([, , value]) => value)
+    }
+    expect(veils('vocals', quiet)).toEqual([1 - REST_STRENGTH])
+    expect(veils('vocals', FULL.notes[3].start)).toEqual([])
+    expect(veils('mr', quiet)).toEqual([])
   })
 
   it.each(STYLES)('%s: 모든 그림이 둘레의 밝기에 맞춘 테마 색으로 바탕을 칠한다', (style) => {

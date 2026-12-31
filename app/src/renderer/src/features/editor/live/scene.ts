@@ -1,4 +1,4 @@
-import type { AnyLayout } from '@/lib/api'
+import type { AnyLayout, SoundSource } from '@/lib/api'
 import { isUpright } from '../uprightLayout'
 import type { Tone } from './palette'
 import type { Sound } from './sound'
@@ -8,7 +8,7 @@ export type Span = readonly [start: number, end: number]
 export interface Note { start: number; end: number; midi: number }
 export type ShadeChange = readonly [at: number, tone: Tone]
 export type Word = readonly [start: number, end: number, text: string, line: number]
-export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number; sound?: Sound; alone?: Partial<Record<'vocals' | 'mr', Sound>>; words?: readonly Word[] }
+export interface Scene { notes: readonly Note[]; levels: readonly number[]; levelRate: number; sound?: Sound; source?: SoundSource; alone?: Partial<Record<'vocals' | 'mr', Sound>>; words?: readonly Word[] }
 export interface Held { start: number; end: number; midi: number; order: number }
 
 export const stageSize = (layout?: AnyLayout): readonly [width: number, height: number] => isUpright(layout) ? [720, 1560] : [1280, 720]

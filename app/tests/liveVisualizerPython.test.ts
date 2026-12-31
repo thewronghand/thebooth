@@ -5,7 +5,7 @@ import { color, panelTransparency, textColor, type Caption, type Look, type Surf
 import { GRID, HALO, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from '@/features/editor/live/palette'
 import { Radar } from '@/features/editor/live/radar'
 import { LINGER_SECONDS, Timeline, held, pythonFixed, roundHalfEven, smoothed, tempo, type Scene, type ShadeChange } from '@/features/editor/live/scene'
-import { paintFrame } from '@/features/editor/live/slot'
+import { REST_STRENGTH, paintFrame } from '@/features/editor/live/slot'
 import fixture from './fixtures/radarPython.json'
 
 type Drawn = [number, number, number, string, number, boolean, number[]]
@@ -70,7 +70,7 @@ describe('실시간 레이더는 예전 처리 엔진(Python) 레이더에서 �
       }
       const { context, alphas } = silent()
       paintFrame(context, [painter], look, frame.moment, 1, () => null)
-      const expected = frame.fade > 0 && frame.fade < 1 ? [frame.alpha / 255] : []
+      const expected = frame.fade < 1 ? [roundHalfEven((REST_STRENGTH + (1 - REST_STRENGTH) * frame.fade) * 255) / 255] : []
       expect(alphas).toEqual(expected)
     }
   })
