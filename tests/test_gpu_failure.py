@@ -40,6 +40,7 @@ from thebooth.jobs import JobQueue
 from thebooth.progress import Progress
 
 PRIVATE = "비공개 내용"
+CONVOLUTION = "FIND was unable to find an engine to execute this computation"
 CARD = {"name": "NVIDIA GeForce GTX 1060", "memory_bytes": 6 << 30, "driver": "591.44"}
 
 
@@ -389,14 +390,18 @@ def test_only_the_gpu_model_is_stored_in_16_bits(
     assert norm.weight.dtype == torch.float32
 
 
-def _align(tmp_path: Path, reporter: Recorder) -> tuple[align.Alignment, str]:
+def _lyric(tmp_path: Path, texts: list[str]) -> lyric_alignment.LyricLines:
     path = tmp_path / "lyrics.txt"
-    path.write_text("가\n나", encoding="utf-8")
+    path.write_text("\n".join(texts), encoding="utf-8")
     lines, units = lyrics.load(path)
+    return lyric_alignment.LyricLines(lines, units, "ko")
+
+
+def _align(tmp_path: Path, reporter: Recorder) -> tuple[align.Alignment, str]:
     sound = np.full((2, 3 * audio.SAMPLE_RATE), 0.5, np.float32)
     aligned, report = lyric_alignment.align_lyrics(
         sound,
-        lyric_alignment.LyricLines(lines, units, "ko"),
+        _lyric(tmp_path, ["가", "나"]),
         tmp_path,
         reporter,
         checkpoint=tmp_path / "model.pt",
@@ -406,7 +411,14 @@ def _align(tmp_path: Path, reporter: Recorder) -> tuple[align.Alignment, str]:
 
 
 @pytest.mark.parametrize("stage", ["load", "run"])
-@pytest.mark.parametrize("error", [lambda: torch.OutOfMemoryError(PRIVATE), lambda: accelerator(2)])
+@pytest.mark.parametrize(
+    "error",
+    [
+        lambda: torch.OutOfMemoryError(PRIVATE),
+        lambda: accelerator(2),
+        lambda: RuntimeError(CONVOLUTION),
+    ],
+)
 def test_alignment_moves_to_the_cpu_when_gpu_memory_runs_out(
     card: list[list[str]],
     whisper: FakeWhisper,
@@ -424,6 +436,37 @@ def test_alignment_moves_to_the_cpu_when_gpu_memory_runs_out(
     assert whisper.ran == (["cpu"] if stage == "load" else ["cuda", "cpu"])
     assert "기기: cpu" in log
     assert reporter.messages == ["그래픽카드 메모리가 부족해 CPU로 가사 정렬 중..."]
+
+
+def test_restart_after_a_usable_result_moves_to_the_cpu(
+    card: list[list[str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[tuple[str, int]] = []
+    start = 6.0 - lyric_alignment.RESTART_LEAD
+
+    def aligner_for(*_args: object, device: str | None, **_options: object) -> Any:
+        used = device or "cuda"
+
+        def run(_mono: object, texts: list[str], _language: str) -> align.Alignment:
+            ran.append((used, len(texts)))
+            if len(texts) == len(LONG_LINES):
+                return collapse(good(LONG_LINES), 2, 4)
+            if used == "cuda":
+                raise torch.OutOfMemoryError(PRIVATE)
+            return good(LONG_LINES[1:], start)
+
+        return run, used
+
+    monkeypatch.setattr(align, "aligner_for", aligner_for)
+    _, report = lyric_alignment.align_lyrics(
+        np.full((2, 45 * audio.SAMPLE_RATE), 0.5, np.float32),
+        _lyric(tmp_path, LONG_LINES),
+        tmp_path,
+        Recorder(),
+    )
+    count = len(LONG_LINES)
+    assert ran == [("cuda", count), ("cuda", count - 1), ("cpu", count - 1)]
+    assert report.result == "success"
 
 
 def test_alignment_stays_on_the_gpu_without_a_memory_error(

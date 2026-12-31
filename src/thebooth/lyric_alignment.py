@@ -185,7 +185,7 @@ class _MemoryFallback:
             self._aligner, self.device = load(None)
             return
         except Exception as exc:
-            if not gpu_failure.is_out_of_memory(exc):
+            if not gpu_failure.may_be_out_of_memory(exc):
                 raise
         self._use_cpu()
 
@@ -193,7 +193,7 @@ class _MemoryFallback:
         try:
             return self._aligner(mono, lines, language)
         except Exception as exc:
-            if self.device == "cpu" or not gpu_failure.is_out_of_memory(exc):
+            if self.device == "cpu" or not gpu_failure.may_be_out_of_memory(exc):
                 raise
         # 예외의 traceback이 GPU 모델을 붙잡으므로 예외가 사라진 뒤에 놓는다.
         del self._aligner
