@@ -195,12 +195,16 @@ def vocal_notes(lib: Library, song_id: str) -> VocalNotes:
 def _limit(lib: Library, song: Song, *known: list[Note]) -> float:
     """음표가 끝날 수 있는 가장 늦은 시각.
 
-    자동 음표의 끝은 분석 창 때문에 곡 끝을 조금 넘을 수 있어 `known`의 끝까지는 받는다.
+    자동 음표의 끝은 분석 창 때문에 곡 끝을 조금 넘을 수 있어 `known`과 원본 음높이의 끝까지는
+    받는다. 평탄화가 돌려준 음표는 언제나 저장할 수 있어야 한다.
     """
     stems = cache.stem_headers(lib.folder(song.id) / "stems")
     if stems is None:
         raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
-    return max([stems[0][0][-1] / SAMPLE_RATE, *(rows[-1].end for rows in known if rows)])
+    curve = _curve(lib, song)
+    measured = 0.0 if curve is None else len(curve.f0) * curve.track.hop_seconds
+    ends = [rows[-1].end for rows in known if rows]
+    return max([stems[0][0][-1] / SAMPLE_RATE, measured, *ends])
 
 
 def follow_lyrics(lib: Library, song_id: str) -> None:
@@ -235,7 +239,7 @@ def flatten_notes(lib: Library, song_id: str, request: Flattening) -> tuple[list
         limit = _limit(lib, song, saved.auto, saved.notes, request.notes)
     _check_edited_notes(request.notes, limit)
     notes, picked = note_ranges.flatten(curve, request)
-    _check_edited_notes(notes, max(limit, len(curve.f0) * curve.track.hop_seconds))
+    _check_edited_notes(notes, limit)
     return notes, picked
 
 

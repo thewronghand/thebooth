@@ -26,6 +26,6 @@ export function sameTarget(one: FlattenTarget, other: FlattenTarget): boolean {
 }
 
 export function flattenRanges(target: FlattenTarget, applied: AppliedFlatten | null): FlattenRanges {
-  if (applied && sameTarget(target, { notes: applied.notes, picked: new Set(applied.picked) })) return applied.ranges
+  if (applied && target.picked.size && sameTarget(target, { notes: applied.notes, picked: new Set(applied.picked) })) return applied.ranges
   return pickedRanges(target)
 }

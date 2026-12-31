@@ -84,6 +84,18 @@ def test_syllables_snap_to_the_nearest_attack() -> None:
     assert curve.syllable_frames([0.3, 0.7, 0.95, 5.0]) == [33, 70, 95]
 
 
+def test_close_syllables_never_snap_to_the_same_attack() -> None:
+    f0 = _sung((57, 100))
+    attack = np.zeros(100, dtype=np.int64)
+    attack[30], attack[42] = 30, 100
+    curve = pitch_curve.PitchCurve(f0, attack)
+    assert curve.syllable_frames([0, 0.34, 0.42]) == [0, 30, 42]
+    attack[30] = 0
+    assert curve.syllable_frames([0, 0.34, 0.42]) == [0, 34, 42]
+    attack[42], attack[36] = 0, 100
+    assert curve.syllable_frames([0, 0.34, 0.42]) == [0, 36, 42]
+
+
 def test_attack_rises_where_the_voice_starts_again() -> None:
     seconds = np.arange(audio.SAMPLE_RATE) / audio.SAMPLE_RATE
     voice = (0.4 * np.sin(2 * np.pi * 220 * seconds)).astype(np.float32)
@@ -259,6 +271,18 @@ def test_normal_strength_on_whole_song_returns_to_auto(tmp_path: Path) -> None:
     request = Flattening([Note(0.0, 1.0, 72)], None, "normal", lyrics)
     notes, _ = lib.flatten_notes(song_id, request)
     assert notes == auto and not lib.save_notes(song_id, notes).edited
+
+
+def test_short_note_at_the_very_end_can_be_saved(tmp_path: Path) -> None:
+    lib, song_id, *_ = _made(tmp_path)
+    path = lib.folder(song_id) / "notes.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    length = len(raw["curve"]["f0"]) + 3
+    raw["curve"] = {"f0": [0.0] * (length - 6) + [220.0] * 6, "attack": [0] * length}
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    notes, _ = lib.flatten_notes(song_id, Flattening([], None, "none", []))
+    assert notes[-1].end == pytest.approx(length / 100)
+    assert lib.save_notes(song_id, notes).notes == notes
 
 
 def test_flatten_needs_a_saved_curve(tmp_path: Path) -> None:

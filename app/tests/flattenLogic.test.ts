@@ -22,6 +22,7 @@ it('적용한 직후 그대로면 처음 범위를 다시 쓰고, 음이나 선�
 
 it('곡 전체에 적용한 뒤에도 곡 전체로 이어진다', () => {
   expect(flattenRanges({ notes: NOTES, picked: new Set() }, { notes: NOTES, picked: [], ranges: null })).toBeNull()
+  expect(flattenRanges({ notes: NOTES, picked: new Set() }, { notes: NOTES, picked: [], ranges: [[6, 7]] })).toBeNull()
 })
 
 it('선택의 순서는 달라도 같은 대상이다', () => {

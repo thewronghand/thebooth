@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
 import numpy as np
 import numpy.typing as npt
@@ -36,17 +37,21 @@ class PitchCurve:
 
     def syllable_frames(self, starts: Sequence[float]) -> list[int]:
         """음절 시각을 가까이에서 소리가 가장 뚜렷하게 새로 시작하는 프레임으로 옮긴다."""
-        found: set[int] = set()
-        for start in starts:
-            center = round(start / self.track.hop_seconds)
-            low, high = max(0, center - SNAP_FRAMES), min(len(self.f0), center + SNAP_FRAMES + 1)
+        length = len(self.f0)
+        centers = sorted({round(start / self.track.hop_seconds) for start in starts})
+        # 앞뒤 음절과의 가운데를 넘지 않아야 두 음절이 같은 자리로 모이지 않는다.
+        middles = [(a + b) // 2 for a, b in pairwise(centers)]
+        found: list[int] = []
+        for center, before, after in zip(centers, [-1, *middles], [*middles, length], strict=False):
+            low = max(before + 1, center - SNAP_FRAMES)
+            high = min(after + 1, length, center + SNAP_FRAMES + 1)
             if low >= high:
                 continue
             distance = np.abs(np.arange(low, high) - center)
             scores = self.attack[low:high] * (1 - SNAP_FALLOFF * distance)
             best = np.flatnonzero(scores == scores.max())
-            found.add(low + int(best[distance[best].argmin()]))
-        return sorted(found)
+            found.append(low + int(best[distance[best].argmin()]))
+        return found
 
 
 def _attack(mono: npt.NDArray[np.float32], length: int) -> npt.NDArray[np.int64]:
