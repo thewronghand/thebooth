@@ -56,6 +56,20 @@ it('이미 끝난 작업은 진행 연결이 끊겨도 그 작업의 결과를 �
   state.setSong(running); await harness!.flush()
   expect(state.job.error).toBe('처리 엔진이 멈춰 작업이 중단되었습니다.')
 })
+it.each([
+  ['엔진이 바뀌기 전에 실패한 작업', { last_job: snapshot({ id: 'job-1', status: 'failed', error: '그래픽카드 오류' }), job: null }, null],
+  ['엔진이 멈춰 중단된 작업', running, snapshot({ id: 'job-1', status: 'failed', error: '그래픽카드 오류' })]
+] as const)('%s은 새 엔진이 기억하지 못해도 작업 줄에 남는다', async (_name, before, interrupted) => {
+  let api = { getSong: async () => ({ ...song, ...before }) } as unknown as Api
+  harness = new HookHarness(() => { state = useSongController(api, song.id); return null }); await harness.flush()
+  if (interrupted) shared.job = { snapshot: interrupted, error: null, lastSequence: 1 }
+  harness.rerender(); await harness.flush()
+  api = { getSong: async () => song } as unknown as Api
+  shared.job = { snapshot: null, error: null, lastSequence: 0 }
+  harness.rerender(); await harness.flush()
+  expect(state.song?.last_job).toMatchObject({ id: 'job-1', status: 'failed' })
+  expect(state.snapshot?.error).toBe('그래픽카드 오류')
+})
 it('더 먼저 시작한 응답은 최신 곡을 덮어쓰지 않는다', async () => {
   const first = deferred<Song>(); const second = deferred<Song>()
   const getSong = vi.fn().mockResolvedValue(ready).mockResolvedValueOnce(song).mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise)
