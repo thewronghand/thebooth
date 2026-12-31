@@ -11,6 +11,7 @@ import numpy.typing as npt
 from scipy.signal import stft
 
 from thebooth.audio import Audio
+from thebooth.melody import MIN_SYLLABLE_FRAMES
 from thebooth.pitch import F0_HOP, F0_SAMPLE_RATE, F0Track, _mono16
 
 ATTACK_MAX = 100
@@ -39,12 +40,15 @@ class PitchCurve:
         """음절 시각을 가까이에서 소리가 가장 뚜렷하게 새로 시작하는 프레임으로 옮긴다."""
         length = len(self.f0)
         centers = sorted({round(start / self.track.hop_seconds) for start in starts})
-        # 앞뒤 음절과의 가운데를 넘지 않아야 두 음절이 같은 자리로 모이지 않는다.
+        # 앞뒤 음절과의 가운데에서 떨어져 있어야 옮긴 두 자리 사이가 나눌 수 있는 길이로 남는다.
         middles = [(a + b) // 2 for a, b in pairwise(centers)]
+        apart = MIN_SYLLABLE_FRAMES // 2
         found: list[int] = []
-        for center, before, after in zip(centers, [-1, *middles], [*middles, length], strict=False):
-            low = max(before + 1, center - SNAP_FRAMES)
-            high = min(after + 1, length, center + SNAP_FRAMES + 1)
+        for center, before, after in zip(
+            centers, [-SNAP_FRAMES, *middles], [*middles, length + SNAP_FRAMES], strict=False
+        ):
+            low = max(0, center - SNAP_FRAMES, min(center, before + 1 + apart))
+            high = min(length, center + SNAP_FRAMES + 1, max(center, after - apart) + 1)
             if low >= high:
                 continue
             distance = np.abs(np.arange(low, high) - center)

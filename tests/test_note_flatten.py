@@ -93,7 +93,17 @@ def test_close_syllables_never_snap_to_the_same_attack() -> None:
     attack[30] = 0
     assert curve.syllable_frames([0, 0.34, 0.42]) == [0, 34, 42]
     attack[42], attack[36] = 0, 100
-    assert curve.syllable_frames([0, 0.34, 0.42]) == [0, 36, 42]
+    assert curve.syllable_frames([0, 0.34, 0.42]) == [0, 34, 42]
+
+
+def test_snapping_leaves_room_between_syllables() -> None:
+    rng = np.random.default_rng(2)
+    for gap in range(melody.MIN_SYLLABLE_FRAMES, 25):
+        attack = rng.integers(0, 100, 400)
+        curve = pitch_curve.PitchCurve(_sung((57, 400)), attack)
+        frames = curve.syllable_frames([at / 100 for at in range(10, 390, gap)])
+        assert len(frames) == len(range(10, 390, gap))
+        assert np.diff(frames).min() >= melody.MIN_SYLLABLE_FRAMES
 
 
 def test_attack_rises_where_the_voice_starts_again() -> None:
@@ -173,6 +183,34 @@ def test_note_added_where_nothing_was_heard_stays(ranges: list[tuple[float, floa
     notes, picked = flatten(curve, _request(mine, ranges))
     assert added in notes and len(notes) == 3
     assert picked == ([] if ranges is None else [0, 1, 2])
+
+
+@pytest.mark.parametrize("own", [False, True])
+@pytest.mark.parametrize(
+    ("before", "heard", "after", "added"),
+    [
+        (0, 0, 56, Note(0.3, 0.56, 64)),
+        (29, 0, 60, Note(0.29, 0.6, 64)),
+        (0, 3, 90, Note(0.6, 0.9, 64)),
+    ],
+)
+def test_note_added_next_to_the_voice_stays(
+    before: int, heard: int, after: int, added: Note, own: bool
+) -> None:
+    f0 = np.concatenate([_sung((57, before), (0, after - before)), _sung((57, 60))])
+    f0[70 : 70 + heard] = 220
+    ranges = [(added.start, added.end)] if own else None
+    for strength in melody.STRENGTHS:
+        request = Flattening([added], ranges, strength, LYRICS)
+        assert added in flatten(_curve(f0), request)[0]
+
+
+def test_short_note_left_by_a_weaker_strength_goes_away() -> None:
+    curve = _curve(_sung((57, 40), (0, 20), (60, 6), (0, 20), (57, 40)))
+    finest, _ = flatten(curve, Flattening([], None, "none", []))
+    normal, _ = flatten(curve, Flattening([], None, "normal", []))
+    assert len(finest) == 3 and len(normal) == 2
+    assert flatten(curve, Flattening(finest, None, "normal", []))[0] == normal
 
 
 @pytest.mark.parametrize("ranges", [[(0.5, 0.4)], [(0.5, 0.8), (0.7, 0.9)], [(-1.0, 0.2)]])
