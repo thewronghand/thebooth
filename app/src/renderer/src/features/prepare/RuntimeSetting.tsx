@@ -23,7 +23,8 @@ export const RUNTIME_JOBS_UNKNOWN = '진행 중인 작업을 확인하지 못했
 export const RUNTIME_REFUSALS: Record<RuntimeReconfigureRefusal, string> = {
   busy: RUNTIME_BUSY,
   'jobs-unknown': RUNTIME_JOBS_UNKNOWN,
-  'in-progress': '처리 엔진을 이미 다시 준비하고 있어요. 잠시 후 다시 시도해 주세요.'
+  'in-progress': '처리 엔진을 이미 다시 준비하고 있어요. 잠시 후 다시 시도해 주세요.',
+  'unsupported-gpu': '이 PC의 그래픽카드는 GPU 처리를 지원하지 않아 CPU로만 쓸 수 있어요.'
 }
 
 function currentChoice(state: RuntimeState): Choice | null {

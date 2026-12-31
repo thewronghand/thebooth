@@ -43,6 +43,14 @@ describe('실행 환경 정지 안내', () => {
     expect(ready).toContain('>CPU</p>')
   })
 
+  it('지원하지 않는 그래픽카드면 환경 이름 아래에 CPU용으로 준비하는 이유를 보인다', () => {
+    const reason = 'NVIDIA GeForce GTX 1060 그래픽카드는 GPU 처리를 지원하지 않아 CPU용으로 준비합니다.'
+    const unsupportedGpu = 'NVIDIA GeForce GTX 1060'
+    const states: RuntimeState[] = [{ ...installing, variant: 'cpu', unsupportedGpu }, { ...installing, stage: 'resetting', variant: 'cpu', unsupportedGpu }]
+    for (const state of states) expect(screenText(renderToStaticMarkup(<RuntimePanel state={state} />))).toMatch(new RegExp(`CPU\\s*${reason}`))
+    expect(renderToStaticMarkup(<RuntimePanel state={{ ...installing, variant: 'cpu' }} />)).not.toContain('지원하지 않아')
+  })
+
   it('취소 완료를 기다려 한 번 재시도하고, 취소가 실패하면 재시도하지 않는다', async () => {
     let finishCancel: () => void = () => {}
     let finishRetry: () => void = () => {}

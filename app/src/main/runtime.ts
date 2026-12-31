@@ -4,8 +4,9 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat } from 'node:fs
 import { join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
-import type { RuntimeState, RuntimeVariant } from '@shared/ipc'
+import type { RuntimeState, RuntimeSyncReason, RuntimeVariant } from '@shared/ipc'
 import { readDevice, saveDevice } from './deviceChoice'
+import { findUnsupportedGpu } from './gpuSupport'
 import { killTree } from './processTree'
 import { chosenWindowsVariant, keptWindowsVariant, recordedReconfigurationReason, recordedWindowsVariant, runtimeEnv, runtimeFailureMessage, runtimePaths, stateMatches, syncArgs, syncArgsHash, type NvidiaProbe, type RuntimeFailurePhase, type RuntimeFingerprint, type RuntimePaths } from './runtimeConfig'
 import { RuntimeStallDetector, RuntimeVolumeActivity } from './runtimeProgress'
@@ -19,6 +20,12 @@ class UvSyncExitError extends Error {
   constructor(readonly exitCode: number | null) {
     super(`uv sync 종료 코드: ${exitCode ?? 'signal'}`)
   }
+}
+
+interface WindowsChoice {
+  variant: 'cpu' | 'cu132'
+  unsupportedGpu?: string
+  movedToCpu?: string
 }
 
 interface RuntimeOptions {
@@ -97,6 +104,7 @@ export class RuntimeManager {
   private child?: ChildProcessWithoutNullStreams
   private logs: string[] = []
   private variant?: RuntimeVariant
+  private unsupportedGpu?: string
   private phase: RuntimeFailurePhase = 'files'
   private rebuildRequested = false
   private pendingChoice?: 'cpu' | 'cu132'
@@ -112,6 +120,11 @@ export class RuntimeManager {
   chooseVariant(variant: RuntimeVariant): void {
     this.pendingChoice = variant === 'cpu' || variant === 'cu132' ? variant : undefined
   }
+
+  async findUnsupportedGpu(signal?: AbortSignal): Promise<string | null> {
+    return this.options.platform === 'win32' ? findUnsupportedGpu(this.env, signal) : null
+  }
+
   get processId(): number | undefined { return this.child?.pid }
 
   start(force = false): Promise<void> {
@@ -121,19 +134,20 @@ export class RuntimeManager {
     this.controller = controller
     this.logs = []
     this.variant = undefined
+    this.unsupportedGpu = undefined
     this.phase = 'files'
     const startedAt = Date.now()
     this.setState({ status: 'checking', startedAt })
     const operation = this.prepare(startedAt, controller.signal, this.rebuildRequested).then(() => {
       this.rebuildRequested = false
     }).catch((error: unknown) => {
-      if (controller.signal.aborted) this.setState({ status: 'cancelled', variant: this.variant })
+      if (controller.signal.aborted) this.setState({ status: 'cancelled', variant: this.variant, unsupportedGpu: this.unsupportedGpu })
       else {
         const detail = error instanceof Error ? error.message : String(error)
         this.addLog(detail)
         const missingUv = (error as NodeJS.ErrnoException | null)?.code === 'ENOENT' && this.phase === 'uv'
         const exitCode = error instanceof UvSyncExitError ? error.exitCode : undefined
-        this.setState({ status: 'failed', message: runtimeFailureMessage(this.phase, { missingUv, exitCode }), logs: [...this.logs], variant: this.variant })
+        this.setState({ status: 'failed', message: runtimeFailureMessage(this.phase, { missingUv, exitCode }), logs: [...this.logs], variant: this.variant, unsupportedGpu: this.unsupportedGpu })
       }
     }).finally(() => {
       if (this.operation === operation) this.operation = undefined
@@ -195,7 +209,6 @@ export class RuntimeManager {
       this.pendingChoice = undefined
       signal.throwIfAborted()
     }
-    const choice = await readRecord(choicePath)
     if (force && (!hasPending || recordedReconfigurationReason(pending.value) !== 'rebuild')) {
       this.phase = 'record'
       await writeRecord(pendingPath, { format: 2, reason, variant: previousVariant })
@@ -208,17 +221,13 @@ export class RuntimeManager {
     const uvVersion = /^uv\s+(\S+)/.exec(version.stdout)?.[1]
     if (!uvVersion) throw new Error('uv 버전을 확인할 수 없습니다.')
     this.variant = 'default'
+    let movedToCpu: string | undefined
     this.phase = 'files'
     if (this.options.platform === 'win32') {
-      this.variant = await chosenWindowsVariant(keptWindowsVariant(choice.value, previousVariant, readDevice(this.paths.root)), async (): Promise<NvidiaProbe> => {
-        try {
-          const nvidia = await execFileAsync('nvidia-smi', [], { env: this.env, timeout: 5_000, signal, windowsHide: true })
-          return { status: 'success', output: nvidia.stdout }
-        } catch (error) {
-          signal.throwIfAborted()
-          return { status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'failed' }
-        }
-      }, previousVariant)
+      const choice = await this.chooseWindowsVariant(choicePath, previousVariant, reason, signal)
+      this.variant = choice.variant
+      this.unsupportedGpu = choice.unsupportedGpu
+      movedToCpu = choice.movedToCpu
     }
     const args = syncArgs(this.paths, this.variant, this.options.python, this.options.managedPython !== false)
     const fingerprint: RuntimeFingerprint = {
@@ -231,8 +240,7 @@ export class RuntimeManager {
       throw error
     })
     if (!force && !hasPending && stateMatches(previous.value, fingerprint) && executableExists) {
-      signal.throwIfAborted()
-      this.setState({ status: 'ready', variant: this.variant })
+      await this.finish(this.variant, movedToCpu, signal)
       return
     }
     await cleanupProjectTemps(this.paths.root)
@@ -246,17 +254,17 @@ export class RuntimeManager {
     signal.throwIfAborted()
     if (reason === 'rebuild') {
       this.phase = 'reset'
-      this.setState({ status: 'syncing', stage: 'resetting', startedAt, variant: this.variant, reason, logs: [] })
+      this.setState({ status: 'syncing', stage: 'resetting', startedAt, variant: this.variant, unsupportedGpu: this.unsupportedGpu, reason, logs: [] })
       await rm(this.paths.venv, REMOVE_OPTIONS)
       signal.throwIfAborted()
       await rm(this.paths.python, REMOVE_OPTIONS)
       signal.throwIfAborted()
     }
     this.phase = 'files'
-    this.setState({ status: 'syncing', stage: 'copying', startedAt, variant: this.variant, reason, logs: [] })
+    this.setState({ status: 'syncing', stage: 'copying', startedAt, variant: this.variant, unsupportedGpu: this.unsupportedGpu, reason, logs: [] })
     await replaceProject(source, this.paths, signal)
     signal.throwIfAborted()
-    this.setState({ status: 'syncing', stage: 'installing', startedAt, variant: this.variant, reason, logs: [...this.logs] })
+    this.setState({ status: 'syncing', stage: 'installing', startedAt, variant: this.variant, unsupportedGpu: this.unsupportedGpu, reason, logs: [...this.logs] })
     this.phase = 'install'
     await this.sync(args, signal)
     signal.throwIfAborted()
@@ -270,8 +278,40 @@ export class RuntimeManager {
     this.phase = 'record'
     await writeRecord(this.paths.state, { ...fingerprint, completedAt: new Date().toISOString() }, signal)
     await rm(pendingPath, { force: true })
+    await this.finish(this.variant, movedToCpu, signal)
+  }
+
+  private async finish(variant: RuntimeVariant, movedToCpu: string | undefined, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    this.setState({ status: 'ready', variant: this.variant })
+    if (movedToCpu !== undefined) {
+      this.phase = 'record'
+      await saveDevice(this.paths.root, 'cpu')
+    }
+    this.setState({ status: 'ready', variant, movedToCpu })
+  }
+
+  private async chooseWindowsVariant(choicePath: string, previous: 'cpu' | 'cu132' | undefined, reason: RuntimeSyncReason, signal: AbortSignal): Promise<WindowsChoice> {
+    const choice = (await readRecord(choicePath)).value
+    const device = readDevice(this.paths.root)
+    const chosen = recordedWindowsVariant(choice)
+    const unsupportedGpu = chosen === 'cpu' ? null : await this.findUnsupportedGpu(signal)
+    if (unsupportedGpu !== null) {
+      if (chosen) await rm(choicePath, { force: true })
+      if (previous !== 'cu132' || reason === 'rebuild') return { variant: 'cpu', unsupportedGpu }
+      return { variant: 'cu132', movedToCpu: device === 'auto' ? unsupportedGpu : undefined }
+    }
+    const variant = await chosenWindowsVariant(keptWindowsVariant(choice, previous, device), () => this.probeNvidia(signal), previous)
+    return { variant }
+  }
+
+  private async probeNvidia(signal: AbortSignal): Promise<NvidiaProbe> {
+    try {
+      const nvidia = await execFileAsync('nvidia-smi', [], { env: this.env, timeout: 5_000, signal, windowsHide: true })
+      return { status: 'success', output: nvidia.stdout }
+    } catch (error) {
+      signal.throwIfAborted()
+      return { status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'failed' }
+    }
   }
 
   private async sync(args: string[], signal: AbortSignal): Promise<void> {
