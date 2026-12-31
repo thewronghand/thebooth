@@ -1588,7 +1588,7 @@ def test_preview_and_exported_subtitles_follow_the_same_theme(
         song.id, settings, prepared, Drawing(video_renderer=renderer, visualizer_style=style)
     )
     screen = PreviewScreen("1280x720", True, 60, visualizer_style=style)
-    preview, _, _ = lib.preview_subtitles(song.id, screen, [])
+    preview, *_ = lib.preview_subtitles(song.id, screen, [])
     exported = result.variants[0]["paths"]["ass"].read_text(encoding="utf-8")
     assert exported == preview
     assert (rf"\fn{font}" in exported) if font else (r"\fn" not in exported)

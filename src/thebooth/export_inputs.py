@@ -103,8 +103,10 @@ def read_inputs(
         ):
             raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
         _, _, alignment_key = song_status.result_keys(lib, song)
-        bar_notes = song_notes.saved_notes(lib, song) if prepared.visualizer else None
-        if prepared.visualizer and bar_notes is None:
+        portrait = prepared.portrait
+        draws = prepared.visualizer or (portrait is not None and portrait.visualizer)
+        bar_notes = song_notes.saved_notes(lib, song) if draws else None
+        if draws and bar_notes is None:
             raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
         practice_notes = (
             song_notes.saved_notes(lib, song)

@@ -1,8 +1,8 @@
-import { frameCount, simulate, type GraphEdge, type GraphMotion } from './graphMotion'
+import { LIMIT_RADIUS, frameCount, simulate, type GraphEdge, type GraphMotion } from './graphMotion'
 import { color, text, type Context, type Look } from './look'
 import { INK, LABEL, MINT, NOW, SUNG, TEAL, TEAL_FAINT, TEAL_LINE, faded, type Paints } from './palette'
 import { FPS, LINGER_SECONDS, Timeline, held, noteName, pitchClass, visibleSpans, type Box, type Scene, type Span } from './scene'
-import type { SlotPainter } from './slot'
+import { RESUME_SECONDS, type SlotPainter } from './slot'
 
 const LEAD_SECONDS = 1
 const TRAIL_SECONDS = 2
@@ -10,6 +10,8 @@ const EDGE_TIERS: readonly Paints[] = [TEAL_FAINT, TEAL_LINE, faded(TEAL, 0x70)]
 const EDGE_WIDTHS = [1.6, 2.3, 3.0] as const
 
 const HEADER = 26
+const SIDE_SPACE = 40
+const VERTICAL_SPACE = HEADER + 14
 const DOT_RADIUS = 3.3
 const GROW_SECONDS = 0.18
 const DRIFT = 3
@@ -33,11 +35,14 @@ export function edgeTier(edge: GraphEdge, notes: number): number {
 export class Graph implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail = TRAIL_SECONDS
+  readonly rise = LEAD_SECONDS - RESUME_SECONDS
   readonly motion: GraphMotion
   private readonly tonic: number
   private readonly timeline: Timeline
   private readonly center: Point
   private readonly width: number
+  private readonly stretch: Point
   private readonly slots: ReadonlyMap<number, number>
 
   constructor(scene: Scene, box: Box) {
@@ -48,6 +53,7 @@ export class Graph implements SlotPainter {
     this.timeline = new Timeline(held(scene.notes, LINGER_SECONDS))
     this.width = box[2] - box[0]
     this.center = [this.width / 2, (HEADER + box[3] - box[1]) / 2]
+    this.stretch = [(this.width - SIDE_SPACE) / (2 * LIMIT_RADIUS), (box[3] - box[1] - VERTICAL_SPACE) / (2 * LIMIT_RADIUS)]
     this.slots = new Map(this.motion.midis.map((midi, index) => [midi, index]))
   }
 
@@ -70,10 +76,11 @@ export class Graph implements SlotPainter {
     const cos = Math.cos(angle) * scale
     const sin = Math.sin(angle) * scale
     const [cx, cy] = this.center
+    const [wide, tall] = this.stretch
     return Array.from({ length: nodeCounts[index] }, (_, node): Point => {
       const x = blend(positions, index * stride + node * 2, stride)
       const y = blend(positions, index * stride + node * 2 + 1, stride)
-      return [cx + x * cos - y * sin, cy + x * sin + y * cos]
+      return [cx + x * cos * wide - y * sin * wide, cy + x * sin * tall + y * cos * tall]
     })
   }
 

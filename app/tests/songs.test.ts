@@ -39,6 +39,8 @@ describe('곡 보관함 표시와 내보내기', () => {
     expect(exportRequest(form, 'rpg')).toEqual({ ...defaults, background: undefined, file_name: null, visualizer_style: 'rpg' })
     expect(exportRequest({ ...form, file_name: '  연습 버전 ' }, 'smooth').file_name).toBe('연습 버전')
     expect(exportRequest({ ...form, file_name: '   ' }, 'smooth').file_name).toBeNull()
+    const colors = { square: 'auto', third: 'pink' } as const
+    expect(exportRequest(initialExport({ ...defaults, tracker_colors: colors }), 'smooth').tracker_colors).toEqual(colors)
     form.variants[0].key = 1
     expect(defaults.variants[0].key).toBe(2)
     expect(initialExport(null)).toMatchObject({ formats: ['mp3'], variants: [{ key: 0, gender: null }], output_dir: '' })

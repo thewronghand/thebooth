@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from thebooth.align import Alignment
     from thebooth.lyrics import LyricUnit
     from thebooth.melody import Note
+    from thebooth.pitch_curve import PitchCurve
     from thebooth.subtitles.compose import CharTimes
     from thebooth.video_command import LiveLayer
     from thebooth.visualizer import Scene
@@ -84,14 +85,15 @@ def extract_notes(
     reporter: Progress,
     factory: PitchFactory | None = None,
     checkpoint: Path | None = None,
-) -> list[Note]:
-    from thebooth import melody, pitch
+) -> tuple[list[Note], PitchCurve]:
+    from thebooth import melody, pitch, pitch_curve
 
     loader = factory or (
         lambda: pitch.extractor_for(name, models_root, progress=reporter, checkpoint=checkpoint)
     )
     extractor, _ = loader()
-    return melody.to_notes(extractor(vocals))
+    curve = pitch_curve.measure(extractor(vocals), vocals)
+    return melody.to_notes(curve.track), curve
 
 
 def mix_audio(mix: audio.Audio, stems: Stems, semitones: int, method: MrMethod) -> audio.Audio:
@@ -211,7 +213,7 @@ def _with_guide(
         reporter.stage("pitch")
         reporter.message(f"음높이 추출 중 ({sound.pitch_extractor})...")
         reporter.check_cancelled()
-        notes = extract_notes(
+        notes, curve = extract_notes(
             vocals,
             sound.pitch_extractor,
             work.models_root,
@@ -219,7 +221,7 @@ def _with_guide(
             work.options.factories.pitch,
             work.prepared.pitch_checkpoint,
         )
-        cache.save_melody(work.cache_root, input_sha, key, melody_key, notes)
+        cache.save_melody(work.cache_root, input_sha, key, melody_key, notes, curve)
         reporter.check_cancelled()
     guided = add_guide(shifted, notes, vocals, work.semitones, sound.guide_level_db)
     return guided, _Guide(len(notes), cache_hit)

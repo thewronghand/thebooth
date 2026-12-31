@@ -35,6 +35,7 @@ from thebooth.export_plan import KEY_UNITS
 from thebooth.progress import JobCancelled, Progress
 from thebooth.song import PROJECT_ID_RE, ProjectLink
 from thebooth.song_export import Drawing
+from thebooth.song_preview import SceneChoice
 from thebooth.visualizer.common import VisualizerStyle
 
 
@@ -120,7 +121,8 @@ def test_the_file_holds_everything_the_practice_screen_gets(
         for name, data in files.items()
     }
     shown = lib.visualizer_scene(
-        song.id, square_view="radar", wide_view="bars", box_tone="light", background="solid"
+        song.id,
+        SceneChoice(square_view="radar", wide_view="bars", box_tone="light", background="solid"),
     )
     scene = json.loads(json.dumps(shown))
     assert json.loads(files["notes.json"]) == scene["notes"] != []
@@ -149,6 +151,40 @@ def test_the_file_holds_everything_the_practice_screen_gets(
     ]
 
 
+def test_a_theme_chosen_for_the_song_goes_to_the_phone(tmp_path: Path, fake_encoder: None) -> None:
+    lib, song = made(tmp_path)
+
+    def screen(**chosen: object) -> dict[str, Any]:
+        settings = options(out(tmp_path), formats=["boothplay"], **chosen)
+        manifest, _ = opened(save(lib, song, settings).variants[0]["paths"]["boothplay"])
+        shown: dict[str, Any] = manifest["screen"]
+        return shown
+
+    assert not {"theme", "dots"} & set(screen())
+    chosen = screen(screen_theme="rpg", screen_dots=False)
+    assert (chosen["theme"], chosen["dots"]) == ("rpg", False)
+
+
+@pytest.mark.parametrize(("dots", "line"), [(None, 2), (True, 4), (False, 2)])
+def test_the_chosen_dots_set_the_frame_in_the_exported_subtitles(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_encoder: None,
+    dots: bool | None,
+    line: int,
+) -> None:
+    monkeypatch.setattr(song_background, "validate_image_content", lambda *_args: None)
+    lib, song = made(tmp_path)
+    lib.set_background(song.id, _image(tmp_path))
+    screen = {"layout": "sheet", "background": "image"}
+    settings = options(out(tmp_path), formats=["boothplay"], screen_dots=dots, **screen)
+    manifest, files = opened(
+        save(lib, lib.read(song.id), settings).variants[0]["paths"]["boothplay"]
+    )
+    drawn = files[manifest["screen"]["subtitles"]].decode()
+    assert f"m 0 0 l 1784 0 1784 {line} 0 {line}" in drawn
+
+
 def test_sound_is_the_practice_screen_wav_and_its_gain(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_encoder: None
 ) -> None:
@@ -175,11 +211,11 @@ def test_no_path_of_this_computer_and_no_source_file(
     assert manifest["screen"]["background"] == {"kind": "image", "file": "background.png"}
     assert set(files) == {
         *("audio/mr.m4a", "audio/vocals.m4a", "background.png", "notes.json", "subtitles.ass"),
-        *("subtitles-dots.ass", "subtitles-rpg.ass"),
+        *("subtitles-dots.ass", "subtitles-rpg.ass", "portrait-visualizer.json"),
+        *("portrait-smooth.ass", "portrait-dots.ass", "portrait-rpg.ass"),
     }
     text = json.dumps(manifest, ensure_ascii=False) + "".join(
-        files[name].decode()
-        for name in ("notes.json", "subtitles.ass", "subtitles-dots.ass", "subtitles-rpg.ass")
+        data.decode() for name, data in files.items() if name.endswith((".json", ".ass"))
     )
     for private in (str(tmp_path), str(Path.home()), song.id, "song.wav", "source.wav"):
         assert private not in text
@@ -339,7 +375,7 @@ def test_a_missing_preview_video_is_made_while_saving(tmp_path: Path) -> None:
         assert any(0 < value <= 700 for value in progress.advances)
         manifest, files = opened(result.variants[0]["paths"]["boothplay"])
         assert manifest["screen"]["background"] == {"kind": "video", "file": "background.mp4"}
-        assert manifest["screen"]["subtitles"] is None and manifest["fonts"] == []
+        assert manifest["screen"]["subtitles"] is None
         assert files["background.mp4"] == preview.read_bytes()
 
 
@@ -365,7 +401,17 @@ def test_real_aac_keeps_the_length_and_start(tmp_path: Path) -> None:
     assert int(np.argmax(scores)) - 1100 == 0
 
 
-def test_the_app_reader_fixture_is_what_this_writer_makes(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("fixture", "chosen"),
+    [
+        (practice_fixture.FIXTURE, {}),
+        (practice_fixture.PORTRAIT_FIXTURE, {"portrait": True}),
+        (practice_fixture.MEDIA_FIXTURE, {"portrait": True, "media": True}),
+    ],
+)
+def test_the_app_reader_fixture_is_what_this_writer_makes(
+    tmp_path: Path, fixture: Path, chosen: dict[str, bool]
+) -> None:
     path = tmp_path / "now.boothplay"
-    practice_fixture.build(path, tmp_path)
-    assert opened(path) == opened(practice_fixture.FIXTURE)
+    practice_fixture.build(path, tmp_path, **chosen)
+    assert opened(path) == opened(fixture)

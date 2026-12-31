@@ -1,7 +1,9 @@
-import { ApiError, type Api, type LayerTile, type VisualizerFrameSpec } from '@/lib/api'
-import { slotPainters } from './live'
+import { ApiError, type Api, type LayerTile, type SlotName, type VisualizerFrameSpec } from '@/lib/api'
+import { lookOf, sceneOf, slotPainters } from './live'
+import { SLOTS, savedSources } from '../visualizer'
 import type { Look, Surface } from './look'
 import { paintFrame, type FadeLayer, type SlotPainter } from './slot'
+import { trackerTints } from './trackerTint'
 
 export const IN_FLIGHT = 2
 
@@ -12,13 +14,22 @@ export interface FrameCanvas {
 
 export type SendBatch = (seq: number, body: Uint8Array<ArrayBuffer>) => Promise<void>
 
-export function framePainters(spec: VisualizerFrameSpec): SlotPainter[] {
+export interface FrameClock { seconds: number }
+
+function frameTints(spec: VisualizerFrameSpec, clock: FrameClock) {
+  const loops = spec.backdrop_loops ?? {}
+  const time = (slot: SlotName): number => loops[slot] ? clock.seconds % loops[slot] : 0
+  return trackerTints(spec, { backed: SLOTS.filter((slot) => loops[slot] !== undefined), colors: spec.tracker_colors ?? {}, time })
+}
+
+export function framePainters(spec: VisualizerFrameSpec, clock: FrameClock): SlotPainter[] {
   const notes = spec.notes.map(([start, end, midi]) => ({ start, end, midi }))
-  return slotPainters({ notes, levels: spec.levels, levelRate: spec.level_rate }, spec.square_view, spec.wide_view, spec.boxes, spec.style)
+  const drawing = { second: spec.second_view, third: spec.third_view, fourth: spec.fourth_view, fifth: spec.fifth_view, sources: savedSources(spec), dots: spec.dots, tints: frameTints(spec, clock) }
+  return slotPainters(sceneOf(notes, spec), spec.square_view, spec.wide_view, spec.boxes, spec.style, drawing)
 }
 
 export function frameLook(spec: VisualizerFrameSpec): Look {
-  return { shade: spec.shade.length > 0 ? spec.shade : [[0, 'dark']], opacity: spec.opacity }
+  return lookOf(spec, spec.opacity, spec.style, spec.outlines_off)
 }
 
 function packTile(body: Uint8Array<ArrayBuffer>, at: number, frameWidth: number, tile: LayerTile, pixels: Uint8ClampedArray): void {
@@ -30,7 +41,14 @@ function packTile(body: Uint8Array<ArrayBuffer>, at: number, frameWidth: number,
   }
 }
 
-export function drawBatch(spec: VisualizerFrameSpec, canvas: FrameCanvas, painters: readonly SlotPainter[], look: Look, seq: number): Uint8Array<ArrayBuffer> {
+export interface FrameDrawing { painters: readonly SlotPainter[]; look: Look; clock: FrameClock }
+
+export function frameDrawing(spec: VisualizerFrameSpec): FrameDrawing {
+  const clock = { seconds: 0 }
+  return { painters: framePainters(spec, clock), look: frameLook(spec), clock }
+}
+
+export function drawBatch(spec: VisualizerFrameSpec, canvas: FrameCanvas, { painters, look, clock }: FrameDrawing, seq: number): Uint8Array<ArrayBuffer> {
   const { width, height, box: [left, top], frame: [frameWidth, frameHeight], tiles } = spec.layer
   const factor = spec.factor
   const first = seq * spec.batch
@@ -42,7 +60,8 @@ export function drawBatch(spec: VisualizerFrameSpec, canvas: FrameCanvas, painte
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.clearRect(0, 0, width, height)
     context.setTransform(factor, 0, 0, factor, -left * factor, -top * factor)
-    paintFrame(context, painters, look, (first + index) / spec.fps, factor, (w, h) => canvas.layer(w, h))
+    clock.seconds = (first + index) / spec.fps
+    paintFrame(context, painters, look, clock.seconds, factor, (w, h) => canvas.layer(w, h))
     for (const tile of tiles) {
       const pixels = context.getImageData(tile.to_x, tile.to_y, tile.width, tile.height).data
       packTile(body, index * frameBytes, frameWidth, tile, pixels)
@@ -52,8 +71,7 @@ export function drawBatch(spec: VisualizerFrameSpec, canvas: FrameCanvas, painte
 }
 
 export async function sendFrames(spec: VisualizerFrameSpec, canvas: FrameCanvas, send: SendBatch, signal: AbortSignal): Promise<void> {
-  const painters = framePainters(spec)
-  const look = frameLook(spec)
+  const drawing = frameDrawing(spec)
   const batches = Math.ceil(spec.frames / spec.batch)
   const inFlight = new Set<Promise<void>>()
   const failures: unknown[] = []
@@ -61,7 +79,7 @@ export async function sendFrames(spec: VisualizerFrameSpec, canvas: FrameCanvas,
     signal.throwIfAborted()
     while (inFlight.size >= IN_FLIGHT && failures.length === 0) await Promise.race(inFlight)
     if (failures.length > 0) break
-    const body = drawBatch(spec, canvas, painters, look, seq)
+    const body = drawBatch(spec, canvas, drawing, seq)
     const sent: Promise<void> = send(seq, body)
       .catch((error: unknown) => { failures.push(error) })
       .finally(() => { inFlight.delete(sent) })

@@ -1,82 +1,75 @@
-import { Radio, Tooltip } from '@thewrong/ui'
-import { useCallback, useId, useState, type ReactNode } from 'react'
-import { Ban } from '@/components/icons'
-import bars from '@/assets/visualizer/bars.webp'
-import graph from '@/assets/visualizer/graph.webp'
-import heat from '@/assets/visualizer/heat.webp'
-import radar from '@/assets/visualizer/radar.webp'
-import rhythm from '@/assets/visualizer/rhythm.webp'
-import trail from '@/assets/visualizer/trail.webp'
-import barsDots from '@/assets/visualizer/bars-dots.webp'
-import graphDots from '@/assets/visualizer/graph-dots.webp'
-import heatDots from '@/assets/visualizer/heat-dots.webp'
-import radarDots from '@/assets/visualizer/radar-dots.webp'
-import rhythmDots from '@/assets/visualizer/rhythm-dots.webp'
-import trailDots from '@/assets/visualizer/trail-dots.webp'
-import barsRpg from '@/assets/visualizer/bars-rpg.webp'
-import graphRpg from '@/assets/visualizer/graph-rpg.webp'
-import heatRpg from '@/assets/visualizer/heat-rpg.webp'
-import radarRpg from '@/assets/visualizer/radar-rpg.webp'
-import rhythmRpg from '@/assets/visualizer/rhythm-rpg.webp'
-import trailRpg from '@/assets/visualizer/trail-rpg.webp'
+import { SegmentedControl } from '@thewrong/ui'
+import type { ReactNode } from 'react'
+import { LockTip } from '@/components/LockTip'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
-import type { SquareView, VisualizerStyle, WideView } from '@/lib/api'
-import { SQUARE_VIEWS, VIEW_NAMES, WIDE_VIEWS } from './visualizer'
+import type { AnyLayout, MediaSlot, ScreenTheme, SlotName, SoundSource, SquareView, TrackerColors } from '@/lib/api'
+import type { Tone } from './live/palette'
+import { PickSection } from './PickSection'
+import { takesBackdrop, type SlotFiles } from './slotMedia'
+import { AddSlotFile, RemoveSlotFile } from './SlotFileActions'
+import { SLOT_NAMES, type NamedSlot, type PickedSlot } from './slotNames'
+import { TrackerColorPicker } from './TrackerColorPicker'
+import type { AreaPick } from './useAreaPick'
+import { ViewPicker } from './ViewPicker'
+import { SOURCE_NAMES, WIDE_GROUPS, drawsDots, drawsSound, viewGroups, type SlotSources, type VisualizerSlots } from './visualizer'
 
-const FILL_LABEL_CLASS_NAME = 'w-full min-w-0 [&_[data-radio-content]]:flex-1 [&_[data-radio-label]]:flex-1 [&_[data-radio-label-text]]:block [&_[data-radio-label-text]]:w-full'
-const THUMBNAILS: Record<VisualizerStyle, Record<Exclude<SquareView | WideView, 'off'>, string>> = {
-  smooth: { graph, trail, radar, bars, heat, rhythm },
-  dots: { graph: graphDots, trail: trailDots, radar: radarDots, bars: barsDots, heat: heatDots, rhythm: rhythmDots },
-  rpg: { graph: graphRpg, trail: trailRpg, radar: radarRpg, bars: barsRpg, heat: heatRpg, rhythm: rhythmRpg }
-}
+const SMALL_SLOTS: ReadonlySet<SlotName> = new Set<SlotName>(['third', 'fourth', 'fifth', 'sixth'])
+
+export interface SlotFileControl { files: SlotFiles; backdropsOnly?: boolean; changing: MediaSlot | null; onAdd: (slot: PickedSlot) => void; onRemove: (slot: PickedSlot) => void }
+
+export interface TrackerColorControl { colors: TrackerColors; tone: Tone | 'auto'; onChange: (colors: TrackerColors) => void }
 
 interface Props {
   label: string
-  square: SquareView
-  wide: WideView
+  slots: VisualizerSlots
+  sources?: SlotSources
+  layout?: AnyLayout
+  theme?: ScreenTheme
+  dots?: boolean
   disabled: boolean
-  onSquare: (view: SquareView) => void
-  onWide: (view: WideView) => void
+  viewsLocked?: boolean
+  pick: AreaPick
+  media?: SlotFileControl
+  trackerColor?: TrackerColorControl
+  outline?: (slot: PickedSlot, place: string) => ReactNode
+  onChange: (slots: VisualizerSlots, slot: PickedSlot) => void
+  onSourcesChange?: (sources: SlotSources) => void
 }
 
-function ClippedNameTip({ name, children }: { name: string; children: ReactNode }) {
-  const [clipped, setClipped] = useState(false)
-  const watch = useCallback((item: HTMLDivElement | null) => {
-    const shown = item?.querySelector('[data-view-name]')
-    if (!shown) return
-    const observer = new ResizeObserver(() => setClipped(shown.scrollWidth > shown.clientWidth))
-    observer.observe(shown)
-    return () => observer.disconnect()
-  }, [])
-  return <div className="grid min-w-0"><Tooltip content={clipped ? name : null}><div ref={watch} className="grid w-full min-w-0">{children}</div></Tooltip></div>
+const SOURCES: readonly SoundSource[] = ['vocals', 'mr', 'both']
+const FILE_SOURCE_LOCK = '사진이나 영상을 넣은 칸은 소리를 따라가지 않습니다.'
+const SOURCE_LOCK = '소리를 그리는 비주얼라이저에서 고를 수 있습니다.'
+
+function SourceSwitch({ place, view, filled, source = 'both', disabled, onChange }: { place: string; view: SquareView | undefined; filled: boolean; source?: SoundSource; disabled: boolean; onChange: (source: SoundSource) => void }) {
+  const lock = filled ? FILE_SOURCE_LOCK : drawsSound(view) ? null : SOURCE_LOCK
+  const locked = disabled || lock !== null
+  return <LockTip fill reason={disabled ? null : lock}><SegmentedControl aria-label={`${place} 칸이 따라갈 소리`} className="h-8 w-full [&_label>span]:py-0 [&_label:has(:disabled)]:opacity-40" value={source} onValueChange={onChange} options={SOURCES.map((value) => ({ value, label: SOURCE_NAMES[value], disabled: locked }))} /></LockTip>
 }
 
-function ViewName({ view }: { view: SquareView | WideView }) {
-  return <span data-view-name="" className="block w-full min-w-0 truncate text-xs">{VIEW_NAMES[view]}</span>
+function sourceNote(view: SquareView | undefined, source: SoundSource = 'both'): string | null {
+  return source !== 'both' && drawsSound(view) ? SOURCE_NAMES[source] : null
 }
 
-export function VisualizerPicker({ label, square, wide, disabled, onSquare, onWide }: Props) {
-  const name = useId()
-  const thumbnails = THUMBNAILS[useVisualizerStyle()]
-  return <fieldset className="@container min-w-0 space-y-2">
-    <legend className="mb-2 font-medium">{label}</legend>
-    <fieldset className="min-w-0">
-      <legend className="mb-1 text-xs text-slate-500">왼쪽</legend>
-      <Radio.Group className="grid grid-cols-2 gap-1.5">{SQUARE_VIEWS.map((view) => <ClippedNameTip key={view} name={VIEW_NAMES[view]}><Radio.Item name={`${name}-square`} value={view} checked={square === view} disabled={disabled} onChange={() => onSquare(view)} className={FILL_LABEL_CLASS_NAME}>
-        <span className="flex w-full min-w-0 flex-col items-start gap-1">
-          {view === 'off' ? <span aria-hidden="true" className="flex size-12 items-center justify-center rounded border border-dashed border-slate-300 text-slate-400"><Ban size={18} /></span> : <img src={thumbnails[view]} alt="" className="size-12 rounded object-cover" />}
-          <ViewName view={view} />
-        </span>
-      </Radio.Item></ClippedNameTip>)}</Radio.Group>
-    </fieldset>
-    <fieldset className="min-w-0">
-      <legend className="mb-1 text-xs text-slate-500">아래</legend>
-      <Radio.Group className="grid grid-cols-1 gap-1.5 @[26rem]:grid-cols-2">{WIDE_VIEWS.map((view) => <ClippedNameTip key={view} name={VIEW_NAMES[view]}><Radio.Item name={`${name}-wide`} value={view} checked={wide === view} disabled={disabled} onChange={() => onWide(view)} className={`h-full [&>span]:h-full ${FILL_LABEL_CLASS_NAME}`}>
-        <span className="flex w-full min-w-0 flex-col gap-1">
-          <ViewName view={view} />
-          {view !== 'off' && <img src={thumbnails[view]} alt="" className="h-9 w-full max-w-44 rounded object-cover" />}
-        </span>
-      </Radio.Item></ClippedNameTip>)}</Radio.Group>
-    </fieldset>
+export function VisualizerPicker({ label, slots, sources = {}, layout, theme, dots, disabled, viewsLocked = false, pick, media, trackerColor, outline, onChange, onSourcesChange }: Props) {
+  const style = useVisualizerStyle(theme)
+  const look = { style, dots: drawsDots(style, dots) }
+  const names = SLOT_NAMES[layout ?? 'full']
+  const covered = (slot: PickedSlot) => takesBackdrop(slots[slot]) ? undefined : media?.files[slot]
+  const control = (slot: PickedSlot, place: string) => ({ place, look, disabled, viewsLocked, open: slot === pick.opened, onOpen: () => pick.open(slot), onClose: pick.close, file: covered(slot), changing: media?.changing === slot, action: media?.files[slot] ? <RemoveSlotFile place={place} file={media.files[slot]} behind={takesBackdrop(slots[slot])} disabled={disabled} onClick={() => media.onRemove(slot)} /> : null })
+  const settings = (slot: PickedSlot, place: string, source: ReactNode = null) => (media || source || outline) && <>
+    {media && (!media.backdropsOnly || takesBackdrop(slots[slot])) && <AddSlotFile place={place} file={media.files[slot]} behind={takesBackdrop(slots[slot])} disabled={disabled} onClick={() => { pick.close(); media.onAdd(slot) }} />}
+    {source}
+    {outline?.(slot, place)}
+  </>
+  const trackerColors = (slot: SlotName, place: string) => trackerColor && takesBackdrop(slots[slot]) && <TrackerColorPicker place={place} color={trackerColor.colors[slot]} backed={media?.files[slot] !== undefined} tone={trackerColor.tone} disabled={disabled || viewsLocked} onChange={(color) => trackerColor.onChange({ ...trackerColor.colors, [slot]: color })} />
+  const section = (slot: PickedSlot, place: string, content: ReactNode) => <PickSection key={slot} area={slot} pick={pick}><fieldset className="min-w-0">
+    <legend className="mb-1 text-xs text-slate-500">{place}</legend>
+    {content}
+  </fieldset></PickSection>
+  const squareSlot = ([slot, place]: NamedSlot) => section(slot, place, <ViewPicker {...control(slot, place)} view={slots[slot] ?? 'off'} groups={viewGroups(SMALL_SLOTS.has(slot))} note={covered(slot) ? null : sourceNote(slots[slot], sources[slot])} settings={settings(slot, place, onSourcesChange && <>{trackerColors(slot, place)}<SourceSwitch place={place} view={slots[slot]} filled={covered(slot) !== undefined} source={sources[slot]} disabled={disabled || viewsLocked} onChange={(source) => onSourcesChange({ ...sources, [slot]: source })} /></>)} onChange={(view) => onChange({ ...slots, [slot]: view }, slot)} />)
+  return <fieldset className="min-w-0 space-y-2">
+    <legend className="mb-2 px-2 font-medium">{label}</legend>
+    {names.squares.map(squareSlot)}
+    {section('wide', names.wide, <ViewPicker {...control('wide', names.wide)} wide settings={settings('wide', names.wide)} view={slots.wide} groups={WIDE_GROUPS} onChange={(wide) => onChange({ ...slots, wide }, 'wide')} />)}
   </fieldset>
 }

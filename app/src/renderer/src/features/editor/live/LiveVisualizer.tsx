@@ -2,50 +2,93 @@ import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type Api, type BoxTone, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
+import { errorMessage, type AnyLayout, type Api, type BoxTone, type LyricWord, type ScreenTheme, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
-import { livePainters, shadeOf } from './live'
+import type { OutlinesOff } from '../outlines'
+import { isUpright } from '../uprightLayout'
+import { sourceQuery } from '../visualizer'
+import type { SceneArrival } from '../useSteadyPreview'
+import { SlotSkeletons } from './SlotSkeletons'
+import { livePainters, lookOf, type SplitViews } from './live'
 import type { Look } from './look'
-import { STAGE_WIDTH } from './scene'
+import { stageSize } from './scene'
 import { paintFrame, type FadeLayer } from './slot'
+import { trackerTints, type TrackerScreen } from './trackerTint'
 
 const LOAD_FAILED = '비주얼라이저 미리보기를 불러오지 못했습니다.'
+
+interface Views { square: SquareView; wide: WideView; split?: SplitViews }
+export interface ShownScene { data: VisualizerScene; views: Views }
+interface Loaded { wanted: string; songId: string; scenes: readonly ShownScene[]; failure: string | null }
 
 interface Props {
   api: Pick<Api, 'getVisualizerScene' | 'getFont'>
   songId: string
   square: SquareView
   wide: WideView
+  split?: SplitViews
+  layout?: AnyLayout
+  shownLayout?: AnyLayout
+  slots?: VisualizerScene['boxes']
   boxTone?: BoxTone
   background?: VideoBackground
   semitones: number
   opacity: number
+  theme?: ScreenTheme
+  dots?: boolean
+  outlinesOff?: OutlinesOff
   revision: string
+  words?: string
+  trackers?: TrackerScreen
   audio: RefObject<PlaybackClock | null>
   drawRef: RefObject<(() => void) | null>
+  onArrival?: (arrival: SceneArrival) => void
+  onShown?: (scene: ShownScene | null) => void
 }
 
-export function LiveVisualizer({ api, songId, square, wide, boxTone, background, semitones, opacity, revision, audio, drawRef }: Props) {
-  const style = useVisualizerStyle()
+export function LiveVisualizer({ api, songId, square, wide, split, layout, shownLayout, slots, boxTone, background, semitones, opacity, theme, dots, outlinesOff, revision, words, trackers, audio, drawRef, onArrival, onShown }: Props) {
+  const style = useVisualizerStyle(theme)
   const canvas = useRef<HTMLCanvasElement>(null)
   const fade = useRef<FadeLayer | null>(null)
-  const query = JSON.stringify({ square_view: square, wide_view: wide, box_tone: boxTone, background })
+  const query = JSON.stringify({ square_view: square, wide_view: wide, second_view: split?.second, third_view: split?.third, fourth_view: split?.fourth, fifth_view: split?.fifth, sixth_view: split?.sixth, ...sourceQuery(split?.sources ?? {}), layout, box_tone: boxTone, background })
   const wanted = `${songId}\n${revision}\n${query}`
-  const [loaded, setLoaded] = useState<{ wanted: string; data: VisualizerScene | null; failure: string | null } | null>(null)
-  const current = loaded?.wanted === wanted ? loaded : null
-  const data = current?.data ?? null
+  const chosen = JSON.stringify({ square, wide, split })
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const matches = ({ data: { layout: drawn } }: ShownScene) => drawn?.name === shownLayout && isUpright(drawn?.name) === isUpright(layout)
+  const shown = loaded?.songId === songId ? loaded.scenes.find(matches) ?? null : null
+  const latest = useLatestRef({ shown, onArrival, onShown })
 
   useAbortableEffect((signal) => {
     const body = JSON.parse(query) as Parameters<Api['getVisualizerScene']>[1]
+    const arrive = (arrival: SceneArrival) => latest.current.onArrival?.(arrival)
+    arrive(null)
     Promise.all([api.getVisualizerScene(songId, body, signal), loadVisualizerFonts(api).catch(() => undefined)])
-      .then(([scene]) => { if (!signal.aborted) setLoaded({ wanted, data: scene, failure: null }) })
-      .catch((error: unknown) => { if (!signal.aborted) setLoaded({ wanted, data: null, failure: errorMessage(error, LOAD_FAILED) }) })
-  }, [api, songId, query, wanted])
+      .then(([data]) => {
+        if (signal.aborted) return
+        const kept = latest.current.shown
+        setLoaded({ wanted, songId, scenes: [{ data, views: JSON.parse(chosen) as Views }, ...(kept ? [kept] : [])], failure: null })
+        arrive({ layout: data.layout?.name })
+      })
+      .catch((error: unknown) => {
+        if (signal.aborted) return
+        setLoaded({ wanted, songId, scenes: [], failure: errorMessage(error, LOAD_FAILED) })
+        arrive('failed')
+      })
+  }, [api, songId, query, wanted, chosen, latest])
+  useAbortableEffect((signal) => {
+    latest.current.onShown?.(shown)
+    signal.addEventListener('abort', () => latest.current.onShown?.(null))
+  }, [shown, latest])
 
-  const painters = useMemo(() => data ? livePainters(data, square, wide, semitones, style) : [], [data, square, wide, semitones, style])
-  const look = useMemo<Look | null>(() => data ? { shade: shadeOf(data), opacity } : null, [data, opacity])
+  const painters = useMemo(() => {
+    if (!shown) return []
+    const { data, views } = shown
+    return livePainters(words === undefined ? data : { ...data, words: JSON.parse(words) as LyricWord[] }, views.square, views.wide, semitones, style, { ...views.split, dots, tints: trackers && trackerTints(data, trackers) })
+  }, [shown, words, semitones, style, dots, trackers])
+  const look = useMemo<Look | null>(() => shown ? lookOf(shown.data, opacity, style, outlinesOff) : null, [shown, opacity, style, outlinesOff])
+  const failure = loaded?.wanted === wanted ? loaded.failure : null
 
   function layer(width: number, height: number): FadeLayer | null {
     const existing = fade.current
@@ -64,7 +107,7 @@ export function LiveVisualizer({ api, songId, square, wide, boxTone, background,
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.clearRect(0, 0, element.width, element.height)
     if (!look || painters.length === 0) return
-    const scale = element.width / STAGE_WIDTH
+    const scale = element.width / stageSize(shownLayout)[0]
     context.setTransform(scale, 0, 0, scale, 0, 0)
     paintFrame(context, painters, look, clock.currentTime, scale, layer)
   }
@@ -98,8 +141,10 @@ export function LiveVisualizer({ api, songId, square, wide, boxTone, background,
     signal.addEventListener('abort', () => { observer.disconnect(); ratio?.removeEventListener('change', ratioChanged) })
   }, [latestDraw])
 
+  const placed = failure === null && layout === shownLayout ? slots : undefined
   return <>
+    {placed && <SlotSkeletons slots={placed} layout={layout} wanted={{ ...split, square, wide }} drawn={shown && { ...shown.views.split, square: shown.views.square, wide: shown.views.wide }} />}
     <canvas ref={canvas} data-testid="editor-monitor-visualizer" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
-    {current?.failure && <p role="status" className="ui-scrollbar absolute left-1 right-1 top-1 max-h-[40%] overflow-y-auto break-words rounded bg-black/80 p-1 text-xs">{current.failure}</p>}
+    {failure && <p role="status" className="ui-scrollbar absolute left-1 right-1 top-1 z-10 max-h-[40%] overflow-y-auto break-words rounded bg-black/80 p-1 text-xs">{failure}</p>}
   </>
 }

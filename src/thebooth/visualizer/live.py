@@ -16,25 +16,25 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
-from typing import IO
+from typing import IO, NamedTuple, NotRequired, TypedDict
 
+from thebooth.screen_layout import Box, ScreenLayout
 from thebooth.tone import Shade
+from thebooth.tracker_color import SlotBackdrop, TrackerColors, TrackerPaint, TrackerSlot
 from thebooth.video_command import LayerTile
 from thebooth.video_options import Resolution, scale
 from thebooth.visualizer.common import (
-    SQUARE,
-    Box,
     Scene,
-    SquareStyle,
+    Slots,
     VisualizerStyle,
-    WideStyle,
-    wide_box,
 )
 from thebooth.visualizer.payload import (
     PendingVisualizerRequest,
+    SplitSlots,
     VisualizerFrameSpec,
     VisualizerRequests,
     scene_payload,
+    split_views,
 )
 
 FPS = 30
@@ -56,23 +56,43 @@ def frame_count(end: float) -> int:
     return max(1, round(end * FPS) + 1)
 
 
-def layer_box(square: SquareStyle | None, wide: WideStyle | None) -> Box:
-    boxes = ([SQUARE] if square is not None else []) + (
-        [wide_box(square is not None)] if wide is not None else []
+def _boxes(slots: Slots, layout: ScreenLayout) -> tuple[Box | None, Box | None, list[Box]]:
+    """그릴 칸의 자리(네모, 길쭉한 칸, 칸을 나눈 레이아웃에만 있는 나머지). 끈 칸은 없다."""
+    split = layout.split
+    rest: list[Box] = []
+    if split is not None:
+        places = zip((slots.second, *slots.small), (split.second, *split.small), strict=False)
+        rest = [box for style, box in places if style is not None and box is not None]
+    return (
+        layout.square if slots.square is not None else None,
+        layout.wide_box(slots.square is not None) if slots.wide is not None else None,
+        rest,
     )
+
+
+def layer_box(slots: Slots, layout: ScreenLayout) -> Box:
+    square, wide, rest = _boxes(slots, layout)
+    boxes = [box for box in (square, wide, *rest) if box is not None]
     if not boxes:
         raise ValueError("그릴 비주얼라이저가 없습니다.")
-    return (
-        min(box[0] for box in boxes),
-        min(box[1] for box in boxes),
-        max(box[2] for box in boxes),
-        max(box[3] for box in boxes),
-    )
+    left, top = min(box[0] for box in boxes), min(box[1] for box in boxes)
+    if layout.split is not None:
+        # overlay는 yuv420에서 홀수 자리를 한 픽셀 당긴다. 1080p(1.5배)에서도 짝수에서 시작한다.
+        left, top = left // 4 * 4, top // 4 * 4
+    return (left, top, max(box[2] for box in boxes), max(box[3] for box in boxes))
 
 
-def _pixels(box: Box, origin: Box, factor: float) -> tuple[int, int, int, int]:
-    """`box`의 레이어 안 픽셀 자리 (x, y, 너비, 높이)."""
-    return (
+class _Placed(NamedTuple):
+    """레이어 안 픽셀 자리."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+def _pixels(box: Box, origin: Box, factor: float) -> _Placed:
+    return _Placed(
         round((box[0] - origin[0]) * factor),
         round((box[1] - origin[1]) * factor),
         round((box[2] - box[0]) * factor),
@@ -80,30 +100,74 @@ def _pixels(box: Box, origin: Box, factor: float) -> tuple[int, int, int, int]:
     )
 
 
-def layer_tiles(
-    square: SquareStyle | None, wide: WideStyle | None, factor: float
-) -> tuple[tuple[int, int], tuple[LayerTile, ...]]:
+type _Frame = tuple[tuple[int, int], tuple[LayerTile, ...]]
+
+
+def _beside(square: _Placed, wide: _Placed) -> _Frame:
+    """길쭉한 칸을 반으로 잘라 네모난 칸 옆에 위아래로 쌓는다."""
+    half = wide.width // 2
+    tiles = (
+        LayerTile(0, 0, square.width, square.height, square.x, square.y),
+        LayerTile(square.width, 0, half, wide.height, wide.x, wide.y),
+        LayerTile(square.width, wide.height, wide.width - half, wide.height, wide.x + half, wide.y),
+    )
+    return (square.width + wide.width - half, max(square.height, 2 * wide.height)), tiles
+
+
+def _column(square: _Placed, others: list[_Placed]) -> _Frame:
+    """네모난 칸 옆에 나머지 칸들을 위아래로 쌓는다."""
+    tiles = [LayerTile(0, 0, square.width, square.height, square.x, square.y)]
+    top = 0
+    for x, y, side, height in others:
+        tiles.append(LayerTile(square.width, top, side, height, x, y))
+        top += height
+    width = square.width + max(part.width for part in others)
+    return (width, max(square.height, top)), tuple(tiles)
+
+
+def _stacked(squares: list[_Placed], wide: _Placed | None) -> _Frame:
+    """길쭉한 칸 아래에 네모난 칸들을 나란히 놓는다. 네모난 칸이 하나면 위아래로 잘라 놓는다."""
+    tiles: list[LayerTile] = []
+    top = width = 0
+    if wide is not None:
+        tiles.append(LayerTile(0, 0, wide.width, wide.height, wide.x, wide.y))
+        width, top = wide.width, wide.height
+        if len(squares) == 1:
+            x, y, side, height = squares[0]
+            half = height // 2
+            squares = [_Placed(x, y, side, half), _Placed(x, y + half, side, height - half)]
+    left = 0
+    for x, y, side, height in squares:
+        tiles.append(LayerTile(left, top, side, height, x, y))
+        left += side
+    return (max(width, left), top + max(part.height for part in squares)), tuple(tiles)
+
+
+def layer_tiles(slots: Slots, layout: ScreenLayout, factor: float) -> _Frame:
     """보낼 프레임 크기와 조각.
 
-    칸이 하나면 레이어를 그대로 보낸다. 두 칸이면 레이어(두 칸을 감싸는 상자)의 4할 남짓이
-    빈 곳이라, 길쭉한 칸을 반으로 잘라 네모난 칸 옆에 위아래로 쌓아 빈 곳을 거의 보내지 않는다.
+    칸이 하나면 레이어를 그대로 보낸다. 여럿이면 레이어(칸들을 감싸는 상자)에 빈 곳이 많아
+    칸만 조각으로 모아 보내고, 모으는 방법 중 프레임이 가장 작은 것을 쓴다.
     프레임 전송·읽기 비용이 보내는 픽셀 수에 비례하기 때문이다. 앱은 레이어 전체를 전처럼 그린 뒤
     조각만 읽어 이 자리에 담고(조각 자리로 옮겨 그리면 래스터 결과가 미세하게 달라진다),
     ffmpeg가 조각을 레이어 자리에 다시 놓아 영상은 그대로다.
     """
-    origin = layer_box(square, wide)
-    if square is None or wide is None:
+    origin = layer_box(slots, layout)
+    square_box, wide_box, rest_boxes = _boxes(slots, layout)
+    square, wide = (
+        _pixels(box, origin, factor) if box is not None else None for box in (square_box, wide_box)
+    )
+    rest = [_pixels(box, origin, factor) for box in rest_boxes]
+    squares = [square, *rest] if square is not None else rest
+    if len(squares) + (wide is not None) == 1:
         _, _, width, height = _pixels(origin, origin, factor)
         return (width, height), (LayerTile(0, 0, width, height, 0, 0),)
-    sx, sy, sw, sh = _pixels(SQUARE, origin, factor)
-    wx, wy, ww, wh = _pixels(wide_box(True), origin, factor)
-    half = ww // 2
-    tiles = (
-        LayerTile(0, 0, sw, sh, sx, sy),
-        LayerTile(sw, 0, half, wh, wx, wy),
-        LayerTile(sw, wh, ww - half, wh, wx + half, wy),
-    )
-    return (sw + ww - half, max(sh, 2 * wh)), tiles
+    frames = [_stacked(squares, wide)]
+    if wide is not None and len(squares) == 1:
+        frames.append(_beside(squares[0], wide))
+    if wide is not None and square is not None and rest:
+        frames.append(_column(square, [wide, *rest]))
+    return min(frames, key=lambda frame: frame[0][0] * frame[0][1])
 
 
 class Rejected(Exception):
@@ -112,6 +176,23 @@ class Rejected(Exception):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
+
+
+class _TrackerPayload(TypedDict):
+    tracker_colors: NotRequired[TrackerColors]
+    backdrops: NotRequired[dict[TrackerSlot, SlotBackdrop]]
+    backdrop_loops: NotRequired[dict[TrackerSlot, float]]
+
+
+def _tracker_payload(trackers: TrackerPaint) -> _TrackerPayload:
+    payload: _TrackerPayload = {}
+    if trackers.colors:
+        payload["tracker_colors"] = trackers.colors
+    if trackers.backdrops:
+        payload["backdrops"] = trackers.backdrops
+    if trackers.loops:
+        payload["backdrop_loops"] = trackers.loops
+    return payload
 
 
 class FrameRequest:
@@ -124,28 +205,47 @@ class FrameRequest:
         shade: Shade,
         opacity: int,
         style: VisualizerStyle = "smooth",
+        dots: bool = False,
         resolution: Resolution,
         duration: float,
     ) -> None:
-        square, wide = scene.square, scene.wide
+        slots, layout = scene.slots, scene.layout
         self.id = uuid.uuid4().hex
         self.factor = scale(resolution)
-        self.box = layer_box(square, wide)
+        self.box = layer_box(slots, layout)
         left, top, right, bottom = self.box
         layer_size = (round((right - left) * self.factor), round((bottom - top) * self.factor))
-        self.size, self.tiles = layer_tiles(square, wide, self.factor)
+        self.size, self.tiles = layer_tiles(slots, layout, self.factor)
         self.offset = (round(left * self.factor), round(top * self.factor))
         self.duration = duration
         self.fps = FPS
         self.frames = frame_count(duration)
         self.batches = -(-self.frames // BATCH)
+        extra: SplitSlots = {}
+        if layout.split is not None:
+            extra = split_views(slots, layout.split)
         self.spec: VisualizerFrameSpec = {
-            **scene_payload(scene.notes, scene.levels, shade, square=square is not None),
+            **scene_payload(
+                scene.notes,
+                scene.levels,
+                shade,
+                square=slots.square is not None,
+                layout=layout,
+                sound=scene.sound,
+                words=scene.words,
+            ),
             "id": self.id,
-            "square_view": square or "off",
-            "wide_view": wide or "off",
+            "square_view": slots.square or "off",
+            "square_source": slots.sources.square,
+            "second_source": slots.sources.second,
+            "third_source": slots.sources.third,
+            "fourth_source": slots.sources.fourth,
+            "fifth_source": slots.sources.fifth,
+            "wide_view": slots.wide or "off",
             "style": style,
+            "dots": dots,
             "opacity": opacity,
+            "outlines_off": list(scene.outlines_off),
             "factor": self.factor,
             "layer": {
                 "box": self.box,
@@ -167,6 +267,8 @@ class FrameRequest:
             "frames": self.frames,
             "fps": FPS,
             "batch": BATCH,
+            **extra,
+            **_tracker_payload(scene.trackers),
         }
         self._condition = threading.Condition()
         self._stdin: IO[bytes] | None = None

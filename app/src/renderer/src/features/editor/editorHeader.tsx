@@ -22,7 +22,7 @@ interface Header {
 }
 
 export function editorHeader({ song, busy, jobProgress, jobError, project, sourceEntry, onOpenMake, onOpenExport, onSaveProject }: EditorProps, { edits, screen, titles, inputs }: EditorWork, dialogs: EditorDialogs, inspector: Inspector, { headerRef, modeSwitch, makeLabel, guideSaving, onChoose }: Header) {
-  const typing = inputs.drafted || titles.typing || screen.opacity.typing
+  const typing = inputs.drafted || titles.typing || screen.opacity.typing || screen.saving
   const projectChanged = Boolean(onSaveProject && (project?.dirty || typing))
   const saveBlocked = edits.pending ? '저장하는 중입니다' : busy && (edits.dirty || !projectChanged) ? '작업 중에는 저장할 수 없습니다' : !edits.dirty && !projectChanged ? '저장할 변경이 없습니다' : null
   const sourceless = !song.source
@@ -31,7 +31,7 @@ export function editorHeader({ song, busy, jobProgress, jobError, project, sourc
   const problemBlockExists = firstProblem ? edits.rows.some((row) => row.index === firstProblem.index) : false
   return <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-surface px-3 py-2">
     <div className="flex flex-wrap items-center gap-2">
-    <IconAction label="시작 화면" icon="back" disabled={edits.pending || Boolean(sourceEntry?.pending)} onClick={() => void dialogs.back()} /><HeaderText aria-label="곡 제목" value={song.title} className="max-w-48 font-bold" containerProps={{ className: 'w-48' }} {...titles.title} />
+    <IconAction label="시작 화면" icon="back" disabled={edits.pending || Boolean(sourceEntry?.pending) || screen.changingSlot !== null} reason={screen.changingSlot !== null ? '사진이나 영상을 바꾸는 중입니다' : null} onClick={() => void dialogs.back()} /><HeaderText aria-label="곡 제목" value={song.title} className="max-w-48 font-bold" containerProps={{ className: 'w-48' }} {...titles.title} />
     <HeaderText aria-label="가수" value={song.artist ?? ''} placeholder="가수 추가" maxLength={200} className="max-w-40 text-sm" containerProps={{ className: 'w-40' }} {...titles.artist} />
     <EditorStatus song={song} project={project} />
     {jobProgress}

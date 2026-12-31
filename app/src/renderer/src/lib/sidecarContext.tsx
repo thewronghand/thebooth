@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import type { SidecarState } from '@shared/ipc'
 import { bridge } from '@/lib/bridge'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { endJobStreams } from '@/lib/jobStream'
 
 type SidecarListener = (state: SidecarState) => void
 export type SubscribeSidecar = (listener: SidecarListener) => () => void
@@ -19,7 +20,11 @@ export function SidecarProvider({ children }: { children: ReactNode }) {
 
   useAbortableEffect((signal) => {
     let receivedUpdate = false
+    let connected: Extract<SidecarState, { status: 'ready' }> | null = null
     const change = (next: SidecarState) => {
+      const ready = next.status === 'ready' ? next : null
+      if (connected && (connected.baseUrl !== ready?.baseUrl || connected.token !== ready.token)) endJobStreams(connected.baseUrl, connected.token)
+      connected = ready
       setState(next)
       for (const listener of [...listeners]) listener(next)
     }

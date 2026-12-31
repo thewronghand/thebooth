@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { Button } from '@thewrong/ui'
-import { ApiError, type Api, type Song, type SquareView, type TimingUpdate, type WideView } from '@/lib/api'
+import { ApiError, type Api, type SceneLayout, type Song, type SquareView, type TimingUpdate, type WideView } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -9,7 +9,12 @@ const mocks = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock('@/features/editor/subtitleRenderer', () => ({ createSubtitleRenderer: mocks.create, SubtitleFontCache: class {} }))
 import { Monitor } from '@/features/editor/Monitor'
 import { LiveVisualizer } from '@/features/editor/live/LiveVisualizer'
+import { PictureCloseup, VideoEcho } from '@/features/editor/PictureCloseup'
 import type { MonitorSettings } from '@/features/editor/monitorSettings'
+import type { ShownScene } from '@/features/editor/live/LiveVisualizer'
+import { SlotMediaView } from '@/features/editor/SlotMediaView'
+import { PickButtons } from '@/features/editor/PickButtons'
+import type { SceneArrival } from '@/features/editor/useSteadyPreview'
 import { applyLook } from '@/features/theme/theme'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
@@ -92,12 +97,80 @@ it('비주얼라이저 칸을 켜면 어떤 조합이든 재생 키를 실어 �
   views = { squareView: 'off', wideView: 'heat' }; parent.rerender(); await settle()
   expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ square_view: 'off', wide_view: 'heat' }))
   expect(layer()?.props).toEqual(expect.objectContaining({ square: 'off', wide: 'heat', semitones: -3 }))
+  expect(layer()?.props.words).toBeUndefined()
+  preview.mockResolvedValue({ ass: 'ASS', overflow: 0, words: [[1, 2, '작은', 0]] })
+  views = { squareView: 'starwords', wideView: 'off' }; parent.rerender(); await settle()
+  expect(layer()?.props.words).toBe('[[1,2,"작은",0]]')
   const stageChildren = (element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.children as unknown[]).filter(Boolean) as Element[]
   const order = stageChildren.map((item) => typeof item.type === 'function' ? item.type.name : item.type)
   expect(order.indexOf('LiveVisualizer')).toBeGreaterThanOrEqual(0)
   expect(order.indexOf('LiveVisualizer')).toBeLessThan(order.indexOf('SubtitleCanvas'))
+  expect(order.indexOf('SlotMediaView')).toBeGreaterThan(order.indexOf('LiveVisualizer'))
+  expect(order.indexOf('SlotMediaView')).toBeLessThan(order.indexOf('SubtitleCanvas'))
   views = { squareView: 'off', wideView: 'off' }; parent.rerender(); await settle()
   expect(layer()).toBeUndefined()
+})
+
+it('트래커 칸의 파일은 그림 아래에, 다른 칸의 파일은 그림 위에 놓고, 음표가 없으면 모두 위에 놓는다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: '', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const [tracked, covered] = ['1', '2'].map((name) => ({ filename: `slot-${name}.mp4`, original_name: name, kind: 'video' as const }))
+  let shown: Song = { ...song, slot_media: { third: tracked, fourth: covered } }
+  let colors: MonitorSettings['trackerColors'] = { third: 'auto' }
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: shown, settings: { ...settings, layout: 'duo', squareView: 'radar', wideView: 'off', thirdView: 'tracker', fourthView: 'wave', trackerColors: colors }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    const player = findElement(tree, (item) => item.type === 'video')
+    if (player) setRef(player, video)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const layers = () => ((element(parent!.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.children as unknown[]).flat().filter(Boolean) as Element[])
+    .flatMap((item): unknown[] => item.type === LiveVisualizer ? ['그림'] : item.type === SlotMediaView ? [Object.keys(item.props.files as object)] : [])
+  const live = () => element(parent!.tree, (item) => item.type === LiveVisualizer).props
+  await settle()
+  expect(layers()).toEqual([['third'], '그림', ['fourth']])
+  expect(live()).toMatchObject({ split: { third: 'tracker', fourth: 'off' }, trackers: { backed: ['third'], colors: { third: 'auto' } } })
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ third_view: 'tracker', fourth_view: 'off', media_slots: ['third', 'fourth'] }))
+  const first = live()
+  const players = element(parent.tree, (item) => item.type === SlotMediaView).props.players as { current: Map<string, { currentTime: number }> }
+  const time = (first.trackers as { time: (slot: string) => number }).time
+  expect(time('third')).toBe(0)
+  players.current.set('third', { currentTime: 3.5 })
+  expect(time('third')).toBe(3.5)
+  parent.rerender(); await settle()
+  expect(live().trackers).toBe(first.trackers)
+  colors = { third: 'pink' }; parent.rerender(); await settle()
+  expect(live()).toMatchObject({ revision: first.revision, trackers: { colors } })
+  shown = { ...shown, slot_media: { third: { ...tracked, filename: 'slot-3.mp4' }, fourth: covered } }; parent.rerender(); await settle()
+  expect(live().revision).not.toBe(first.revision)
+  shown = { ...shown, status: { ...song.status, notes: 'none' } }; parent.rerender(); await settle()
+  expect(layers()).toEqual([['third', 'fourth']])
+})
+
+it.each([undefined, 'collage'] as const)('가로(%s)는 가로에 넣은 파일을 트래커 칸의 자리에만 그림 아래로 깔고, 세로에 넣은 파일은 보지 않는다', async (layout) => {
+  const preview = vi.fn().mockResolvedValue({ ass: '', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const [laid, stood] = ['1', '2'].map((name) => ({ filename: `slot-${name}.mp4`, original_name: name, kind: 'video' as const }))
+  const shown: Song = { ...song, slot_media: { square: stood, third: stood }, landscape_media: { square: laid, second: laid } }
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: shown, settings: { ...settings, background: 'source', layout, squareView: 'tracker', secondView: 'graph', wideView: 'off', trackerColors: { square: 'auto' } }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    const player = findElement(tree, (item) => item.type === 'video')
+    if (player) setRef(player, video)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  const media = () => { const found: Element[] = []; findElement(parent!.tree, (item) => { if (item.type === SlotMediaView) found.push(item); return false }); return found.map(({ props }) => ({ files: props.files, places: props.places })) }
+  const live = element(parent.tree, (item) => item.type === LiveVisualizer).props
+  expect(media()).toEqual([{ files: { square: laid }, places: undefined }, { files: {}, places: undefined }])
+  expect(live.trackers).toMatchObject({ backed: ['square'], colors: { square: 'auto' } })
+  expect(preview.mock.lastCall![1]).not.toHaveProperty('media_slots')
+  const boxes = { square: [1, 2, 3, 4], wide: [0, 0, 1, 1] }
+  ;(live.onShown as (scene: unknown) => void)({ data: { boxes }, views: {} }); await parent.flush()
+  expect(media()[0].places).toBe(boxes)
 })
 
 it('테마를 바꾸면 그 테마의 자막을 다시 받아 그 테마의 글꼴로 새로 그린다', async () => {
@@ -120,6 +193,21 @@ it('테마를 바꾸면 그 테마의 자막을 다시 받아 그 테마의 글�
   await settle()
   expect(subtitles().props).toMatchObject({ ass: '가사 rpg', style: 'rpg' })
   applyLook({ theme: 'default', mode: 'light' }, root)
+})
+
+it('곡에서 정한 화면 테마와 도트로 자막과 비주얼라이저를 함께 그린다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: '가사', overflow: 0 })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, squareView: 'radar', screenTheme: 'terminal', screenDots: false }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    setRef(element(tree, (item) => item.type === 'video'), video)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ visualizer_style: 'dots', screen_dots: false }))
+  expect(element(parent.tree, (item) => item.type === LiveVisualizer).props).toMatchObject({ theme: 'terminal', dots: false })
 })
 
 it('음표가 없는 곡은 고른 비주얼라이저 대신 두 칸 모두 끄기로 요청한다', async () => {
@@ -611,4 +699,368 @@ it('직접 그리는 비주얼라이저는 다른 배율 화면으로 옮겨 픽
   expect(queries.slice(0, -1).every((entry) => entry.listeners.size === 0)).toBe(true)
   parent.unmount(); parent = undefined
   expect(queries.every((entry) => entry.listeners.size === 0)).toBe(true)
+})
+
+it.each([[['lyrics', 'square'], ['lyrics', 'square']], [[], undefined]] as const)('끈 외곽선 %j을 자막 미리보기와 비주얼라이저에 함께 넘긴다', async (outlinesOff, sent) => {
+  const previewSubtitles = vi.fn<(id: string, body: { outlines_off?: readonly string[] }) => Promise<unknown>>(() => new Promise(() => {}))
+  const api = { getVisualizerScene: vi.fn(() => new Promise(() => {})), getFont: vi.fn(() => new Promise(() => {})), previewSubtitles, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout: 'tall', background: 'image', squareView: 'radar', outlinesOff }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(previewSubtitles.mock.lastCall?.[1].outlines_off).toEqual(sent)
+  expect(element(parent.tree, (item) => item.type === LiveVisualizer).props.outlinesOff).toEqual(outlinesOff)
+})
+
+it('편집기 미리보기는 칸마다 고른 소리로 장면을 요청한다', async () => {
+  const getVisualizerScene = vi.fn(() => new Promise(() => {}))
+  const api = { getVisualizerScene, getFont: vi.fn(() => new Promise(() => {})), previewSubtitles: vi.fn(() => new Promise(() => {})), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const changes: Partial<MonitorSettings> = { layout: 'tall', background: 'image', squareView: 'spectrum', wideView: 'bars', secondView: 'wave', sources: { square: 'vocals', second: 'mr' } }
+  const monitor = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  await monitor.flush()
+  const { props } = element(monitor.tree, (item) => item.type === LiveVisualizer)
+  parent = new HookHarness(() => LiveVisualizer(props as unknown as Parameters<typeof LiveVisualizer>[0]))
+  await parent.flush()
+  monitor.unmount()
+  expect(getVisualizerScene).toHaveBeenCalledWith(song.id, expect.objectContaining({ square_source: 'vocals', second_source: 'mr' }), expect.anything())
+})
+
+it('계기 가득의 작은 세 칸을 미리보기에 넘기고 장면을 요청할 때도 담는다', async () => {
+  const getVisualizerScene = vi.fn(() => new Promise(() => {}))
+  const api = { getVisualizerScene, getFont: vi.fn(() => new Promise(() => {})), previewSubtitles: vi.fn(() => new Promise(() => {})), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const changes: Partial<MonitorSettings> = { layout: 'gauge', background: 'image', squareView: 'radar', wideView: 'bars', secondView: 'ridge', thirdView: 'ring', fourthView: 'spectrum', fifthView: 'wave', sources: { fifth: 'mr' } }
+  const monitor = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  await monitor.flush()
+  const { props } = element(monitor.tree, (item) => item.type === LiveVisualizer)
+  expect(props.split).toMatchObject({ second: 'ridge', third: 'ring', fourth: 'spectrum', fifth: 'wave' })
+  parent = new HookHarness(() => LiveVisualizer(props as unknown as Parameters<typeof LiveVisualizer>[0]))
+  await parent.flush()
+  monitor.unmount()
+  expect(getVisualizerScene).toHaveBeenCalledWith(song.id, expect.objectContaining({ layout: 'gauge', third_view: 'ring', fourth_view: 'spectrum', fifth_view: 'wave', fifth_source: 'mr' }), expect.anything())
+})
+
+const tallLayout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 전에는 그림을 숨기며, 단색이면 전체 배경으로 요청한다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: tallLayout })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let changes: Partial<MonitorSettings> = { layout: 'tall', background: 'image', lyricScale: 120, squareView: 'radar', wideView: 'bars', secondView: 'graph' }
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const styleOf = (predicate: (item: Element) => boolean) => element(parent!.tree, predicate).props.style
+  const stageStyle = () => styleOf((item) => item.props['data-testid'] === 'editor-monitor-stage')
+  const live = () => element(parent!.tree, (item) => item.type === LiveVisualizer).props
+  await parent.flush()
+  expect(styleOf((item) => item.type === 'img')).toEqual({ visibility: 'hidden' })
+  expect(live().shownLayout).toBeUndefined()
+  await settle()
+  expect(preview).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ layout: 'tall', lyric_scale: 120, second_view: 'graph', background: 'image' }))
+  expect(styleOf((item) => item.type === 'img')).toEqual({ left: '2.1875%', top: `${28 / 720 * 100}%`, width: '18.75%', height: `${608 / 720 * 100}%` })
+  expect(stageStyle()).toEqual({ backgroundColor: '#E9ECF2' })
+  expect(live()).toMatchObject({ split: { second: 'graph' }, layout: 'tall', shownLayout: 'tall' })
+  const arrive = async (arrival: SceneArrival) => { (live().onArrival as (arrival: SceneArrival) => void)(arrival); await parent!.flush() }
+  await arrive({ layout: 'tall' })
+  preview.mockResolvedValue({ ass: null, overflow: 0 })
+  changes = { ...changes, background: 'solid', lyricScale: 100 }; parent.rerender(); await settle()
+  expect(live()).toMatchObject({ layout: undefined, shownLayout: 'tall' })
+  expect(stageStyle()).toEqual({ backgroundColor: '#E9ECF2' })
+  await arrive({})
+  const request = preview.mock.lastCall![1] as Record<string, unknown>
+  expect([request.layout, request.second_view, request.lyric_scale]).toEqual([undefined, undefined, undefined])
+  expect(stageStyle()).toEqual({ backgroundColor: '#101418' })
+  expect(live()).toMatchObject({ split: {}, layout: undefined, shownLayout: undefined })
+})
+
+it('가로와 세로를 바꾸면 자막 그리기를 새로 준비하지 않고 가사만 바꾸며, 바뀔 때까지 앞 화면의 가사를 숨긴다', async () => {
+  const panel: SceneLayout = { ...tallLayout, name: 'panel', picture: [312, 94, 692, 404] }
+  let answer: (() => void) | undefined
+  let painted: (() => void) | undefined
+  const manualRender = vi.fn(async () => {})
+  const track = vi.fn(() => new Promise<void>((resolve) => { answer = resolve }))
+  mocks.create.mockResolvedValue({ renderer: { setTrack: track }, resize: vi.fn().mockResolvedValue(undefined), manualRender, destroy: vi.fn().mockResolvedValue(undefined) })
+  const api = { previewSubtitles: vi.fn(async (_id: string, { layout }: { layout?: string }) => layout === 'panel' ? { ass: '세로 가사', layout: panel } : { ass: '가로 가사', layout: tallLayout }), previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let layout: MonitorSettings['layout'] = 'tall'
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout, background: 'image' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  await settle()
+  const canvas = () => element(parent!.tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas')
+  const { key } = canvas()
+  child = new HookHarness(() => {
+    const entry = canvas()
+    const tree = (entry.type as (props: unknown) => ReactNode)(entry.props)
+    setRef(element(tree, (item) => item.type === 'div'), host)
+    return tree
+  })
+  const hidden = async () => { child!.rerender(); await child!.flush(); return String(element(child!.tree, (item) => item.type === 'div').props.className).includes('opacity-0') }
+  await child.flush()
+  expect(await hidden()).toBe(false)
+  layout = 'panel'; parent.rerender(); await parent.flush()
+  expect(await hidden()).toBe(true)
+  expect(element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.style).toEqual({ backgroundColor: '#E9ECF2' })
+  await settle()
+  expect(canvas()).toMatchObject({ key, props: { ass: '세로 가사' } })
+  expect(await hidden()).toBe(true)
+  expect(track).toHaveBeenCalledExactlyOnceWith('세로 가사')
+  manualRender.mockImplementation(() => new Promise<void>((resolve) => { painted = resolve }))
+  answer!(); await child.flush()
+  await vi.advanceTimersByTimeAsync(100); await child.flush()
+  expect(await hidden()).toBe(true)
+  painted!(); await child.flush()
+  await vi.advanceTimersByTimeAsync(32); await child.flush()
+  expect(await hidden()).toBe(false)
+})
+
+it('세로 레이아웃끼리 바꾸면 새 비주얼라이저 자료가 올 때까지 앞 화면을 통째로 남긴다', async () => {
+  const layouts: Record<string, SceneLayout> = {
+    panel: { ...tallLayout, name: 'panel', picture: [312, 94, 692, 404] },
+    cinema: { ...tallLayout, name: 'cinema', picture: [0, 82, 720, 488] }
+  }
+  const api = { previewSubtitles: vi.fn(async (_id: string, { layout = '' }: { layout?: string }) => ({ ass: `${layout} 가사`, layout: layouts[layout] })), previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let layout: MonitorSettings['layout'] = 'panel'
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout, squareView: 'radar', background: 'image' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const live = () => element(parent!.tree, (item) => item.type === LiveVisualizer).props
+  const arrive = async (arrival: SceneArrival) => { (live().onArrival as (arrival: SceneArrival) => void)(arrival); await parent!.flush() }
+  const shown = () => [
+    element(parent!.tree, (item) => typeof item.type === 'function' && item.type.name === 'SubtitleCanvas').props.ass,
+    (element(parent!.tree, (item) => item.type === 'img').props.style as { width: string }).width,
+    live().shownLayout
+  ]
+  await settle(); await arrive({ layout: 'panel' })
+  const before = ['panel 가사', `${380 / 720 * 100}%`, 'panel']
+  expect(shown()).toEqual(before)
+  layout = 'cinema'; parent.rerender(); await parent.flush(); await arrive(null); await settle()
+  expect(shown()).toEqual(before)
+  await arrive({ layout: 'cinema' })
+  expect(shown()).toEqual(['cinema 가사', '100%', 'cinema'])
+  expect(String(element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.className)).toContain('aspect-[6/13]')
+})
+
+it('칸 나눈 가로 화면을 전체 배경으로 바꾸면 새 미리보기가 올 때까지 그림과 바탕색을 함께 남긴다', async () => {
+  const api = { previewSubtitles: vi.fn(async (_id: string, { layout }: { layout?: string }) => layout ? { ass: '가사', layout: tallLayout } : { ass: '가사' }) } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let layout: MonitorSettings['layout'] = 'tall'
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: { ...song, preview_video: 'none' }, settings: { ...settings, layout, background: 'source' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const ground = () => element(parent!.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.style
+  const notice = () => element(parent!.tree, (item) => String(item.props.className).startsWith('absolute inset-0 flex flex-col')).props.style
+  await parent.flush()
+  expect(notice()).toEqual({ backgroundColor: '#101418' })
+  await settle()
+  const placed = notice()
+  expect(placed).not.toEqual({ backgroundColor: '#101418' })
+  layout = undefined; parent.rerender(); await parent.flush()
+  expect(ground()).toEqual({ backgroundColor: '#E9ECF2' })
+  expect(notice()).toEqual(placed)
+  await settle()
+  expect(ground()).toEqual({ backgroundColor: '#101418' })
+})
+
+it('바탕이 어두운 전체 배경과 밝은 세로 화면을 오갈 때 앞 화면의 바탕색을 남기지 않는다', async () => {
+  const panel: SceneLayout = { ...tallLayout, name: 'panel', picture: [312, 94, 692, 404] }
+  const api = { previewSubtitles: vi.fn(async (_id: string, { layout }: { layout?: string }) => layout === 'panel' ? { ass: '세로 가사', layout: panel } : { ass: '가로 가사' }), previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const [dark, light] = [{ backgroundColor: '#101418' }, { backgroundColor: '#E9ECF2' }]
+  for (const canvas of ['#E9ECF2', undefined]) {
+    let layout: MonitorSettings['layout']
+    parent = new HookHarness(() => {
+      const tree = Monitor({ api, song, settings: { ...settings, layout, background: 'solid' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache, canvas: layout && canvas })
+      setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+      return tree
+    })
+    const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+    const ground = () => element(parent!.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.style
+    await settle()
+    expect(ground()).toEqual(dark)
+    layout = 'panel'; parent.rerender(); await parent.flush()
+    expect(ground()).toEqual({ backgroundColor: canvas })
+    await settle()
+    expect(ground()).toEqual(light)
+    layout = undefined; parent.rerender(); await parent.flush()
+    expect(ground()).toEqual(dark)
+    await settle()
+    expect(ground()).toEqual(dark)
+    parent.unmount()
+  }
+})
+
+it('띠는 그림과 원본 영상을 흑백으로 보이고, 영상을 만드는 동안의 안내에는 걸지 않는다', async () => {
+  const strip: SceneLayout = { ...tallLayout, name: 'strip', picture: [836, 148, 1252, 500], ruled: true, gray_contrast: 1.15 }
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: strip }), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let background: 'image' | 'source' = 'image'
+  let ready = false
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: { ...song, preview_video: ready ? 'ready' : 'none' }, settings: { ...settings, layout: 'strip', background }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const place = { left: `${836 / 1280 * 100}%`, top: `${148 / 720 * 100}%`, width: '32.5%', height: `${352 / 720 * 100}%` }
+  await settle()
+  expect(element(parent.tree, (item) => item.type === 'img').props.style).toEqual({ ...place, filter: 'grayscale(1) contrast(1.15)' })
+  background = 'source'; parent.rerender(); await settle()
+  expect(element(parent.tree, (item) => item.type === 'div' && String(item.props.className).includes('flex-col')).props.style).toEqual({ ...place, backgroundColor: '#101418' })
+  expect(element(parent.tree, (item) => item.type === 'div' && String(item.props.className).startsWith('flex flex-col')).props.className).toContain('relative z-10 bg-inherit')
+  ready = true; parent.rerender(); await settle()
+  expect(element(parent.tree, (item) => item.type === 'video').props.style).toEqual({ ...place, filter: 'grayscale(1) contrast(1.15)' })
+})
+
+const collageLayout: SceneLayout = { ...tallLayout, name: 'collage', picture: [28, 28, 268, 240], closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] } }
+it('콜라주는 같은 그림을 확대한 칸을 하나 더 놓고, 원본 영상이면 그 영상을 따라 그린다', async () => {
+  const preview = vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: collageLayout })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let changes: Partial<MonitorSettings> = { background: 'image' }
+  let ready = false
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song: { ...song, preview_video: ready ? 'ready' : 'none' }, settings: { ...settings, layout: 'collage', ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const closeup = () => findElement(parent!.tree, (item) => item.type === PictureCloseup)
+  const drawn = () => { const { type, props } = closeup()!; return (type as typeof PictureCloseup)(props as unknown as Parameters<typeof PictureCloseup>[0]) as Element }
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  await parent.flush()
+  expect(closeup()).toBeUndefined()
+  await settle()
+  expect(drawn().props.style).toMatchObject({ left: '2.1875%', top: `${268 / 720 * 100}%`, width: '9.375%', height: `${368 / 720 * 100}%` })
+  expect(element(drawn(), (item) => item.type === 'img').props).toMatchObject({ src: 'image', style: { transform: 'scale(1.7)', transformOrigin: '80% 85%' } })
+  changes = { background: 'source' }; parent.rerender(); await settle()
+  expect(drawn().props.style).toMatchObject({ backgroundColor: '#101418' })
+  expect(findElement(drawn(), (item) => item.type === VideoEcho)).toBeUndefined()
+  ready = true; parent.rerender(); await settle()
+  expect(element(drawn(), (item) => item.type === VideoEcho).props.style).toEqual({ transform: 'scale(1.7)', transformOrigin: '80% 85%' })
+  preview.mockResolvedValue({ ass: null, overflow: 0, layout: tallLayout })
+  changes = { background: 'source', layout: 'tall' }; parent.rerender(); await settle()
+  expect(closeup()).toBeUndefined()
+})
+
+it('확대한 칸은 원본 영상의 새 장면마다 다시 그리고, 사라지면 멈춘다', async () => {
+  vi.stubGlobal('HTMLMediaElement', { HAVE_CURRENT_DATA: 2 })
+  const frames = new Map<number, () => void>()
+  let requested = 0
+  const player = { videoWidth: 1920, videoHeight: 1080, readyState: 2, requestVideoFrameCallback: (call: () => void) => { frames.set(++requested, call); return requested }, cancelVideoFrameCallback: (id: number) => frames.delete(id) }
+  const drawImage = vi.fn()
+  const surface = { width: 300, height: 150, getContext: () => ({ drawImage }) }
+  const ref = { current: player as unknown as HTMLVideoElement }
+  parent = new HookHarness(() => {
+    const tree = VideoEcho({ video: ref, className: '', style: {} })
+    setRef(tree as Element, surface)
+    return tree
+  })
+  await parent.flush()
+  expect([surface.width, surface.height]).toEqual([1920, 1080])
+  expect(drawImage).toHaveBeenCalledTimes(1)
+  for (const drawn of [2, 3]) {
+    const [id, call] = [...frames][0]!
+    frames.delete(id); call()
+    expect(drawImage).toHaveBeenCalledTimes(drawn)
+    expect(frames.size).toBe(1)
+  }
+  expect(drawImage).toHaveBeenLastCalledWith(player, 0, 0, 1920, 1080)
+  parent.unmount(); parent = undefined
+  expect(frames.size).toBe(0)
+})
+
+it('세로 그림의 첫 미리보기가 실패하면 그림을 숨긴 채로 두지 않는다', async () => {
+  const preview = vi.fn().mockRejectedValue(new Error('실패'))
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout: 'tall', background: 'image' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const picture = () => element(parent!.tree, (item) => item.type === 'img').props.style
+  await parent.flush()
+  expect(picture()).toEqual({ visibility: 'hidden' })
+  await vi.advanceTimersByTimeAsync(150); await parent.flush()
+  expect(preview).toHaveBeenCalled()
+  expect(picture()).toBeUndefined()
+})
+
+it('새 레이아웃의 장면을 받지 못하면 기다리지 않고 새 화면으로 바꾼다', async () => {
+  const preview = vi.fn(async (_id: string, { layout }: { layout?: string }) => layout ? { ass: '가사', layout: tallLayout } : { ass: '가사' })
+  const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  let layout: MonitorSettings['layout'] = undefined
+  parent = new HookHarness(() => {
+    const tree = Monitor({ api, song, settings: { ...settings, layout, background: 'image', squareView: 'radar', wideView: 'bars' }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache })
+    setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+    return tree
+  })
+  const settle = async () => { await parent!.flush(); await vi.advanceTimersByTimeAsync(150); await parent!.flush() }
+  const live = () => element(parent!.tree, (item) => item.type === LiveVisualizer).props
+  await settle()
+  layout = 'tall'; parent.rerender(); await settle()
+  expect(live()).toMatchObject({ layout: 'tall', shownLayout: undefined })
+  ;(live().onArrival as (arrival: SceneArrival) => void)('failed'); await parent.flush()
+  expect(live().shownLayout).toBe('tall')
+})
+
+it('편집 미리보기에만 고르기 버튼을 자막보다 위, 전체 화면 버튼보다 아래에 놓고, 칸이 모두 꺼져도 자리를 받아 둔다', async () => {
+  const tallSlots = { square: [962, 28, 1252, 318], wide: [296, 420, 934, 636] }
+  const areas = { lyrics: [296, 28, 934, 392], pictures: [[28, 28, 268, 636]], slots: tallSlots }
+  const api = { previewSubtitles: vi.fn().mockResolvedValue({ ass: '가사', overflow: 0, layout: tallLayout, areas }), previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api
+  const fontCache = new SubtitleFontCache()
+  const onPick = vi.fn()
+  const scene = { data: { boxes: {}, layout: tallLayout }, views: { square: 'off', wide: 'off' } } as unknown as ShownScene
+  const shown = async (picking: boolean, changes: Partial<MonitorSettings> = {}) => {
+    parent?.unmount()
+    parent = new HookHarness(() => {
+      const tree = Monitor({ api, song, settings: { ...settings, layout: 'tall', background: 'image', squareView: 'off', wideView: 'off', ...changes }, draft: [], semitones: 0, audio, playing: false, position: 0, reloadKey: null, proxyFailed: false, fontCache, fill: !picking, onPick: picking ? onPick : undefined })
+      setRef(element(tree, (item) => item.props['data-testid'] === 'editor-monitor-stage'), stage)
+      return tree
+    })
+    await parent.flush(); await vi.advanceTimersByTimeAsync(150); await parent.flush()
+    const live = findElement(parent.tree, (item) => item.type === LiveVisualizer)
+    ;(live?.props.onShown as ((scene: ShownScene) => void) | undefined)?.(scene); await parent.flush()
+    const children = (element(parent.tree, (item) => item.props['data-testid'] === 'editor-monitor-stage').props.children as unknown[]).filter(Boolean) as Element[]
+    return children.map((item) => typeof item.type === 'function' ? item.type.name : item.type)
+  }
+  const order = await shown(true)
+  expect(order.indexOf('PickButtons')).toBeGreaterThan(order.indexOf('SubtitleCanvas'))
+  expect(order.indexOf('PickButtons')).toBeLessThan(order.lastIndexOf('div'))
+  expect(element(parent!.tree, (item) => item.type === PickButtons).props).toEqual({ areas, layout: 'tall', scene, onPick })
+  expect(element(parent!.tree, (item) => item.type === LiveVisualizer).props.slots).toBe(tallSlots)
+  Object.assign(document, { documentElement: { requestFullscreen: async () => {} } })
+  ;(element(parent!.tree, (item) => item.props.label === '전체 화면').props.onClick as () => void)(); await parent!.flush()
+  expect(element(parent!.tree, (item) => item.props.label === '전체 화면 끝내기')).toBeDefined()
+  expect(findElement(parent!.tree, (item) => item.type === PickButtons)).toBeUndefined()
+  expect(await shown(false)).not.toContain('LiveVisualizer')
+  const practice = await shown(false, { squareView: 'radar' })
+  expect(practice).toContain('LiveVisualizer')
+  expect(practice).not.toContain('PickButtons')
 })

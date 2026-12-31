@@ -5,6 +5,6 @@
 
 from __future__ import annotations
 
-from thebooth.visualizer.common import SQUARE, WIDE_TOP, Scene
+from thebooth.visualizer.common import Scene
 
-__all__ = ["SQUARE", "WIDE_TOP", "Scene"]
+__all__ = ["Scene"]

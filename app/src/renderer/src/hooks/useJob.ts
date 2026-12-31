@@ -2,11 +2,13 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { initialJobEventsState, type JobEventsState } from '@/lib/jobEvents'
 import { getJobStreamState, subscribeJobStream } from '@/lib/jobStream'
 import { useSidecar } from '@/lib/sidecarContext'
+import { jobHome } from '@/lib/startedJobs'
 
 export function useJob(jobId: string | null, onUpdate?: (state: JobEventsState) => void): JobEventsState {
   const sidecar = useSidecar()
-  const baseUrl = sidecar.status === 'ready' ? sidecar.baseUrl : null
-  const token = sidecar.status === 'ready' ? sidecar.token : null
+  const connection = (jobId ? jobHome(jobId) : null) ?? (sidecar.status === 'ready' ? sidecar : null)
+  const baseUrl = connection?.baseUrl ?? null
+  const token = connection?.token ?? null
   const subscribe = useCallback((listener: () => void) => {
     if (!baseUrl || !token || !jobId) return () => {}
     return subscribeJobStream(baseUrl, token, jobId, listener)

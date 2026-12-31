@@ -10,7 +10,7 @@ import numpy as np
 import numpy.typing as npt
 from scipy.signal import resample_poly
 
-from thebooth import models
+from thebooth import gpu_failure, models
 from thebooth.audio import SAMPLE_RATE, Audio
 from thebooth.progress import JobCancelled, NullProgress, Progress
 
@@ -83,10 +83,12 @@ def aligner_for(
     if checkpoint is None:
         checkpoint = require_ready(models_root)
     import stable_whisper
-    import torch
     import whisper
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    from thebooth.devices import select_device
+
+    # 정렬은 mps를 쓰지 않는다.
+    device = "cuda" if select_device() == "cuda" else "cpu"
     try:
         with redirect_stdout(sys.stderr):
             model = stable_whisper.load_model(str(checkpoint), device=device)
@@ -94,6 +96,8 @@ def aligner_for(
         model.set_alignment_heads(whisper._ALIGNMENT_HEADS["large-v3"])
         model = model.to(device)
     except Exception as e:
+        if gpu_failure.is_gpu_error(e):
+            raise
         raise ValueError(
             f"모델 파일을 읽지 못했습니다({type(e).__name__}). 모델 폴더를 지우고 "
             f"`thebooth models pull {MODEL_ID}`로 다시 받으세요."
@@ -113,6 +117,8 @@ def aligner_for(
         except JobCancelled:
             raise
         except Exception as e:
+            if gpu_failure.is_gpu_error(e):
+                raise
             raise ValueError(f"가사 강제 정렬에 실패했습니다 ({type(e).__name__}).") from None
         if result is None or len(result.segments) != len(lines):
             actual = 0 if result is None else len(result.segments)

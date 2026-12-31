@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
+import { currentLook, subscribeLook } from '@/features/theme/theme'
 import { IconAction } from './IconAction'
 
 export const RUBY_HOWTO_LABEL = '사용법: 본문의 가나를 누르면 루비로 올라가고, 루비를 누르면 다시 본문으로 내려옵니다.'
@@ -19,6 +20,15 @@ const MOTION = {
   cursor: 'animate-[ruby-howto-cursor_4.8s_ease-in-out_3] motion-reduce:animate-none'
 } as const
 
+const DOT_CURSOR = ['#', '##', '#o#', '#oo#', '#ooo#', '#oooo#', '#ooo##', '#o#o#', '##.#o#', '....##']
+const cursorPath = (cell: string) => DOT_CURSOR.flatMap((row, y) => [...row].flatMap((found, x) => found === cell ? [`M${x} ${y}h1v1h-1z`] : [])).join('')
+
+function Cursor() {
+  const { theme } = useSyncExternalStore(subscribeLook, currentLook, currentLook)
+  if (theme === 'default') return <path d="M0 0 L0 17 L4.5 13 L7.5 20 L10 19 L7 12 L13 12 Z" className="fill-white stroke-slate-900" strokeWidth={1.2} strokeLinejoin="round" />
+  return <g transform="scale(2)" shapeRendering="crispEdges"><path d={cursorPath('#')} className="fill-slate-900" /><path d={cursorPath('o')} className="fill-surface" /></g>
+}
+
 export function RubyHowTo() {
   const [state, setState] = useState<State>('playing')
   const [round, setRound] = useState(0)
@@ -36,7 +46,7 @@ export function RubyHowTo() {
         <text x={78} y={80} fontSize={36} className="rpg:text-[32px] fill-slate-900">が</text>
       </g>
       <g data-cursor style={{ transform: 'translate(96px, 64px)' }} className={motion('cursor')} onAnimationEnd={() => setState('ended')}>
-        <path d="M0 0 L0 17 L4.5 13 L7.5 20 L10 19 L7 12 L13 12 Z" className="fill-white stroke-slate-900" strokeWidth={1.2} strokeLinejoin="round" />
+        <Cursor />
       </g>
     </svg>
     <span className="absolute right-1 bottom-1 inline-flex rounded-control-mini bg-surface/80 motion-reduce:hidden">

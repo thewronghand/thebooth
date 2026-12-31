@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api, Song } from '@/lib/api'
+import type { ReactNode } from 'react'
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 const mixer = vi.hoisted(() => ({ pause: vi.fn(), beginScrub: vi.fn(), scrubTo: vi.fn(), endScrub: vi.fn(async () => {}), load: 'ready', reduction: 0, playKey: 0, controls: { vocals: { enabled: true }, mr: { enabled: true }, original: { enabled: false } } }))
 const creating = vi.hoisted(() => ({ wait: Promise.resolve() as Promise<void> }))
 const engines = vi.hoisted(() => [] as { source: { notes: unknown }; options: object; playing: boolean; currentTime: number; duration: number; onEnd: (() => void) | null; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; seek: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; setSemitones: ReturnType<typeof vi.fn>; setVocals: ReturnType<typeof vi.fn>; setGuide: ReturnType<typeof vi.fn> }[])
+vi.mock('@/components/useParked', () => ({ useParked: () => ({ keep: () => null, show: (content: ReactNode, hidden = false) => <div hidden={hidden}>{content}</div> }) }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('signalsmith-stretch', () => ({ default: {} }))
 vi.mock('@/features/editor/useMixer', () => ({ useMixer: () => ({ clock: { current: { currentTime: 1 } }, mixer }) }))
@@ -28,8 +30,10 @@ vi.mock('@/features/practice/engine/practiceEngine', async (original) => ({
 }))
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { PRACTICE_KEY } from '@/features/practice/practiceMemory'
+import { Monitor } from '@/features/editor/Monitor'
 import { ModeSwitch } from '@/features/practice/ModeSwitch'
 import { PracticeScreen } from '@/features/practice/PracticeScreen'
+import { recordingDesk } from '@/features/practice/recording/recordingDesk'
 import { usePractice } from '@/features/practice/usePractice'
 
 const song = { id: 'song', title: '곡', added_at: null, unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, note_count: 2, source: { filename: 'source.wav', original_name: 'source.wav', sha256: 'a', size: 1 }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: { guide: true, variants: [{ key: 2, gender: null }] }, last_job: null } as unknown as Song
@@ -74,6 +78,14 @@ describe('편집과 연습 전환', () => {
     await change('edit')
     expect(practice()).toBeUndefined(); expect(editor().props.hidden).toBe(false)
     expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('편집 미리보기에서만 영역을 눌러 고르고, 연습 화면에는 고르기 버튼을 넘기지 않는다', async () => {
+    await mount()
+    expect(find((item) => item.type === Monitor)!.props.onPick).toBeTypeOf('function')
+    await change('practice')
+    const render = practice()!.props.renderMonitor as (shown: object) => ReactNode
+    expect(findElement(render({ semitones: 0, audio: { current: null }, playing: false, position: 0 }), (item) => item.type === Monitor)!.props).toMatchObject({ fill: true, onPick: undefined })
   })
 
   it('편집기에서 화살표 키로 탐색하던 중에 연습으로 가도 편집기 소리가 다시 나지 않는다', async () => {
@@ -171,6 +183,18 @@ describe('연습 재생', () => {
     engines[0].pause.mockClear(); pauseRef.current!()
     expect(engines[0].pause).toHaveBeenCalledOnce()
     harness.unmount(); expect(pauseRef.current).toBeNull()
+  })
+
+  it('부르는 화면만 엔진 재시작과 오류 안내를 막고, 녹음을 마친 결과 화면은 막지 않는다', async () => {
+    vi.stubGlobal('window', { ...window, thebooth: { startRecording: async () => 'one', appendRecording: async () => {}, discardRecording: async () => {} } })
+    harness = new HookHarness(() => PracticeScreen({ api, song, keysEnabled: true, modeSwitch: null, rootRef: { current: null }, pauseRef: { current: null }, onBack: () => {}, renderMonitor: () => null }))
+    const hearing = () => (harness!.tree as Element).props['data-hearing']
+    try {
+      await flush(); expect(hearing()).toBe('')
+      recordingDesk.recorderFor('song', () => {}).add({ at: 0, pcm: new Int16Array(8192 * 3) }, 0, (from, until) => [{ from, until, position: 0, semitones: 0, vocals: false }])
+      await recordingDesk.keep('song'); harness.rerender(); await flush()
+      expect(recordingDesk.keptFor('song')).not.toBeNull(); expect(hearing()).toBeUndefined()
+    } finally { recordingDesk.discard('song') }
   })
 
   it('꺼진 버튼은 소리 준비 상태와 키 한계를 이유로 알리고, 쓸 수 있으면 이유를 비운다', async () => {

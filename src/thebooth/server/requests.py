@@ -8,9 +8,16 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from thebooth import library, make_options, playback, video_options
+from thebooth.screen_layout import AnyLayout, MediaSlot, OutlineArea
 from thebooth.timing_batch import TimingUpdate
 from thebooth.tone import ToneChoice
-from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
+from thebooth.visualizer.common import (
+    SmallView,
+    SoundSource,
+    SquareView,
+    VisualizerStyle,
+    WideView,
+)
 
 
 class SongCreateRequest(BaseModel):
@@ -139,6 +146,10 @@ class BackgroundRequest(BaseModel):
         return value
 
 
+class SlotMediaRequest(SourceRequest):
+    """세로 화면의 칸에 넣을 사진이나 영상."""
+
+
 class LyricsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -193,6 +204,16 @@ class NotesRequest(BaseModel):
     notes: list[Annotated[tuple[float, float, int], Field(strict=False)]] | None
 
 
+class FlattenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    notes: list[Annotated[tuple[float, float, int], Field(strict=False)]]
+    # null이면 곡 전체
+    ranges: list[Annotated[tuple[float, float], Field(strict=False)]] | None
+    strength: Literal["none", "light", "normal", "strong"]
+    # (띄어쓰기를 포함한 줄, 공백이 아닌 글자마다의 시작 시각)
+    lyrics: list[Annotated[tuple[str, list[float]], Field(strict=False)]]
+
+
 class PreviewSubtitlesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     resolution: Literal["1280x720", "1920x1080"]
@@ -206,8 +227,37 @@ class PreviewSubtitlesRequest(BaseModel):
     square_view: SquareView | None = None
     wide_view: WideView | None = None
     box_tone: ToneChoice | None = None
+    layout: AnyLayout | None = None
+    second_view: SquareView | None = None
+    third_view: SmallView | None = None
+    fourth_view: SmallView | None = None
+    fifth_view: SmallView | None = None
+    sixth_view: SmallView | None = None
+    lyric_scale: library.LyricScale = None
+    outlines_off: list[OutlineArea] | None = None
     background: video_options.Background | None = None
     visualizer_style: VisualizerStyle = "smooth"
+    screen_dots: bool | None = None
+    media_slots: list[MediaSlot] | None = None
+
+
+class VisualizerSceneQuery(BaseModel):
+    square_source: SoundSource | None = None
+    second_source: SoundSource | None = None
+    third_source: SoundSource | None = None
+    fourth_source: SoundSource | None = None
+    fifth_source: SoundSource | None = None
+    sixth_source: SoundSource | None = None
+    square_view: SquareView | None = None
+    wide_view: WideView | None = None
+    box_tone: ToneChoice | None = None
+    background: video_options.Background | None = None
+    layout: AnyLayout | None = None
+    second_view: SquareView | None = None
+    third_view: SmallView | None = None
+    fourth_view: SmallView | None = None
+    fifth_view: SmallView | None = None
+    sixth_view: SmallView | None = None
 
 
 class VisualizerFailure(BaseModel):

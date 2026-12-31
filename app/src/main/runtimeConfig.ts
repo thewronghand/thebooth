@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { posix, win32 } from 'node:path'
-import type { RuntimeVariant } from '@shared/ipc'
+import type { RuntimeDevice, RuntimeVariant } from '@shared/ipc'
 import { platformdirsEnv } from './dataPaths'
 
 export interface RuntimePaths {
@@ -47,6 +47,11 @@ export function windowsVariant(probe: NvidiaProbe, previous?: 'cpu' | 'cu132'): 
 export function recordedWindowsVariant(value: unknown): 'cpu' | 'cu132' | undefined {
   if (typeof value !== 'object' || value === null || !('variant' in value)) return undefined
   return value.variant === 'cpu' || value.variant === 'cu132' ? value.variant : undefined
+}
+
+export function keptWindowsVariant(choice: unknown, previous: 'cpu' | 'cu132' | undefined, device: RuntimeDevice): unknown {
+  if (recordedWindowsVariant(choice)) return choice
+  return device === 'cpu' && previous === 'cu132' ? { variant: previous } : null
 }
 
 export function chosenWindowsVariant(choice: unknown, probe: () => Promise<NvidiaProbe>, previous?: 'cpu' | 'cu132'): Promise<'cpu' | 'cu132'> {

@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import IO, TextIO, cast
 
@@ -19,7 +20,13 @@ from thebooth import lyric_theme, tool_process, tools
 from thebooth import output as output_files
 from thebooth.progress import NullProgress, Progress
 from thebooth.video_command import LiveLayer, render_command
-from thebooth.video_options import DEFAULT_BACKDROP, Backdrop, dimensions, validate_background
+from thebooth.video_options import (
+    DEFAULT_BACKDROP,
+    Backdrop,
+    dimensions,
+    names_color_matrix,
+    validate_background,
+)
 
 RENDER_MESSAGE = "가사 영상 렌더 중..."
 RENDER_TIMEOUT = 2 * 60 * 60
@@ -193,8 +200,8 @@ def _run_ffmpeg(
             encoder.close()
 
 
-def _checked_backdrop(backdrop: Backdrop) -> Backdrop:
-    """절대 경로로 바꾼 배경."""
+def _checked_backdrop(backdrop: Backdrop, ffmpeg: Path) -> Backdrop:
+    """절대 경로로 바꾸고, 흑백으로 바꿀 원본 영상의 색 정보를 확인한 배경."""
     dimensions(backdrop.resolution)
     image, source_video = backdrop.image, backdrop.source_video
     if image is not None and source_video is not None:
@@ -206,7 +213,9 @@ def _checked_backdrop(backdrop: Backdrop) -> Backdrop:
         if not source_video.is_file():
             raise ValueError("원본 영상 파일이 없습니다.")
         source_video = source_video.resolve()
-    return Backdrop(backdrop.resolution, image, source_video)
+    gray = backdrop.inset is not None and backdrop.inset.gray_contrast is not None
+    luma_only = gray and source_video is not None and not names_color_matrix(source_video, ffmpeg)
+    return replace(backdrop, image=image, source_video=source_video, luma_only=luma_only)
 
 
 def _subtitle_filter(ass: Path | None, work: Path) -> str | None:
@@ -230,7 +239,7 @@ def render(
     live: LiveLayer | None = None,
 ) -> None:
     """`live`(앱이 그려 보내는 비주얼라이저 레이어)는 배경 위, 자막 아래에 겹친다."""
-    backdrop = _checked_backdrop(backdrop)
+    backdrop = _checked_backdrop(backdrop, ffmpeg)
     if output.suffix.lower() != ".mp4":
         raise ValueError("영상 출력은 .mp4만 지원합니다.")
     ass = ass.resolve() if ass is not None else None

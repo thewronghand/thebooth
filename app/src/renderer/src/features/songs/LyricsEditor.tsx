@@ -63,11 +63,13 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
   const [error, setError] = useState<string | null>(null)
   const pendingRequest = useRef(false)
   const restored = useRef<LyricsEditorState | null>(null)
+  const loadedSong = useRef<string | null>(null)
+  const parsedInput = useRef<string | null>(null)
   const clearRequest = useRef(false)
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
   const draftRef = useRef(draft)
   const reported = useRef({ status: CLEAN_LYRICS_DRAFT, text: '' })
-  const notify = useLatestRef({ onDraftChange, reuseSavedForMake })
+  const notify = useLatestRef({ onDraftChange, reuseSavedForMake, choicesEdited: editedGroups.size > 0 })
   const update = useCallback((patch: Partial<Draft> | ((old: Draft) => Partial<Draft>)) => {
     const old = draftRef.current
     const next = { ...old, ...(typeof patch === 'function' ? patch(old) : patch) }
@@ -82,21 +84,26 @@ export function LyricsEditor({ api, song, busy, visible, onSaved, onMake, onDraf
   useAbortableEffect((signal) => { signal.addEventListener('abort', cancelConfirmation) }, [api, song.has_lyrics, text, language, format, busy, visible, cancelConfirmation])
 
   useAbortableEffect((signal) => {
+    const keepsEdits = () => loadedSong.current === song.id && (notify.current.choicesEdited || draftState(draftRef.current, true).dirty)
+    if (keepsEdits()) return
     void api.getLyricsEditor(song.id).then((value) => {
-      if (signal.aborted) return
+      if (signal.aborted || keepsEdits()) return
+      if (loadedSong.current !== song.id) parsedInput.current = null
+      loadedSong.current = song.id
       restored.current = value
       update({ text: value.text, language: value.language, format: value.format ?? 'auto', ruby: value.ruby === true, savedInput: inputSignature(value.text, value.language, value.format ?? 'auto', value.ruby === true), loaded: true })
     }).catch((reason: unknown) => { if (!signal.aborted) setError(errorMessage(reason, '가사를 불러오지 못했습니다.')) })
-  }, [api, song.id, update])
+  }, [api, song.id, notify, update])
   useAbortableEffect((signal) => {
-    if (!loaded) return
+    const input = inputSignature(text, language, format, ruby)
+    if (!loaded || (draftRef.current.parsed && parsedInput.current === input)) return
     timeout(() => {
       void api.parseLyrics(text, language, ruby, format).then((result) => {
         if (signal.aborted) return
         const sameInput = restored.current?.text === text && restored.current.language === language &&
           (restored.current.format ?? 'auto') === format && restored.current.ruby === ruby && result.ruby === ruby
         const previous = sameInput && restored.current?.blocks.length === result.blocks.length ? restored.current : undefined
-        restored.current = null
+        restored.current = null; parsedInput.current = input
         const next = initialChoices(result, previous)
         setPreview(result); setEditedGroups(new Map()); setError(null)
         update({

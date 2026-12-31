@@ -1,8 +1,7 @@
 import { CELL, DotCanvas } from './dotCanvas'
 import { panel, type Context, type Look, type Surface } from './look'
-import type { Recolor } from './palette'
 import type { Box, Span } from './scene'
-import type { SlotPainter } from './slot'
+import type { SlotPainter, SlotPart } from './slot'
 
 const SHARP_PIXELS = 2
 const NUDGE = 1e-6
@@ -17,24 +16,30 @@ export function steppedMoment(moment: number, flow: number | undefined): number 
 export class Dots implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail: number
+  readonly rise?: number
+  readonly steady: boolean
   private readonly canvas: DotCanvas
   private sheet: Sheet | null = null
 
-  constructor(readonly painter: SlotPainter, private readonly recolor: Recolor) {
+  constructor(readonly painter: SlotPainter) {
     this.box = painter.box
     this.spans = painter.spans
+    this.trail = painter.trail
+    this.rise = painter.rise
+    this.steady = painter.steady ?? false
     this.canvas = new DotCanvas(painter.box)
   }
 
   paint(context: Context, look: Look, moment: number): void { this.painter.paint(context, look, moment) }
 
-  cover(target: Surface, { shade, opacity }: Look, moment: number, scale: number): void {
-    const look: Look = { shade, opacity, recolor: this.recolor }
+  cover(target: Surface, { shade, opacity, bare, recolor }: Look, moment: number, scale: number, part: SlotPart = 'whole'): void {
+    const look: Look = { shade, opacity, bare, recolor }
     const { canvas, painter, box: [left, top] } = this
     const stepped = steppedMoment(moment, painter.flow)
     canvas.clear()
-    panel(canvas, look, painter.box, stepped)
-    painter.paint(canvas, look, stepped)
+    if (part !== 'drawing') panel(canvas, look, painter.box, stepped)
+    if (part !== 'panel') painter.paint(canvas, look, stepped)
     this.sheet ??= this.open()
     const { image, context, data } = this.sheet
     context.putImageData(data, 0, 0)

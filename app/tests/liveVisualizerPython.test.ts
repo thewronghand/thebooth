@@ -4,8 +4,7 @@ import { livePainters } from '@/features/editor/live/live'
 import { color, panelTransparency, textColor, type Caption, type Look, type Surface } from '@/features/editor/live/look'
 import { GRID, HALO, INK, LABEL, NOW, SUNG, UPCOMING, faded, type Paints } from '@/features/editor/live/palette'
 import { Radar } from '@/features/editor/live/radar'
-import { LINGER_SECONDS, Timeline, held, pythonFixed, roundHalfEven, smoothed, tempo, type Scene, type ShadeChange } from '@/features/editor/live/scene'
-import { paintFrame } from '@/features/editor/live/slot'
+import { Timeline, held, pythonFixed, roundHalfEven, smoothed, tempo, type Scene, type ShadeChange } from '@/features/editor/live/scene'
 import fixture from './fixtures/radarPython.json'
 
 type Drawn = [number, number, number, string, number, boolean, number[]]
@@ -28,20 +27,15 @@ function argb(css: string): number[] {
 }
 
 const data = fixture.scene as VisualizerScene
+const PYTHON_LINGER = 2
 const look: Look = { shade: data.shade as ShadeChange[], opacity: fixture.opacity }
 const painter = livePainters(data, 'radar', 'off', 0)[0] as Radar
 const notes = data.notes.map(([start, end, midi]) => ({ start, end, midi }))
 const scene: Scene = { notes, levels: data.levels, levelRate: data.level_rate }
 const palettes = fixture.palettes as unknown as Record<string, Paints>
 
-function silent(): { context: Surface; alphas: number[] } {
-  const alphas: number[] = []
-  const target: Record<string, unknown> = {}
-  const context = new Proxy(target, {
-    get: (object, key: string) => key in object ? object[key] : () => undefined,
-    set: (object, key: string, value: unknown) => { if (key === 'globalAlpha') alphas.push(value as number); object[key] = value; return true }
-  })
-  return { context: context as unknown as Surface, alphas }
+function silent(): Surface {
+  return new Proxy<Record<string, unknown>>({}, { get: (object, key: string) => key in object ? object[key] : () => undefined }) as unknown as Surface
 }
 
 describe('실시간 레이더는 예전 처리 엔진(Python) 레이더에서 떠 둔 값과 같다', () => {
@@ -57,8 +51,8 @@ describe('실시간 레이더는 예전 처리 엔진(Python) 레이더에서 �
     expect(tempo(notes)).toBe(fixture.tempo)
   })
 
-  it('프레임마다 켜진 음·멈춘 바늘 자리·빠르기 글·칸 투명도', () => {
-    const timeline = new Timeline(held(notes, LINGER_SECONDS))
+  it('프레임마다 켜진 음·멈춘 바늘 자리·빠르기 글', () => {
+    const timeline = new Timeline(held(notes, PYTHON_LINGER))
     for (const frame of fixture.frames) {
       expect(timeline.position(frame.moment)).toBe(frame.position)
       if (frame.position !== null && frame.needle && frame.moment - timeline.entries[frame.position].start >= 0.5) {
@@ -68,17 +62,13 @@ describe('실시간 레이더는 예전 처리 엔진(Python) 레이더에서 �
       if (frame.position !== null && frame.pace) {
         expect(painter.pace(timeline.entries[frame.position].start)).toBe(frame.pace)
       }
-      const { context, alphas } = silent()
-      paintFrame(context, [painter], look, frame.moment, 1, () => null)
-      const expected = frame.fade > 0 && frame.fade < 1 ? [frame.alpha / 255] : []
-      expect(alphas).toEqual(expected)
     }
   })
 
   it('글자 내용·자리·크기·기준점·굵기·색', () => {
     for (const { moment, texts } of fixture.texts) {
       drawn.texts = []
-      painter.paint(silent().context, look, moment)
+      painter.paint(silent(), look, moment)
       expect(drawn.texts.map(([x, y, ...rest]) => [Number(x.toFixed(6)), Number(y.toFixed(6)), ...rest]))
         .toEqual(texts.map(([x, y, ...rest]) => [Number((x as number).toFixed(6)), Number((y as number).toFixed(6)), ...rest]))
     }

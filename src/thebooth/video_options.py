@@ -1,21 +1,76 @@
 """영상 출력 설정의 공통 검증과 좌표 변환."""
 
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from thebooth import tool_process
 
 Resolution = Literal["1280x720", "1920x1080"]
 DEFAULT_RESOLUTION: Resolution = "1280x720"
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+# 프로젝트 파일에 담을 수 있는 그림의 크기
+MAX_IMAGE_BYTES = 32 * 1024 * 1024
 VIDEO_EXTENSIONS = frozenset({".mp4", ".m4v", ".mov", ".mkv", ".webm"})
 VIDEO_FORMAT_WHITELIST = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm"
+# 칸에만 넣는다. 곡의 원본 영상이나 배경 이미지로는 받지 않는다.
+GIF_EXTENSION = ".gif"
+GIF_FORMAT_WHITELIST = "gif"
 VIDEO_UNREADABLE = "영상 파일을 읽을 수 없습니다. 올바른 영상 파일을 선택해 주세요."
 VIDEO_NO_AUDIO = "영상에 소리 트랙이 없습니다. 소리가 있는 영상을 선택해 주세요."
 VIDEO_FFMPEG_MISSING = "영상 파일을 쓰려면 먼저 환경 설정에서 ffmpeg를 받으세요."
 Background = Literal["source", "image", "solid"]
+
+
+@dataclass(frozen=True)
+class Closeup:
+    """같은 배경을 한 번 더, 칸에 꽉 채운 뒤 `zoom`배로 키워 일부만 보이는 두 번째 칸(720p 기준).
+
+    `focus`는 키울 때 움직이지 않는 점(칸 폭과 높이에 대한 비율)이고
+    CSS의 `transform-origin`과 같다.
+    """
+
+    box: tuple[float, float, float, float]
+    zoom: float
+    focus: tuple[float, float]
+
+
+@dataclass(frozen=True)
+class Inset:
+    """배경을 화면 대신 단색 바탕 위의 칸에 채울 때의 자리(720p 기준)와 바탕 색(#RRGGBB).
+
+    `gray_contrast`가 있으면 흑백으로 바꾸고 이 배율로 대비를 키운다.
+    """
+
+    box: tuple[float, float, float, float]
+    canvas: str
+    closeup: Closeup | None = None
+    gray_contrast: float | None = None
+
+
+@dataclass(frozen=True)
+class SlotLayer:
+    """칸에 까는 사진이나 되풀이하는 영상. 이미 칸 크기로 잘라 둔 파일이다(`video_slots`).
+
+    `ticks`는 한 바퀴의 길이이고 사진은 0이다. `mask`가 있으면 `size` 안에서 그 식이 1인 곳만
+    보인다.
+    """
+
+    TICKS: ClassVar = 90_000  # 1초의 눈금 수
+    FRAME: ClassVar = TICKS // 30
+
+    path: Path
+    offset: tuple[int, int]
+    size: tuple[int, int]
+    frames: int = 0
+    ticks: int = 0
+    mask: str = ""
+
+    @property
+    def seconds(self) -> float:
+        return self.ticks / self.TICKS
 
 
 @dataclass(frozen=True)
@@ -25,31 +80,45 @@ class Backdrop:
     resolution: Resolution = DEFAULT_RESOLUTION
     image: Path | None = None
     source_video: Path | None = None
+    inset: Inset | None = None
+    luma_only: bool = False
+    # 배경 위, 비주얼라이저 레이어 아래에 놓는다. 레이어가 있을 때만 쓴다.
+    slots: tuple[SlotLayer, ...] = ()
 
 
 DEFAULT_BACKDROP = Backdrop()
 
 
-def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
-    """전체 디코딩 비용을 피하려 첫 프레임만 검사한다. 렌더는 복구 가능한 손상을 허용한다."""
+def _first_frame(
+    path: Path,
+    ffmpeg: Path,
+    stream: str,
+    level: str = "error",
+    filters: str = "null",
+    formats: str = VIDEO_FORMAT_WHITELIST,
+) -> subprocess.CompletedProcess[bytes]:
+    """전체 디코딩 비용을 피하려 첫 프레임만 읽는다."""
     kind = "v" if stream == "V" else "a"
     try:
-        result = subprocess.run(
+        return subprocess.run(
             [
                 str(ffmpeg),
                 "-nostdin",
                 "-hide_banner",
+                "-nostats",
                 "-loglevel",
-                "error",
+                level,
                 "-xerror",
                 "-format_whitelist",
-                VIDEO_FORMAT_WHITELIST,
+                formats,
                 "-protocol_whitelist",
                 "file,pipe",
                 "-i",
                 str(path),
                 "-map",
                 f"0:{stream}:0",
+                f"-filter:{kind}",
+                filters if kind == "v" else "anull",
                 f"-frames:{kind}",
                 "1",
                 "-abort_on",
@@ -70,11 +139,29 @@ def _video_probe(path: Path, ffmpeg: Path, stream: str) -> bool:
         raise ValueError(VIDEO_FFMPEG_MISSING) from exc
     except subprocess.TimeoutExpired as exc:
         raise ValueError(VIDEO_UNREADABLE) from exc
+
+
+def _video_probe(
+    path: Path, ffmpeg: Path, stream: str, formats: str = VIDEO_FORMAT_WHITELIST
+) -> bool:
+    """렌더는 복구 가능한 손상을 허용한다."""
+    result = _first_frame(path, ffmpeg, stream, formats=formats)
     if result.returncode == 0:
         return True
     if b"matches no streams" in result.stderr:
         return False
     raise ValueError(VIDEO_UNREADABLE)
+
+
+def has_picture(path: Path, ffmpeg: Path, formats: str = VIDEO_FORMAT_WHITELIST) -> bool:
+    """앨범 아트를 제외한 영상 트랙이 있는지. 소리는 없어도 된다."""
+    return _video_probe(path, ffmpeg, "V", formats)
+
+
+def is_hdr(path: Path, ffmpeg: Path) -> bool:
+    """HDR10(PQ)이나 HLG로 찍은 영상인지."""
+    seen = _first_frame(path, ffmpeg, "V", "info", "showinfo").stderr
+    return re.search(rb"color_trc:(?:smpte2084|arib-std-b67)", seen) is not None
 
 
 def validate_video(path: Path, ffmpeg: Path) -> bool:
@@ -86,6 +173,13 @@ def validate_video(path: Path, ffmpeg: Path) -> bool:
     if not _video_probe(path, ffmpeg, "a"):
         raise ValueError(VIDEO_NO_AUDIO)
     return True
+
+
+def names_color_matrix(path: Path, ffmpeg: Path) -> bool:
+    """영상이 YUV를 RGB로 바꾸는 방식(BT.601·BT.709 등)을 적어 두었는지."""
+    seen = _first_frame(path, ffmpeg, "V", "info", "showinfo").stderr
+    found = re.search(rb"color_space:(\w+)", seen)
+    return found is not None and found[1] != b"unknown"
 
 
 def detect_video(path: Path, models_root: Path) -> tuple[bool, Path | None]:

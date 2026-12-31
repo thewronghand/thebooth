@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from thebooth import audio, models
+from thebooth import audio, gpu_failure, models
 from thebooth.make_options import AlignerFactory
 from thebooth.model_memory import release_after
 from thebooth.progress import Progress
@@ -147,7 +147,11 @@ def _restart_collapsed(
         reporter.message(f"어긋난 가사 다시 정렬 중 ({line + 1}번째 줄부터)...")
         try:
             rest = run(mono[int(start * 16000) :], lines[line:])
-        except ValueError:
+        except Exception as exc:
+            gpu = gpu_failure.is_gpu_error(exc)
+            # 쓸 수 있는 결과가 없으면 정렬 실패가 아니라 그래픽카드 오류로 알린다.
+            if (gpu and report.result == "failure") or not (gpu or isinstance(exc, ValueError)):
+                raise
             break
         if len(rest) != len(lines) - line:
             break

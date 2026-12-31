@@ -33,7 +33,7 @@ export function songOf(changes: Partial<Song> = {}): Song {
     status: { separation: 'none', notes: 'none', alignment: 'none' }, results: { separation: null, notes: null },
     has_lyrics: false, has_lyrics_extra: false, has_ruby: false, lyrics_block_count: 0, lyrics_revision: null, timing_modified_blocks: 0,
     alignment_issues: null, last_alignment_log: null, last_alignment_result: null,
-    background: null, source: songSource(), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' },
+    background: null, slot_media: {}, landscape_media: {}, source: songSource(), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' },
     export_defaults: null, preview_video: null, note_count: 2, playback_revision: 'stems', guide_playback_revision: 'guide',
     last_job: null, last_proxy_job: null, project_state: { id: null, path: null, dirty: false }, ...changes
   }

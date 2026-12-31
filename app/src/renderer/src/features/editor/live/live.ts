@@ -1,41 +1,87 @@
-import type { LayerBox, SquareView, VisualizerScene, VisualizerStyle, WideView } from '@/lib/api'
+import type { LayerBox, SlotName, SmallView, SoundSource, SquareView, VisualizerScene, VisualizerSound, VisualizerStyle, WideView } from '@/lib/api'
+import type { OutlinesOff } from '@/features/editor/outlines'
+import { SLOTS, drawsDots } from '@/features/editor/visualizer'
+import { ArtPainter } from './art/artPainter'
+import { PIECES, type ArtView } from './art/catalog'
 import { Bars } from './bars'
 import { Dots } from './dots'
 import { Graph } from './graph'
 import { Heat } from './heat'
+import type { Look } from './look'
 import { RPG, TERMINAL, type Recolor } from './palette'
 import { Radar } from './radar'
 import { Rhythm } from './rhythm'
-import { transpose, type Scene, type ShadeChange } from './scene'
+import { Ridge } from './ridge'
+import { Ring } from './ring'
+import { transpose, type Note, type Scene, type ShadeChange } from './scene'
 import type { SlotPainter } from './slot'
+import { decodeSound } from './sound'
+import { Spectrum } from './spectrum'
 import { Trail } from './trail'
+import type { SlotTints } from './trackerTint'
+import { Waveform } from './wave'
 
 type Painter = new (scene: Scene, box: LayerBox, dots?: boolean) => SlotPainter
-type LiveSquare = Exclude<SquareView, 'off'>
+type LiveSquare = Exclude<SquareView, 'off' | ArtView>
 type LiveWide = Exclude<WideView, 'off'>
-export interface SlotBoxes { square: LayerBox; wide: LayerBox }
+export interface SlotBoxes { square: LayerBox; wide: LayerBox; second?: LayerBox; third?: LayerBox; fourth?: LayerBox; fifth?: LayerBox; sixth?: LayerBox }
+export interface SplitViews { second?: SquareView; third?: SmallView; fourth?: SmallView; fifth?: SmallView; sixth?: SmallView; sources?: Partial<Record<SlotName, SoundSource>> }
 
-const SQUARE_PAINTERS: Readonly<Record<LiveSquare, Painter>> = { radar: Radar, graph: Graph, trail: Trail }
+const SQUARE_PAINTERS: Readonly<Record<LiveSquare, Painter>> = { radar: Radar, graph: Graph, trail: Trail, ring: Ring, spectrum: Spectrum, ridge: Ridge, wave: Waveform }
+const isArt = (view: SquareView): view is ArtView => view in PIECES
 const WIDE_PAINTERS: Readonly<Record<LiveWide, Painter>> = { bars: Bars, heat: Heat, rhythm: Rhythm }
 
-const DOT_COLORS: Readonly<Record<VisualizerStyle, Recolor | null>> = { smooth: null, dots: TERMINAL, rpg: RPG }
+export interface Drawing extends SplitViews { dots?: boolean; tints?: SlotTints }
 
-export function shadeOf(data: VisualizerScene): readonly ShadeChange[] {
-  return data.shade.length > 0 ? data.shade : [[0, 'dark']]
+const RECOLORS: Readonly<Record<VisualizerStyle, Recolor | undefined>> = { smooth: undefined, dots: TERMINAL, rpg: RPG }
+
+export function lookOf(data: Pick<VisualizerScene, 'shade' | 'boxes' | 'layout'>, opacity: number, style: VisualizerStyle, outlinesOff: OutlinesOff = []): Look {
+  const shade: readonly ShadeChange[] = data.shade.length > 0 ? data.shade : [[0, 'dark']]
+  const bare = (['wide', ...SLOTS] as const).flatMap((slot) => {
+    const box = data.boxes[slot]
+    return box && (data.layout?.ruled || outlinesOff.includes(slot)) ? [box] : []
+  })
+  return {
+    shade, opacity, recolor: RECOLORS[style],
+    ...(bare.length > 0 ? { bare } : {})
+  }
 }
 
-export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth'): SlotPainter[] {
+type SceneData = Pick<VisualizerScene, 'levels' | 'level_rate' | 'sound' | 'words'>
+
+export function sceneOf(notes: readonly Note[], { levels, level_rate: levelRate, sound, words = [] }: SceneData): Scene {
+  const decoded = (source: SoundSource) => decodeSound(sound, source)
+  return { notes, levels, levelRate, sound: decoded('both'), alone: { vocals: decoded('vocals'), mr: decoded('mr') }, words }
+}
+
+export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth', { second, third, fourth, fifth, sixth, sources = {}, dots: chosen, tints = {} }: Drawing = {}): SlotPainter[] {
   if (scene.notes.length === 0) return []
-  const recolor = DOT_COLORS[style]
-  const dots = recolor !== null
-  const painters = [
-    ...(square === 'off' ? [] : [new SQUARE_PAINTERS[square](scene, boxes.square, dots)]),
-    ...(wide === 'off' ? [] : [new WIDE_PAINTERS[wide](scene, boxes.wide, dots)])
+  const dots = drawsDots(style, chosen)
+  const dotted = (painter: SlotPainter): SlotPainter => dots ? new Dots(painter) : painter
+  const squarePainter = (slot: SlotName, view: SquareView = 'off') => {
+    const [box, source = 'both'] = [boxes[slot], sources[slot]]
+    const heard = source === 'both' ? scene : { ...scene, sound: scene.alone?.[source], source }
+    if (view === 'off' || !box) return []
+    if (isArt(view)) return [new ArtPainter(heard, box, PIECES[view], { style, dots, ...(view === 'tracker' && { tint: tints[slot] }) }, source)]
+    return [dotted(new SQUARE_PAINTERS[view](heard, box, dots))]
+  }
+  return [
+    ...squarePainter('square', square),
+    ...(wide === 'off' ? [] : [dotted(new WIDE_PAINTERS[wide](scene, boxes.wide, dots))]),
+    ...squarePainter('second', second),
+    ...squarePainter('third', third),
+    ...squarePainter('fourth', fourth),
+    ...squarePainter('fifth', fifth),
+    ...squarePainter('sixth', sixth)
   ]
-  return recolor ? painters.map((painter) => new Dots(painter, recolor)) : painters
 }
 
-export function livePainters(data: VisualizerScene, square: SquareView, wide: WideView, semitones: number, style: VisualizerStyle = 'smooth'): SlotPainter[] {
+function transposeTones(sound: VisualizerSound | undefined, semitones: number): VisualizerSound | undefined {
+  if (!sound?.mr?.tones) return sound
+  return { ...sound, mr: { ...sound.mr, tones: sound.mr.tones.map(([start, end, midi]) => [start, end, midi + semitones]) } }
+}
+
+export function livePainters(data: VisualizerScene, square: SquareView, wide: WideView, semitones: number, style: VisualizerStyle = 'smooth', drawing: Drawing = {}): SlotPainter[] {
   const notes = transpose(data.notes.map(([start, end, midi]) => ({ start, end, midi })), semitones)
-  return slotPainters({ notes, levels: data.levels, levelRate: data.level_rate }, square, wide, data.boxes, style)
+  return slotPainters(sceneOf(notes, { ...data, sound: transposeTones(data.sound, semitones) }), square, wide, data.boxes, style, drawing)
 }

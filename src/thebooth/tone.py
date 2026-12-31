@@ -1,4 +1,4 @@
-"""가사 박스와 음정 계기판의 바탕 색(어둡게·밝게·배경에 맞추기)."""
+"""가사 박스와 음정 계기판의 바탕 색(라이트·다크·배경에 맞추기)."""
 
 from __future__ import annotations
 
@@ -43,6 +43,10 @@ class Shade:
     """시간에 따른 바탕. `changes`는 (시각, 그때부터의 바탕)이고 첫 항목은 0초다."""
 
     changes: tuple[tuple[float, Tone], ...]
+
+    @property
+    def first(self) -> Tone:
+        return self.changes[0][1]
 
     def tags(
         self,

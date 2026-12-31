@@ -1,6 +1,11 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { currentLook, subscribeLook } from '@/features/theme/theme'
+import { DotCalibrationArt } from './calibration/DotCalibrationArt'
+import { RPG_ART } from './calibration/rpgArt'
+import { TERMINAL_ART } from './calibration/terminalArt'
 
 export type CalibrationScene = 'ready' | 'playing' | 'done'
+export interface CalibrationArtProps { scene: CalibrationScene; beep: number; phone: boolean }
 
 interface Point { x: number; y: number }
 interface Pose { ready: Point; playing: Point; turn: number; from: string; waves: Point }
@@ -65,7 +70,7 @@ function Done({ children }: { children: ReactNode }) {
   </>
 }
 
-export function CalibrationArt({ scene, beep, phone }: { scene: CalibrationScene; beep: number; phone: boolean }) {
+function SmoothCalibrationArt({ scene, beep, phone, className }: CalibrationArtProps & { className: string }) {
   const pose = phone ? PHONE : DESK
   const bud = scene === 'playing' ? pose.playing : pose.ready
   const things = <>
@@ -77,8 +82,17 @@ export function CalibrationArt({ scene, beep, phone }: { scene: CalibrationScene
       </g>
     </g>
   </>
-  return <svg aria-hidden="true" viewBox="0 0 360 240" className="mx-auto block w-full max-w-90 rounded-2xl bg-brand-200/80 [@media(max-height:560px)]:w-1/2 [@media(max-height:560px)]:shrink-0">
+  return <svg aria-hidden="true" viewBox="0 0 360 240" className={`rounded-2xl bg-brand-200/80 ${className}`}>
     {scene === 'done' ? <Done>{things}</Done> : things}
     {scene === 'playing' && <Waves key={beep} at={pose.waves} turn={pose.turn} sounding={beep > 0} />}
   </svg>
+}
+
+const FRAME = 'mx-auto block w-full max-w-90 [@media(max-height:560px)]:w-1/2 [@media(max-height:560px)]:shrink-0'
+
+export function CalibrationArt(props: CalibrationArtProps) {
+  const { theme, mode } = useSyncExternalStore(subscribeLook, currentLook, currentLook)
+  if (theme === 'terminal') return <DotCalibrationArt art={TERMINAL_ART} mode={mode} className={FRAME} {...props} />
+  if (theme === 'rpg') return <DotCalibrationArt art={RPG_ART} mode={mode} className={FRAME} {...props} />
+  return <SmoothCalibrationArt className={FRAME} {...props} />
 }

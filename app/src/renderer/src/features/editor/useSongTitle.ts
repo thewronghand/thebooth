@@ -18,20 +18,22 @@ export function useSongTitle(api: Api, song: Song, { writes, notifyUnsaved, onSa
     const value = draft.trim()
     if (!value) { setError('곡 제목은 비워 둘 수 없습니다.'); return false }
     if (value === song.title) { setTitleEditing(false); setError(null); return true }
-    if (!writes.begin()) { setError('설정 저장이 끝난 뒤 다시 시도해 주세요.'); return false }
     setPending(true)
-    try { onSaved(await api.updateSong(song.id, { title: value })); setTitleEditing(false); setError(null); return true }
-    catch (reason) { setError(errorMessage(reason, '제목을 저장하지 못했습니다.')); return false }
-    finally { writes.end(); setPending(false) }
+    return writes.run(async () => {
+      try { onSaved(await api.updateSong(song.id, { title: value })); setTitleEditing(false); setError(null); return true }
+      catch (reason) { setError(errorMessage(reason, '제목을 저장하지 못했습니다.')); return false }
+      finally { setPending(false) }
+    })
   }
   async function saveArtist(draft: string): Promise<boolean> {
     const value = draft.trim()
     if (value === (song.artist ?? '')) { setArtistEditing(false); setError(null); return true }
-    if (!writes.begin()) { setError('설정 저장이 끝난 뒤 다시 시도해 주세요.'); return false }
     setPending(true)
-    try { onSaved(await api.updateSong(song.id, { artist: value })); setArtistEditing(false); setError(null); return true }
-    catch (reason) { setError(errorMessage(reason, '가수를 저장하지 못했습니다.')); return false }
-    finally { writes.end(); setPending(false) }
+    return writes.run(async () => {
+      try { onSaved(await api.updateSong(song.id, { artist: value })); setArtistEditing(false); setError(null); return true }
+      catch (reason) { setError(errorMessage(reason, '가수를 저장하지 못했습니다.')); return false }
+      finally { setPending(false) }
+    })
   }
   return {
     pending, error,

@@ -110,6 +110,7 @@ it('연습 파일의 자막에서 원어 가사 줄과 첫 글자를 부르는 �
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     'Dialogue: 1,0:00:05.00,0:00:09.60,RUBY,,0,0,0,,{\\an8}{\\k100}{\\kf43}よ',
     'Dialogue: 1,0:00:05.00,0:00:09.60,JP,,0,0,0,,{\\an7\\pos(80,90)}{\\k100}{\\kf43}夜{\\kf43}明, {\\k27}{\\kf20}け',
+    'Dialogue: 0,0:00:06.00,0:00:09.60,NEXT,,0,0,0,,{\\an7}窓',
     'Dialogue: 1,0:01:02.50,0:01:09.60,JP,,0,0,0,,{\\an7}{\\kf43}窓\r',
     'Dialogue: 1,0:00:05.00,0:00:09.60,TRANS,,0,0,0,,새벽'
   ].join('\n')

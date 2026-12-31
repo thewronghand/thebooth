@@ -2,6 +2,7 @@ import { Button, TruncatedText } from '@thewrong/ui'
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
 import { IconAction } from '@/features/songs/IconAction'
 import type { Api, TimingBlock, TimingProblem, Waveform } from '@/lib/api'
+import { inMenu } from './editorKeys'
 import { LaneHeads, type LaneMutes } from './LaneHeads'
 import { minimap, useMinimap } from './minimap'
 import { PitchTools } from './PitchTools'
@@ -16,6 +17,7 @@ import { useBlockGroup } from './useBlockGroup'
 import { useDetailTrack, useDetailView, useFollowView } from './useDetailView'
 import { useLaneWave } from './useLaneWave'
 import { usePitchEditor, type PitchSource } from './usePitchEditor'
+import { usePitchFlatten } from './usePitchFlatten'
 import { useSyllableEdit } from './useSyllableEdit'
 import { useSyllableView } from './useSyllableView'
 import { WaveCanvas } from './WaveCanvas'
@@ -61,6 +63,7 @@ export function TimelinePlaceholder({ wave, mutes, fill, detailHeight, compact }
 }
 
 export type EmptyTimeline = 'no-lyrics' | 'needs-alignment' | 'loading' | 'error' | 'empty'
+const FLATTEN_LOCKS: Partial<Record<EmptyTimeline, string>> = { loading: '가사 타이밍을 불러오는 중입니다.', error: '가사 타이밍을 불러오지 못해 음절을 나눌 수 없습니다.' }
 
 interface Props {
   api: Api
@@ -104,6 +107,7 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
   const [mode, setMode] = useState<TrackMode>('lyrics')
   const pitching = mode === 'pitch' && pitch.lock === null
   const pitchEditor = usePitchEditor(pitch)
+  const flatten = usePitchFlatten(pitchEditor, { api, songId, blocks, lock: FLATTEN_LOCKS[emptyState] ?? null, shown: pitch.shown && pitching })
   const mr = useLaneWave(api, songId, 'mr', waveform)
   const original = useLaneWave(api, songId, 'original', waveform)
   const laneError = [mr.error, original.error].filter(Boolean).join(' ')
@@ -136,7 +140,7 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
     else trackRef.current?.focus({ preventScroll: true })
   }
   function escape(event: KeyboardEvent): void {
-    if (event.key !== 'Escape') return
+    if (event.key !== 'Escape' || inMenu(event.target)) return
     if (pitching) pitchEditor.escape(event)
     else if (marquee.active) { event.stopPropagation(); marquee.cancel() }
     else if (!edit.dragging() && (group.group.size || syllables.selected)) { event.stopPropagation(); group.clear(); syllables.clear() }
@@ -154,14 +158,14 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
   const trackSize = detailTrackSize(fill, detailHeight, compact)
   const row = { compact, width, editable }
   const tools = selectedBlock ? syllableTools(selectedBlock, syllables, syllableBar, row) : null
-  return <section className={`flex shrink-0 flex-col gap-1 bg-surface px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인" onKeyDown={(event) => { if (pitching) pitchEditor.removeKey(event) }} onKeyDownCapture={escape}>
+  return <section className={`flex shrink-0 flex-col gap-1 bg-surface px-3 py-2 ${fill ? 'grow' : ''}`} aria-label="타임라인" onKeyDown={(event) => { if (pitching && !inMenu(event.target)) pitchEditor.removeKey(event) }} onKeyDownCapture={escape}>
     <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs"><strong className="mr-2">타임라인</strong>
       <TrackSwitch mode={pitching ? 'pitch' : 'lyrics'} lock={pitch.lock} onChange={changeTrack} />
       <IconAction {...TOOLS.zoomIn} onClick={() => detail.zoom(1 / 2)} />
       <IconAction {...TOOLS.zoomOut} onClick={() => detail.zoom(2)} />
       <IconAction {...TOOLS.fitBlock} disabled={!selectedBlock} reason={selectedBlock ? null : explain(TOOLS.fitBlock.description, '먼저 블록을 선택해 주세요.')} onClick={fitBlock} />
       <IconAction {...TOOLS.fitSong} onClick={() => setView([0, duration])} />
-      {pitching ? <PitchTools editor={pitchEditor} position={position} duration={duration} /> : <IconAction {...SNAP} pressed={snap} onClick={() => onSnapChange(!snap)} />}
+      {pitching ? <PitchTools editor={pitchEditor} flatten={flatten} position={position} duration={duration} /> : <IconAction {...SNAP} pressed={snap} onClick={() => onSnapChange(!snap)} />}
       {!pitching && group.group.size > 1 && <TruncatedText role="status" className="flex-1 text-slate-600">{`블록 ${group.group.size}개 선택됨`}</TruncatedText>}
       {waveError && <span role="status" className="text-rose-700">{waveError}</span>}
       {laneError && <TruncatedText role="status" className="text-rose-700">{laneError}</TruncatedText>}

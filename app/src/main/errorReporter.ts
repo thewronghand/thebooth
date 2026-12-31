@@ -16,16 +16,19 @@ interface ErrorReporterOptions {
   onSharing: (sharing: ErrorSharing) => void
 }
 
-async function readConsent(path: string): Promise<ErrorSharing['consent']> {
+interface Answer { consent: ErrorSharing['consent']; renewing: boolean }
+
+async function readAnswer(path: string): Promise<Answer> {
   const value: unknown = await readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown).catch(() => null)
-  if (typeof value !== 'object' || value === null) return null
-  return 'consent' in value && (value.consent === 'on' || value.consent === 'off') ? value.consent : null
+  if (typeof value !== 'object' || value === null || !('consent' in value)) return { consent: null, renewing: false }
+  if (value.consent === 'on' && !('gpu_info' in value && value.gpu_info === true)) return { consent: null, renewing: true }
+  return { consent: value.consent === 'on' || value.consent === 'off' ? value.consent : null, renewing: false }
 }
 
-async function writeConsent(path: string, consent: ErrorSharing['consent']): Promise<void> {
+async function writeConsent(path: string, consent: 'on' | 'off'): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const temporary = `${path}.${process.pid}-${randomUUID()}.tmp`
-  await writeFile(temporary, JSON.stringify({ consent }, null, 2) + '\n')
+  await writeFile(temporary, JSON.stringify(consent === 'on' ? { consent, gpu_info: true } : { consent }, null, 2) + '\n')
   await rename(temporary, path)
 }
 
@@ -35,10 +38,11 @@ export class ErrorReporter {
   private waiting: ErrorReport[] = []
   private sent = 0
   private consent: ErrorSharing['consent'] = null
+  private renewing = false
   private work: Promise<void>
 
   constructor(private readonly options: ErrorReporterOptions) {
-    this.work = readConsent(options.settingsPath).then((consent) => { this.consent = consent })
+    this.work = readAnswer(options.settingsPath).then(({ consent, renewing }) => { this.consent = consent; this.renewing = renewing })
   }
 
   record(report: ErrorReport): void {
@@ -85,7 +89,12 @@ export class ErrorReporter {
 
   private current(): ErrorSharing {
     const available = this.options.send !== null
-    return { available, consent: this.consent, asking: available && this.consent === null && this.waiting.length > 0 }
+    return { available, consent: this.consent, asking: available && this.consent === null ? this.question() : null }
+  }
+
+  private question(): ErrorSharing['asking'] {
+    if (this.renewing) return 'renew'
+    return this.waiting.length > 0 ? 'first' : null
   }
 
   private async share(key: string, report: ErrorReport): Promise<void> {

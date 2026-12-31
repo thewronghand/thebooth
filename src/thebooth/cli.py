@@ -9,7 +9,7 @@ from typing import Annotated, Literal, cast
 import typer
 
 from thebooth import cli_options as options
-from thebooth import keys, make_options, models, paths, pipeline, tools
+from thebooth import gpu_failure, keys, make_options, models, paths, pipeline, tools
 from thebooth.make_check import PathConflictError
 from thebooth.make_options import MakeOptions, SoundOptions, VideoOptions
 from thebooth.progress import ConsoleProgress
@@ -172,6 +172,11 @@ def _run_make(
         if isinstance(e, AlignmentFailed) and e.report.log_path:
             typer.echo(f"정렬 기록: {e.report.log_path}", err=True)
         raise typer.Exit(1) from e
+    except Exception as e:
+        if not gpu_failure.is_gpu_error(e):
+            raise
+        typer.echo(gpu_failure.MESSAGE, err=True)
+        raise typer.Exit(1) from None
 
 
 def _report_make(result: pipeline.MakeResult, sound: SoundOptions, key: str) -> None:

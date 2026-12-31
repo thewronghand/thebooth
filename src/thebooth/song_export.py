@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, replace
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -14,8 +15,10 @@ from thebooth import (
     export_practice,
     keys,
     pipeline,
+    slot_backdrop,
     song_notes,
     video,
+    video_slots,
 )
 from thebooth.audio import Audio
 from thebooth.export_files import ExportedVariant, ExportResult
@@ -29,15 +32,33 @@ from thebooth.export_plan import (
     subtitle_look,
     subtitled,
 )
+from thebooth.lyric_words import lyric_words
 from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
+from thebooth.screen_layout import OutlineArea, ScreenLayout
 from thebooth.song import ExportSettings, Song, Variant, require_source
 from thebooth.stems import Stems
-from thebooth.video_options import Backdrop
-from thebooth.visualizer.common import Scene, VisualizerStyle, needs_levels, transpose
+from thebooth.tracker_color import TrackerPaint, TrackerSlot
+from thebooth.video_options import Backdrop, Inset, SlotLayer
+from thebooth.visualizer.common import (
+    Scene,
+    Slots,
+    VisualizerStyle,
+    drawn_in_dots,
+    tracker_slots,
+    transpose,
+)
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.live import FrameRequest, FrameRequests
+from thebooth.visualizer.payload import PANEL_COLORS, media_boxes, tracker_boxes
+from thebooth.visualizer.sound import (
+    SoundNeed,
+    measure_sound,
+    sound_needs,
+    sound_payload,
+    transpose_tones,
+)
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -76,6 +97,8 @@ class _Export:
     guide_notes: list[Note] | None
     screen: Screen
     spans: dict[str, tuple[int, int]]
+    # MP4에서 트래커 뒤에 깔 파일을 칸 크기로 만들어 둔 것
+    layers: dict[TrackerSlot, SlotLayer] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -97,14 +120,72 @@ class _Key:
         reporter.saved(f"export_{self.number}_{kind}", target)
 
 
-def _screen(inputs: ExportInputs, prepared: PreparedJob, vocals: Audio) -> Screen:
-    scene = None
-    if inputs.bar_notes and prepared.visualizer:
-        square, wide = prepared.visualizer
-        levels = vocal_levels(vocals) if needs_levels(square, wide) else ()
-        scene = Scene(inputs.bar_notes, square, wide, levels)
+def _trackers(prepared: PreparedJob, folder: Path) -> tuple[TrackerPaint, TrackerPaint]:
+    """가로와 세로 화면의 트래커를 칠할 색. 뒤에 깐 파일은 편집기에서 잰 값이 있으면 그것을 쓴다."""
+    ffmpeg, portrait = prepared.ffmpeg, prepared.portrait
+    landscape = TrackerPaint(
+        prepared.colors,
+        slot_backdrop.backdrops(
+            folder,
+            prepared.backdrops,
+            tracker_boxes(prepared.layout),
+            prepared.visualizer,
+            ffmpeg,
+        ),
+    )
+    if portrait is None:
+        return landscape, TrackerPaint()
+    boxes = media_boxes(portrait.layout, portrait.media)
+    measured = slot_backdrop.backdrops(folder, portrait.media, boxes, portrait.visualizer, ffmpeg)
+    return landscape, TrackerPaint(portrait.colors, measured)
+
+
+def _screen(inputs: ExportInputs, prepared: PreparedJob, stems: Stems, folder: Path) -> Screen:
+    """`stems`는 원곡과 길이가 같다."""
+    vocals, portrait = stems.vocals, prepared.portrait
+    chosen = [prepared.visualizer, portrait.visualizer if portrait is not None else None]
+    used = [slots for slots in chosen if inputs.bar_notes and slots]
+    needs = frozenset[SoundNeed]().union(*map(sound_needs, used))
+    # 가로와 세로 화면이 같은 소리를 그려도 한 번만 잰다.
+    measured = measure_sound(vocals, stems.accompaniment, needs) if needs else {}
+    levels = vocal_levels(vocals) if any(slots.needs_levels for slots in used) else ()
+    landscape, upright = _trackers(prepared, folder)
+
+    def scene(
+        slots: Slots | None,
+        layout: ScreenLayout,
+        outlines_off: tuple[OutlineArea, ...],
+        trackers: TrackerPaint,
+    ) -> Scene | None:
+        if not inputs.bar_notes or not slots:
+            return None
+        return Scene(
+            inputs.bar_notes,
+            slots.square,
+            slots.wide,
+            levels if slots.needs_levels else (),
+            slots.second,
+            layout,
+            slots.small,
+            sound_payload(measured, sound_needs(slots)),
+            slots.sources,
+            lyric_words(inputs.units, inputs.aligned, inputs.overrides)
+            if slots.needs_words
+            else (),
+            outlines_off,
+            trackers,
+        )
+
     return Screen(
-        inputs.units, inputs.aligned, inputs.overrides, scene, inputs.practice_notes or []
+        inputs.units,
+        inputs.aligned,
+        inputs.overrides,
+        scene(prepared.visualizer, prepared.layout, prepared.outlines_off, landscape),
+        inputs.practice_notes or [],
+        vocals.shape[-1] / audio.SAMPLE_RATE,
+        scene(portrait.visualizer, portrait.layout, portrait.outlines_off, upright)
+        if portrait is not None
+        else None,
     )
 
 
@@ -156,7 +237,9 @@ def _write_vocals(job: _Export, key: _Key, tmp: Path) -> None:
 
 
 def _write_subtitles(job: _Export, key: _Key, ass: Path) -> None:
-    look = subtitle_look(job.song, job.options, job.prepared, job.drawing.visualizer_style)
+    look = subtitle_look(
+        job.song, job.options, job.prepared, job.drawing.visualizer_style, job.screen.duration
+    )
     pipeline.write_subtitles(
         ass,
         job.screen.units,
@@ -178,9 +261,17 @@ def _live_layer(
     if drawing.live_frames is None or drawing.video_renderer is not None or scene is None:
         return nullcontext()
     request = FrameRequest(
-        replace(scene, notes=transpose(scene.notes, semitones)),
+        replace(
+            scene,
+            notes=transpose(scene.notes, semitones),
+            sound=transpose_tones(scene.sound, semitones),
+            trackers=replace(
+                scene.trackers, loops={slot: layer.seconds for slot, layer in job.layers.items()}
+            ),
+        ),
         shade=job.prepared.shade,
         style=drawing.visualizer_style,
+        dots=drawn_in_dots(drawing.visualizer_style, job.options.screen_dots),
         opacity=job.options.box_opacity,
         resolution=job.options.resolution,
         duration=video.audio_duration(sound, progress=job.reporter),
@@ -190,12 +281,23 @@ def _live_layer(
 
 def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
     options, prepared, reporter = job.options, job.prepared, job.reporter
-    ass = tmp / "subtitles.ass" if subtitled(options) else None
+    ass = tmp / "subtitles.ass" if subtitled(options, prepared.layout) else None
     if ass is not None:
         _write_subtitles(job, key, ass)
     reporter.message(f"{key.number}/{len(options.variants)} · {key.label} · MP4 렌더 중")
     mp4 = tmp / "video.mp4"
     start, end = job.spans["video"]
+    split = prepared.layout.split
+    inset = (
+        Inset(
+            split.picture,
+            PANEL_COLORS[job.drawing.visualizer_style][prepared.shade.first],
+            split.closeup,
+            split.gray_contrast,
+        )
+        if split is not None and split.picture is not None
+        else None
+    )
     with _live_layer(job, key.semitones, mr) as live:
         pipeline.render_video(
             ass,
@@ -208,6 +310,8 @@ def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
                 options.resolution,
                 image=prepared.background_image,
                 source_video=job.source if prepared.background == "source" else None,
+                inset=inset,
+                slots=tuple(job.layers.values()),
             ),
             live=live,
         )
@@ -245,6 +349,34 @@ def _export_key(job: _Export, index: int, variant: Variant) -> ExportedVariant:
     reporter.advance(key.base + KEY_UNITS)
     reporter.check_cancelled()
     return {"key": variant.key, "gender": variant.gender, "label": label, "paths": paths}
+
+
+@contextmanager
+def _with_layers(job: _Export) -> Iterator[_Export]:
+    """트래커 뒤에 깔 파일을 한 번만 만들어 모든 키의 MP4에 쓴다."""
+    prepared = job.prepared
+    if (
+        not prepared.backdrops
+        or "mp4" not in job.options.formats
+        or job.drawing.video_renderer is not None
+    ):
+        yield job
+        return
+    assert prepared.ffmpeg is not None
+    folder, boxes = job.lib.folder(job.song.id), tracker_boxes(prepared.layout)
+    files: dict[TrackerSlot, video_slots.SlotFile] = {}
+    for slot in tracker_slots(prepared.visualizer):
+        if (media := prepared.backdrops.get(slot)) is not None:
+            path = folder / media.filename
+            files[slot] = video_slots.SlotFile(path, media.kind, boxes[slot])
+    with export_files.work_errors():
+        workspace = export_files.workspace(job.lib.cache_root)
+    with workspace as work:
+        with export_files.work_errors():
+            layers = video_slots.prepare(
+                files, job.options.resolution, prepared.ffmpeg, Path(work), job.reporter
+            )
+        yield replace(job, layers=layers)
 
 
 def _write_files(job: _Export) -> ExportResult:
@@ -307,13 +439,13 @@ def export(
     inputs = read_inputs(lib, song_id, options, prepared, guide_revision)
     song = inputs.song
     mix, stems = load_sound(lib, song, source, (source_stat.st_size, source_stat.st_mtime_ns))
-    screen = _screen(inputs, prepared, stems.vocals)
+    screen = _screen(inputs, prepared, stems, lib.folder(song_id))
     guide_notes = None
     if options.guide:
         guide_notes = song_notes.saved_notes(lib, song)
         if guide_notes is None:
             raise ValueError("음표 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
-    return _write_files(
+    with _with_layers(
         _Export(
             lib=lib,
             song=song,
@@ -326,6 +458,7 @@ def export(
             stems=stems,
             guide_notes=guide_notes,
             screen=screen,
-            spans=key_spans(options),
+            spans=key_spans(options, prepared.layout),
         )
-    )
+    ) as job:
+        return _write_files(job)

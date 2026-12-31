@@ -12,9 +12,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, TypedDict
 
-from thebooth import models
+from thebooth import gpu_failure, models
 from thebooth.alignment_report import AlignmentFailed
 from thebooth.failures import log_unexpected, report_failure
+from thebooth.gpu_failure import GpuFailure
 from thebooth.progress import JobCancelled, Progress
 from thebooth.video import RenderError
 
@@ -48,7 +49,7 @@ class JobSnapshot(TypedDict):
     # 작업마다 다른 결과를 JSON으로 바꾼 값
     result: object
     error: str | None
-    detail: dict[str, object] | None
+    detail: dict[str, object] | GpuFailure | None
     cancel_requested: bool
     partial: dict[str, str] | None
 
@@ -72,7 +73,7 @@ class _Job:
     message: str | None = None
     result: object = None
     error: str | None = None
-    detail: dict[str, object] | None = None
+    detail: dict[str, object] | GpuFailure | None = None
     total: int | None = None
     cancelled: bool = False
     # 지금까지 완성한 출력. 끝까지 만들지 못했을 때만 partial로 알린다.
@@ -337,12 +338,14 @@ class JobQueue:
                     job.error = _one_line(f"실패: {exc}")
                     self._emit(job, "failed")
             except BaseException as exc:
-                log_unexpected(exc)
+                gpu = gpu_failure.describe(exc)
+                log_unexpected(exc, gpu=gpu)
                 with self.condition:
                     self._flush_progress(job)
                     job.partial = job.saved or None
                     job.status = "failed"
-                    job.error = f"내부 오류({type(exc).__name__})"
+                    job.error = gpu_failure.MESSAGE if gpu else f"내부 오류({type(exc).__name__})"
+                    job.detail = gpu
                     self._emit(job, "failed")
             else:
                 self._finish(job, result)

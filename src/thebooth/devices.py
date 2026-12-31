@@ -1,12 +1,26 @@
 """연산 장치 선택과 모델 메모리 해제. 분리기마다 같은 규칙을 쓴다."""
 
 import gc
+import os
 import sys
 
 import torch
 
 
+def _cpu_only() -> bool:
+    return os.environ.get("THEBOOTH_DEVICE") == "cpu"
+
+
+if _cpu_only():
+    # 라이브러리가 장치와 상관없이 CUDA를 초기화한다(bs_roformer Attend). GPU가 고장 났거나
+    # 메모리가 꽉 찼으면 CPU 계산까지 실패하므로, CUDA를 처음 부르기 전에 GPU를 숨긴다.
+    os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+
+
 def select_device() -> str:
+    """앱이나 사용자가 `THEBOOTH_DEVICE=cpu`를 주면 CPU, 아니면 있는 가속기를 쓴다."""
+    if _cpu_only():
+        return "cpu"
     if torch.cuda.is_available():
         return "cuda"
     if torch.backends.mps.is_available():

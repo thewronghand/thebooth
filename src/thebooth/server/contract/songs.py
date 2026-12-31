@@ -4,12 +4,21 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, NotRequired, TypedDict
 
+from thebooth.screen_layout import (
+    LandscapeArea,
+    LayoutChoice,
+    MediaSlot,
+    OutlineArea,
+    PortraitChoice,
+)
 from thebooth.server.contract.common import UNUSED, MrMethod, SongStatus, Variant
 from thebooth.server.contract.jobs import AlignmentIssues, JobSnapshot
-from thebooth.tone import ToneChoice
+from thebooth.slot_media import MediaKind
+from thebooth.tone import Tone, ToneChoice
+from thebooth.tracker_color import TrackerColors
 from thebooth.video_options import Background as VideoBackground
 from thebooth.video_options import Resolution
-from thebooth.visualizer.common import SquareView, WideView
+from thebooth.visualizer.common import ScreenTheme, SmallView, SoundSource, SquareView, WideView
 
 type ExportFormat = Literal["mp3", "mp4", "boothplay"]
 
@@ -28,6 +37,29 @@ class Countdown(TypedDict):
     min_gap: float
 
 
+class PortraitDefaults(TypedDict):
+    """폰을 세워 부를 때의 화면. 정하지 않은 값은 보내지 않는다."""
+
+    layout: NotRequired[PortraitChoice]
+    square_view: NotRequired[SquareView]
+    wide_view: NotRequired[WideView]
+    second_view: NotRequired[SquareView]
+    third_view: NotRequired[SmallView]
+    fourth_view: NotRequired[SmallView]
+    fifth_view: NotRequired[SmallView]
+    sixth_view: NotRequired[SmallView]
+    square_source: NotRequired[SoundSource]
+    second_source: NotRequired[SoundSource]
+    third_source: NotRequired[SoundSource]
+    fourth_source: NotRequired[SoundSource]
+    fifth_source: NotRequired[SoundSource]
+    sixth_source: NotRequired[SoundSource]
+    lyric_scale: NotRequired[int]
+    outlines_off: NotRequired[list[OutlineArea]]
+    box_tone: NotRequired[Tone]
+    tracker_colors: NotRequired[TrackerColors]
+
+
 class ExportDefaults(TypedDict):
     resolution: Resolution
     background: VideoBackground | None
@@ -44,6 +76,22 @@ class ExportDefaults(TypedDict):
     square_view: NotRequired[SquareView]
     wide_view: NotRequired[WideView]
     box_tone: NotRequired[ToneChoice]
+    layout: NotRequired[LayoutChoice]
+    second_view: NotRequired[SquareView]
+    third_view: NotRequired[SmallView]
+    fourth_view: NotRequired[SmallView]
+    fifth_view: NotRequired[SmallView]
+    square_source: NotRequired[SoundSource]
+    second_source: NotRequired[SoundSource]
+    third_source: NotRequired[SoundSource]
+    fourth_source: NotRequired[SoundSource]
+    fifth_source: NotRequired[SoundSource]
+    lyric_scale: NotRequired[int]
+    outlines_off: NotRequired[list[LandscapeArea]]
+    screen_theme: NotRequired[ScreenTheme]
+    screen_dots: NotRequired[bool]
+    tracker_colors: NotRequired[TrackerColors]
+    portrait: NotRequired[PortraitDefaults]
     # 내보낸 적이 있는 곡에만 있다.
     formats: NotRequired[list[ExportFormat]]
     mr_method: NotRequired[MrMethod]
@@ -70,6 +118,12 @@ class SongSource(TypedDict):
 class SongBackground(TypedDict):
     filename: str
     original_name: str
+
+
+class SlotMedia(TypedDict):
+    filename: str
+    original_name: str
+    kind: MediaKind
 
 
 class MakeSettings(TypedDict):
@@ -104,6 +158,10 @@ class SongSummary(TypedDict):
     alignment_issues: AlignmentIssues | None
     results: SongResults
     background: SongBackground | None
+    # 세로 화면의 칸에 넣은 사진과 영상
+    slot_media: dict[MediaSlot, SlotMedia]
+    # 가로 화면의 트래커 뒤에 깐 사진과 영상
+    landscape_media: dict[MediaSlot, SlotMedia]
     source: SongSource | None
     make_settings: MakeSettings
     export_defaults: ExportDefaults | None

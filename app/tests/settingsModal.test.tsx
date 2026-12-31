@@ -21,7 +21,7 @@ vi.mock('@/hooks/useJob', async () => {
 })
 vi.mock('@/hooks/useJobs', () => ({ useJobRestart: () => (id: string) => { mocks.restarted.push(id); if ((mocks.jobs[id] as { error?: unknown } | undefined)?.error) delete mocks.jobs[id] } }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => mocks.models }))
-import { RuntimeSetting, RUNTIME_APPLY_FAILED, RUNTIME_BUSY, RUNTIME_REFUSALS } from '@/features/prepare/RuntimeSetting'
+import { DEVICE_APPLY_FAILED, RuntimeSetting, RUNTIME_APPLY_FAILED, RUNTIME_BUSY, RUNTIME_REFUSALS } from '@/features/prepare/RuntimeSetting'
 import { ModelRow } from '@/features/prepare/ModelRow'
 import { ModelSettings } from '@/features/prepare/ModelSettings'
 import { ModelDetailList } from '@/features/prepare/ModelDetails'
@@ -36,12 +36,14 @@ import { Spinner } from '@/components/Spinner'
 const bridge = {
   platform: 'win32' as string,
   reconfigureRuntime: vi.fn(async (): Promise<RuntimeReconfigureResult> => ({ ok: true })),
+  changeRuntimeDevice: vi.fn(async (): Promise<RuntimeReconfigureResult> => ({ ok: true })),
   openExternal: vi.fn(async () => {})
 }
 let harness: HookHarness | undefined
 beforeEach(() => {
   bridge.platform = 'win32'
   bridge.reconfigureRuntime.mockReset().mockResolvedValue({ ok: true })
+  bridge.changeRuntimeDevice.mockReset().mockResolvedValue({ ok: true })
   bridge.openExternal.mockReset().mockResolvedValue(undefined)
   mocks.jobs = {}
   mocks.restarted = []
@@ -174,10 +176,60 @@ describe('실행 환경: 셀렉트 + 적용', () => {
     harness = undefined
   })
 
-  it('개발 실행은 실행 환경을 고를 수 없다', async () => {
+  const change = async (value: string) => { ;(select().props.onValueChange as (value: string) => void)(value); await settle(); ;(apply().props.onClick as () => void)(); await settle() }
+
+  it('Windows에서 GPU 환경이 설치돼 있으면 프로젝트가 열려 있어도 재설치 없이 장치만 바꾼다', async () => {
+    await mount({ status: 'ready', variant: 'cu132' }, RUNTIME_PROJECT_OPEN)
+    await change('cpu')
+    const message = text(confirmDialog('계산 장치 바꾸기')!.props.children as ReactNode)
+    expect(message).toContain('처리 엔진을 다시 시작해 CPU로 계산할까요?')
+    expect(message).not.toContain('다시 받습니다')
+    choose('계산 장치 바꾸기', '적용'); await settle()
+    expect(bridge.changeRuntimeDevice).toHaveBeenCalledWith('cpu')
+    expect(bridge.reconfigureRuntime).not.toHaveBeenCalled()
+  })
+
+  it('CPU로 바꿔 둔 GPU 환경은 CPU로 보이고, GPU로 되돌려도 재설치하지 않는다', async () => {
+    await mount({ status: 'ready', variant: 'cu132', device: 'cpu' }, RUNTIME_PROJECT_OPEN)
+    expect(select().props.value).toBe('cpu')
+    await change('cu132')
+    choose('계산 장치 바꾸기', '적용'); await settle()
+    expect(bridge.changeRuntimeDevice).toHaveBeenCalledWith('auto')
+    expect(bridge.reconfigureRuntime).not.toHaveBeenCalled()
+  })
+
+  it('CPU 환경만 설치돼 있으면 GPU는 재설치하고, 프로젝트가 열려 있으면 막는다', async () => {
+    await mount({ status: 'ready', variant: 'cpu', device: 'cpu' }, RUNTIME_PROJECT_OPEN)
+    await change('cu132')
+    expect(alertText()).toBe(RUNTIME_PROJECT_OPEN)
+    harness!.unmount()
+    await mount({ status: 'ready', variant: 'cpu', device: 'cpu' })
+    await change('cu132')
+    choose('실행 환경 다시 구성', '적용'); await settle()
+    expect(bridge.reconfigureRuntime).toHaveBeenCalledWith('cu132')
+    expect(bridge.changeRuntimeDevice).not.toHaveBeenCalled()
+  })
+
+  it('장치 바꾸기가 거부되거나 실패하면 이유를 보인다', async () => {
+    bridge.changeRuntimeDevice.mockResolvedValueOnce({ ok: false, reason: 'busy' }).mockRejectedValueOnce(new Error('저장 실패'))
+    await mount({ status: 'ready', variant: 'cu132' })
+    await change('cpu'); choose('계산 장치 바꾸기', '적용'); await settle()
+    expect(alertText()).toBe(RUNTIME_BUSY)
+    ;(apply().props.onClick as () => void)(); await settle(); choose('계산 장치 바꾸기', '적용'); await settle()
+    expect(alertText()).toBe(DEVICE_APPLY_FAILED)
+  })
+
+  it('개발 실행과 CPU로 바꿔 둔 맥에서도 장치를 되돌릴 수 있다', async () => {
+    bridge.platform = 'darwin'
     await mount({ status: 'ready', variant: 'development' })
-    expect(select().props.disabled).toBe(true)
-    expect(apply().props.disabled).toBe(true)
+    expect((select().props.options as { value: string }[]).map(({ value }) => value)).toEqual(['development', 'cpu'])
+    await change('cpu'); choose('계산 장치 바꾸기', '적용'); await settle()
+    expect(bridge.changeRuntimeDevice).toHaveBeenCalledWith('cpu')
+    harness!.unmount()
+    await mount({ status: 'ready', variant: 'default', device: 'cpu' })
+    expect(select().props.value).toBe('cpu')
+    await change('default'); choose('계산 장치 바꾸기', '적용'); await settle()
+    expect(bridge.changeRuntimeDevice).toHaveBeenLastCalledWith('auto')
   })
 })
 

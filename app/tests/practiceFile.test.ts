@@ -65,6 +65,104 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     ])
   })
 
+  it('세로 화면을 읽고, 없는 옛 파일도 그대로 열며, 잘못된 값은 거절한다', async () => {
+    const old = await readPracticeFile(saved)
+    expect(old.portrait).toBeUndefined()
+    const data = new Uint8Array(readFileSync(resolve('tests/fixtures/practice-portrait.boothplay')))
+    const { portrait, ...rest } = await readPracticeFile(data)
+    expect(rest).toEqual(old)
+    expect(portrait).toMatchObject({
+      layout: { name: 'panel', picture: [312, 94, 692, 404], panels_stay: true },
+      visualizer: { square: 'radar', wide: 'bars', second: 'graph', third: 'ring', fourth: 'wave', fifth: 'vector', sixth: 'spectrum' }
+    })
+    expect(Object.keys(portrait!.subtitles).sort()).toEqual(['dots', 'rpg', 'smooth'])
+    expect(Object.keys(portrait!.visualizer!.scene.boxes)).toHaveLength(7)
+    const { 'manifest.json': raw, ...files } = unzipSync(data)
+    const stored = /^(audio|background|subtitles-|portrait)/
+    const changed = (change: (portrait: { layout: Record<string, unknown>; visualizer: unknown }) => void) => {
+      const manifest = JSON.parse(strFromU8(raw)) as Manifest
+      change(manifest.screen.portrait as { layout: Record<string, unknown>; visualizer: unknown })
+      return zipped(files, manifest, stored)
+    }
+    const plain = await readPracticeFile(changed((screen) => { delete screen.layout.picture; screen.visualizer = null }))
+    expect(plain.portrait).toMatchObject({ visualizer: null }); expect(plain.portrait!.layout.picture).toBeUndefined()
+    for (const name of ['cinema', 'poster', 'duo', 'twin', 'pillar']) {
+      expect((await readPracticeFile(changed((screen) => { screen.layout.name = name }))).portrait!.layout).toMatchObject({ name, picture: [312, 94, 692, 404] })
+      expect((await readPracticeFile(changed((screen) => { screen.layout.name = name; delete screen.layout.picture }))).portrait!.layout.picture).toBeUndefined()
+    }
+    expect(await problemOf(changed((screen) => { screen.layout.name = 'tall' }))).toBe('broken')
+  })
+
+  it('세로 칸의 사진·영상과 둘째 그림을 읽고, 자리나 이름이나 종류가 잘못된 값은 거절한다', async () => {
+    const data = new Uint8Array(readFileSync(resolve('tests/fixtures/practice-media.boothplay')))
+    const { portrait } = await readPracticeFile(data)
+    expect(portrait!.layout).toMatchObject({ name: 'duo', closeup: { box: [372, 920, 692, 1200] }, media: { third: [454, 94, 692, 290], closeup: [372, 920, 692, 1200] } })
+    expect(Object.entries(portrait!.media).map(([slot, { kind, type }]) => [slot, kind, type])).toEqual([['third', 'image', 'image/png'], ['closeup', 'video', 'video/mp4']])
+    const { 'manifest.json': raw, ...files } = unzipSync(data)
+    type Screen = { layout: { media: Record<string, unknown> }; media: Record<string, { kind: string; file: string }> }
+    const changed = (change: (portrait: Screen) => void) => {
+      const manifest = JSON.parse(strFromU8(raw)) as Manifest
+      change(manifest.screen.portrait as Screen)
+      return zipped(files, manifest, /^(audio|background|subtitles-|portrait)/)
+    }
+    expect(await problemOf(changed(() => {}))).toBeNull()
+    expect(await problemOf(changed((screen) => { screen.media.seventh = screen.media.third }))).toBe('broken')
+    expect(await problemOf(changed((screen) => { screen.media.third.kind = 'sound' }))).toBe('broken')
+    expect(await problemOf(changed((screen) => { screen.media.third.file = 'portrait-none.png' }))).toBe('broken')
+    expect(await problemOf(changed((screen) => { delete screen.layout.media.third }))).toBe('broken')
+    expect(await problemOf(changed((screen) => { screen.layout.media.third = [1, 2, 3] }))).toBe('broken')
+  })
+
+  it('트래커 색과 배경에서 잰 색을 읽고, 없는 파일은 전과 같으며, 이름이나 값이 잘못되면 거절한다', async () => {
+    const data = new Uint8Array(readFileSync(resolve('tests/fixtures/practice-media.boothplay')))
+    const old = (await readPracticeFile(data)).portrait!.visualizer!
+    expect([old.trackerColors, old.scene.backdrops]).toEqual([undefined, undefined])
+    const { 'manifest.json': raw, ...files } = unzipSync(data)
+    const paint = { veil: [0.3, 0.5], ink: ['#ff0000', '#0000ff'], strike: ['#00ff00', '#ffffff'] }
+    const opened = (colors: unknown, backdrops: unknown) => {
+      const manifest = JSON.parse(strFromU8(raw)) as Manifest
+      const chosen = (manifest.screen.portrait as { visualizer: { file: string; tracker_colors: unknown } }).visualizer
+      chosen.tracker_colors = colors
+      const scene = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(files[chosen.file])) as object, backdrops }))
+      manifest.files[chosen.file] = listed(scene)
+      return zipped({ ...files, [chosen.file]: scene }, manifest, /^(audio|background|subtitles-|portrait)/)
+    }
+    const backdrop = { rate: 2, dark: paint, light: { veil: [0.25] } }
+    const read = (await readPracticeFile(opened({ third: 'auto', fourth: 'pink' }, { third: backdrop }))).portrait!.visualizer!
+    expect([read.trackerColors, read.scene.backdrops]).toEqual([{ third: 'auto', fourth: 'pink' }, { third: backdrop }])
+    for (const colors of [{ third: 'cyan' }, { wide: 'pink' }, ['pink']]) expect(await problemOf(opened(colors, {}))).toBe('broken')
+    for (const wrong of [{ rate: 0 }, { light: { veil: [] } }, { light: { veil: [2] } }, { light: undefined }, { dark: { ...paint, ink: ['#ff0000'] } }, { dark: { ...paint, strike: ['red', 'blue'] } }]) expect(await problemOf(opened({}, { third: { ...backdrop, ...wrong } })), JSON.stringify(wrong)).toBe('broken')
+  })
+
+  it('가로 트래커의 배경과 색을 읽고, 없는 옛 파일은 전과 같으며, 자리나 이름이나 종류가 잘못된 값은 거절한다', async () => {
+    const data = new Uint8Array(readFileSync(resolve('tests/fixtures/practice-media.boothplay')))
+    expect(await readPracticeFile(data)).not.toHaveProperty('backdrops')
+    const { 'manifest.json': raw, ...files } = unzipSync(data)
+    type Laid = { visualizer: { square: string; tracker_colors: unknown }; media: Record<string, { kind: string; file: string }> }
+    const opened = (change: (screen: Laid) => void = () => {}) => {
+      const manifest = JSON.parse(strFromU8(raw)) as Manifest
+      const screen = manifest.screen as unknown as Laid
+      Object.assign(screen.visualizer, { square: 'tracker', tracker_colors: { square: 'auto' } })
+      const picture = files['portrait-third.png']
+      screen.media = { square: { kind: 'image', file: 'landscape-square.png' } }
+      manifest.files['landscape-square.png'] = listed(picture)
+      change(screen)
+      return zipped({ ...files, 'landscape-square.png': picture }, manifest, /^(audio|background|subtitles-|portrait|landscape)/)
+    }
+    const file = await readPracticeFile(opened())
+    expect(file.backdrops).toMatchObject({ square: { kind: 'image', type: 'image/png' } })
+    expect(file.visualizer).toMatchObject({ square: 'tracker', trackerColors: { square: 'auto' } })
+    expect(Object.keys(file.portrait!.media)).toEqual(['third', 'closeup'])
+    const wrong: ((screen: Laid) => void)[] = [
+      (screen) => { screen.visualizer.square = 'radar' },
+      (screen) => { screen.media.square.kind = 'sound' },
+      (screen) => { screen.media.square.file = 'landscape-none.png' },
+      (screen) => { screen.visualizer.tracker_colors = { square: 'cyan' } },
+      ...['wide', 'second', 'sixth', 'closeup', 'seventh'].map((slot) => (screen: Laid) => { screen.media[slot] = screen.media.square })
+    ]
+    for (const change of wrong) expect(await problemOf(opened(change)), String(change)).toBe('broken')
+  })
+
   it('가사·배경·비주얼라이저가 없는 파일과 음표가 없는 파일도 연다', async () => {
     const file = await readPracticeFile(rebuilt((manifest, files) => {
       manifest.screen = { resolution: '1920x1080', subtitles: null, background: { kind: 'solid' }, visualizer: null }
@@ -84,6 +182,14 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     const { visualizer } = await styled('dots')
     expect(visualizer).not.toBeNull(); expect(visualizer).not.toHaveProperty('style')
     for (const style of [undefined, 'smooth', 'rpg', 'led']) expect((await styled(style)).visualizer).toEqual(visualizer)
+  })
+
+  it('곡에서 정한 화면 테마와 도트를 읽고, 모르는 테마는 열지 않는다', async () => {
+    const themed = (screen: Record<string, unknown>) => rebuilt((manifest) => { Object.assign(manifest.screen, screen) })
+    expect(await readPracticeFile(themed({ theme: 'rpg', dots: false }))).toMatchObject({ theme: 'rpg', dots: false })
+    expect(await readPracticeFile(saved)).not.toHaveProperty('theme')
+    expect(await problemOf(themed({ theme: 'neon' }))).toBe('broken')
+    expect(await problemOf(themed({ dots: 1 }))).toBe('broken')
   })
 
   it('테마별 자막은 옛 폰 앱이 모르는 파일로 넘길 수 있게 압축하지 않고, 테마 자막이 없는 옛 파일도 연다', async () => {
@@ -190,10 +296,132 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
 
   it('더 새로운 버전은 내용이 낯설어도 업데이트하라고 한다', async () => {
     expect(await problemOf(rebuilt((manifest, files) => {
-      manifest.version = 2
+      manifest.version = 3
       manifest.screen = {}
       files['새 자료'] = strToU8('x')
     }))).toBe('newer')
+  })
+  const tallLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+  const second = [962, 346, 1252, 636]
+  const SOUND = { both: { bands: { rate: 30, count: 1, data: 'AP8=' }, wave: { rate: 2000, data: 'gIA=' } }, vocals: { wave: { rate: 2000, data: 'gIA=' } }, beats: { at: [-0.1, 0.4], first_bar: 2 } }
+  const tallFile = (layout: unknown = tallLayout) => rebuilt((manifest, files) => {
+    manifest.version = 2
+    manifest.screen.layout = layout
+    manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, second: 'graph' }
+    const drawn = JSON.parse(strFromU8(files['visualizer.json'])) as { boxes: Record<string, unknown> }
+    drawn.boxes.second = second
+    files['visualizer.json'] = strToU8(JSON.stringify(drawn))
+    manifest.files['visualizer.json'] = listed(files['visualizer.json'])
+  })
+  it('버전 2는 세로 그림 레이아웃과 세 번째 칸을 읽고, 버전 1은 레이아웃 없이 읽는다', async () => {
+    const file = await readPracticeFile(tallFile())
+    expect(file.layout).toEqual(tallLayout)
+    expect(file.visualizer).toMatchObject({ square: 'radar', second: 'graph', wide: 'bars', scene: { layout: tallLayout, boxes: { second } } })
+    expect((await readPracticeFile(tallFile({ ...tallLayout, name: 'sheet' }))).layout?.name).toBe('sheet')
+    const collage = { ...tallLayout, name: 'collage', closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] } }
+    expect((await readPracticeFile(tallFile({ ...collage, bare_squares: true }))).layout).toEqual(collage)
+    const strip = { ...tallLayout, name: 'strip', ruled: true, gray_contrast: 1.15 }
+    expect((await readPracticeFile(tallFile(strip))).layout).toEqual(strip)
+    const old = await readPracticeFile(saved)
+    expect(old.layout).toBeUndefined()
+    expect(old.visualizer).not.toHaveProperty('second')
+    expect(old.visualizer?.scene).not.toHaveProperty('layout')
+  })
+  it('외곽선을 끈 칸을 읽고, 정하지 않은 파일에는 만들지 않으며, 모르는 칸은 거절한다', async () => {
+    const chosen = (off: unknown) => rebuilt((manifest) => { manifest.version = 2; manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, outlines_off: off } })
+    expect((await readPracticeFile(chosen(['square', 'wide']))).visualizer?.outlinesOff).toEqual(['square', 'wide'])
+    expect((await readPracticeFile(saved)).visualizer).not.toHaveProperty('outlinesOff')
+    expect(await problemOf(chosen(['title']))).toBe('broken')
+  })
+  const SOURCES = { square: 'both', second: 'both', third: 'vocals', fourth: 'both' }
+  const soundFile = (change: (drawn: Record<string, unknown>) => void = () => {}, sources: unknown = SOURCES) => rebuilt((manifest, files) => {
+    manifest.version = 2
+    manifest.screen.layout = { ...tallLayout, name: 'collage' }
+    manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, square: 'ring', second: 'graph', third: 'wave', fourth: 'off', sources }
+    const drawn = JSON.parse(strFromU8(files['visualizer.json'])) as Record<string, unknown>
+    drawn.boxes = { ...drawn.boxes as Record<string, unknown>, second, third: second, fourth: second }
+    drawn.sound = SOUND
+    change(drawn)
+    files['visualizer.json'] = strToU8(JSON.stringify(drawn))
+    manifest.files['visualizer.json'] = listed(files['visualizer.json'])
+  })
+  it('작은 두 칸과 반주에서 잰 값을 읽는다', async () => {
+    const { visualizer } = await readPracticeFile(soundFile())
+    expect(visualizer).toMatchObject({ square: 'ring', second: 'graph', third: 'wave', fourth: 'off', sources: SOURCES, scene: { sound: SOUND, boxes: { third: second, fourth: second } } })
+    expect((await readPracticeFile(tallFile())).visualizer).not.toHaveProperty('third')
+    expect(await problemOf(soundFile(undefined, { ...SOURCES, third: 'drums' }))).toBe('broken')
+  })
+  it('계기 가득의 작은 세 칸을 읽고, 다섯째 칸이 없는 파일에는 만들지 않는다', async () => {
+    const sources = { ...SOURCES, fifth: 'mr' }
+    const gauge = (fifth: unknown, from: unknown = sources) => rebuilt((manifest, files) => {
+      manifest.version = 2
+      manifest.screen.layout = { ...tallLayout, name: 'gauge' }
+      manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, second: 'ring', third: 'ridge', fourth: 'spectrum', fifth, sources: from }
+      const drawn = JSON.parse(strFromU8(files['visualizer.json'])) as Record<string, unknown>
+      drawn.boxes = { ...drawn.boxes as Record<string, unknown>, second, third: second, fourth: second, fifth: second }
+      files['visualizer.json'] = strToU8(JSON.stringify(drawn))
+      manifest.files['visualizer.json'] = listed(files['visualizer.json'])
+    })
+    const file = await readPracticeFile(gauge('plexus'))
+    expect(file.layout?.name).toBe('gauge')
+    expect(file.visualizer).toMatchObject({ third: 'ridge', fourth: 'spectrum', fifth: 'plexus', sources, scene: { boxes: { fifth: second } } })
+    expect((await readPracticeFile(soundFile())).visualizer).not.toHaveProperty('fifth')
+    expect(await problemOf(gauge('radar'))).toBe('broken')
+    expect(await problemOf(gauge('plexus', { ...sources, fifth: 'drums' }))).toBe('broken')
+  })
+  it('그림 크게는 둘째 네모 칸 없이 작은 두 칸만 읽는다', async () => {
+    const scene = (third: unknown, extra: Record<string, unknown> = {}) => rebuilt((manifest, files) => {
+      manifest.version = 2
+      manifest.screen.layout = { ...tallLayout, name: 'scene' }
+      manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, third, fourth: 'ring', ...extra }
+      const drawn = JSON.parse(strFromU8(files['visualizer.json'])) as Record<string, unknown>
+      drawn.boxes = { ...drawn.boxes as Record<string, unknown>, third: second, fourth: second }
+      files['visualizer.json'] = strToU8(JSON.stringify(drawn))
+      manifest.files['visualizer.json'] = listed(files['visualizer.json'])
+    })
+    const file = await readPracticeFile(scene('spectrum'))
+    expect(file.layout?.name).toBe('scene')
+    expect(file.visualizer).toMatchObject({ third: 'spectrum', fourth: 'ring', scene: { boxes: { third: second, fourth: second } } })
+    expect(file.visualizer).not.toHaveProperty('second')
+    expect(file.visualizer?.scene.boxes).not.toHaveProperty('second')
+    expect(await problemOf(scene('radar'))).toBe('broken')
+    expect(await problemOf(scene('spectrum', { second: 'graph' }))).toBe('broken')
+  })
+  it('새 그림이 쓰는 소리와 가사 낱말을 읽고, 잘못된 값은 거절한다', async () => {
+    const grid = { rate: 30, count: 48, data: 'AAAA' }
+    const heard = { levels: grid, pan: grid, stereo: { rate: 2500, left: 'AAAA', right: 'gICA' }, hits: [[0.5, 1, 0.4]] }
+    const sound = { beats: { at: [0, 0.5], first_bar: 0 }, mr: { ...heard, tones: [[0, 0.5, 60]] }, vocals: heard }
+    const words = [[0.5, 1, '작은', 0], [1, 1.5, '불빛', 0]]
+    const withData = (change: Record<string, unknown>) => soundFile((drawn) => { Object.assign(drawn, { sound, words }, change) })
+    expect((await readPracticeFile(withData({}))).visualizer?.scene).toMatchObject({ sound, words })
+    for (const mr of [{ hits: [[0.5, 1]] }, { tones: [['a', 1, 60]] }, { stereo: { rate: 2500, left: 'AAAA' } }, { levels: { rate: 30, data: '' } }, { pan: { ...grid, data: 'A' } }]) expect(await problemOf(withData({ sound: { mr } }))).toBe('broken')
+    for (const word of [[0.5, 1, '작은'], [0.5, 1, 3, 0], [0.5, 1, '작은', -1]]) expect(await problemOf(withData({ words: [word] }))).toBe('broken')
+  })
+  it('레이아웃 없이 새 그림만 담은 버전 2도 읽는다', async () => {
+    const file = await readPracticeFile(rebuilt((manifest) => {
+      manifest.version = 2
+      manifest.screen.visualizer = { ...manifest.screen.visualizer as Record<string, unknown>, square: 'spectrum' }
+    }))
+    expect([file.layout, file.visualizer?.square]).toEqual([undefined, 'spectrum'])
+  })
+  it('한 시간 곡의 파형도 받고, 비주얼라이저 자료가 32MB를 넘으면 거절한다', async () => {
+    const withWave = (minutes: number) => soundFile((drawn) => { drawn.sound = { mr: { wave: { rate: 2000, data: 'gICA'.repeat(minutes * 60 * 2000 / 3) } } } })
+    expect(await problemOf(withWave(60))).toBeNull()
+    expect(await problemOf(withWave(240))).toBe('broken')
+  })
+  it.each([['글이 아닌 파형', { vocals: { wave: { rate: 2000, data: 3 } } }], ['잘못된 마디 자리', { beats: { at: [0], first_bar: 4 } }], ['없는 높이 수', { mr: { bands: { rate: 30, data: '' } } }], ['너무 많은 높이', { both: { bands: { rate: 30, count: 1e9, data: '' } } }], ['끝이 잘린 파형', { both: { wave: { rate: 2000, data: 'AAAAA' } } }], ['거꾸로 가는 박', { beats: { at: [1, 0.5], first_bar: 0 } }], ['겹친 박', { beats: { at: [1, 1], first_bar: 0 } }]])('반주에서 잰 값이 잘못되면 손상된 파일이라고 한다: %s', async (_name, sound) => {
+    expect(await problemOf(soundFile((drawn) => { drawn.sound = sound }))).toBe('broken')
+  })
+  it('버전 2의 비주얼라이저가 없는 곡도 레이아웃을 읽는다', async () => {
+    const file = await readPracticeFile(rebuilt((manifest, files) => {
+      manifest.version = 2
+      manifest.screen = { ...manifest.screen, layout: tallLayout, visualizer: null }
+      delete files['visualizer.json']; delete manifest.files['visualizer.json']
+    }))
+    expect(file).toMatchObject({ layout: tallLayout, visualizer: null })
+  })
+  it.each([['모르는 이름', { ...tallLayout, name: 'wide' }], ['색이 아닌 바탕', { ...tallLayout, canvas: { ...tallLayout.canvas, rpg: 'url(x)' } }], ['레이아웃 없음', null], ['화면 밖을 붙든 확대', { ...tallLayout, closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [2, 0] } }], ['숫자가 아닌 대비', { ...tallLayout, gray_contrast: '1) url(x' }]])('버전 2의 레이아웃이 잘못되면 손상된 파일이라고 한다: %s', async (_name, layout) => {
+    expect(await problemOf(tallFile(layout))).toBe('broken')
   })
   it('다른 파일과 다른 zip은 연습 파일이 아니라고 한다', async () => {
     expect(await problemOf(new Uint8Array(strToU8('노래가 아닌 글 파일입니다. 아무 내용이나 적었습니다.')))).toBe('other')

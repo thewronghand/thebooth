@@ -19,18 +19,19 @@ export function SingScreen({ song, onBack }: { song: StoredSong; onBack: () => v
   const [again, setAgain] = useState(false)
   const kept = useSyncExternalStore(phoneDesk.subscribe, () => phoneDesk.keptFor(song.id))
   const finished = kept !== null
+  const upright = opened ? opened.view.upright !== null : null
   useBackButton(true, onBack)
   useAbortableEffect((signal) => {
-    if (finished) return
-    void enterStage()
+    if (finished || upright === null) return
+    void enterStage(upright)
     signal.addEventListener('abort', () => { void leaveStage() })
-  }, [finished])
+  }, [finished, upright])
   useAbortableEffect((signal) => {
     openPracticeFile(song.path).then((file) => {
       if (signal.aborted) return
       const view = practiceView(file)
       signal.addEventListener('abort', view.release)
-      setOpened({ file: { ...file, background: { kind: 'solid' } }, view })
+      setOpened({ file: { ...file, background: { kind: 'solid' }, portrait: file.portrait && { ...file.portrait, media: {} } }, view })
     }).catch((reason: unknown) => { if (!signal.aborted) setError(reason instanceof PracticeFileError ? reason.message : OPEN_FAILED) })
   }, [song.path])
 

@@ -5,15 +5,32 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Annotated, Literal, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from thebooth import keys, make_options, video_options
+from thebooth.screen_layout import (
+    OUTLINE_AREAS,
+    LandscapeArea,
+    LayoutChoice,
+    OutlineArea,
+    PortraitChoice,
+)
+from thebooth.slot_media import LandscapeFiles, PortraitFiles
 from thebooth.subtitle_look import SubtitleExtras
-from thebooth.tone import ToneChoice
+from thebooth.tone import Tone, ToneChoice
+from thebooth.tracker_color import LandscapeColors, TrackerColors
 from thebooth.video_options import IMAGE_EXTENSIONS, Resolution
-from thebooth.visualizer.common import SquareView, VisualizerStyle, WideView
+from thebooth.visualizer.common import (
+    DEFAULT_SOURCE,
+    ScreenTheme,
+    SmallView,
+    SoundSource,
+    SquareView,
+    VisualizerStyle,
+    WideView,
+)
 
 ID_RE = re.compile(r"^[0-9]{8}-[0-9a-f]{6}$", re.ASCII)
 SHA_RE = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
@@ -97,6 +114,83 @@ class Countdown(StrictModel):
     min_gap: float = Field(ge=3, le=60)
 
 
+# 가사 크기(%). 100은 정하지 않은 것과 같아서 None으로 바꾼다.
+LyricScale = Annotated[
+    int | None, Field(ge=60, le=180), AfterValidator(lambda value: None if value == 100 else value)
+]
+# 따라갈 소리. 기본값은 정하지 않은 것과 같아서 None으로 바꾼다.
+SlotSource = Annotated[
+    SoundSource | None,
+    AfterValidator(lambda value: None if value == DEFAULT_SOURCE else value),
+]
+# 세로 레이아웃. 기본값은 정하지 않은 것과 같다.
+PortraitLayout = Annotated[
+    PortraitChoice | None, AfterValidator(lambda value: None if value == "panel" else value)
+]
+# 세로 화면의 바탕. 밝은 것이 기본이라 정하지 않은 것과 같다.
+PortraitTone = Annotated[
+    Tone | None, AfterValidator(lambda value: None if value == "light" else value)
+]
+
+
+def _ordered_areas[Area: OutlineArea](areas: list[Area] | None) -> list[Area] | None:
+    """고른 순서와 되풀이한 값이 달라도 같은 설정이 된다. 아무것도 끄지 않은 것은 None이다."""
+    return sorted(set(areas), key=OUTLINE_AREAS.index) if areas else None
+
+
+OutlinesOff = Annotated[list[LandscapeArea] | None, AfterValidator(_ordered_areas)]
+PortraitOutlinesOff = Annotated[list[OutlineArea] | None, AfterValidator(_ordered_areas)]
+SOURCE_FIELDS = ("square_source", "second_source", "third_source", "fourth_source", "fifth_source")
+# 하나라도 정한 곡은 이 값들을 모르는 앱이 열지 못하게 프로젝트 파일 버전을 올린다.
+LAYOUT_FIELDS = (
+    "layout",
+    "second_view",
+    "third_view",
+    "fourth_view",
+    "fifth_view",
+    *SOURCE_FIELDS,
+    "lyric_scale",
+    "outlines_off",
+    "screen_theme",
+    "screen_dots",
+    "tracker_colors",
+    "portrait",
+)
+
+
+class PortraitSettings(StrictModel):
+    """폰을 세워 부를 때의 화면. 정하지 않은 칸은 `portrait.py`의 기본 구성을 쓴다."""
+
+    layout: PortraitLayout = Field(default=None, exclude_if=lambda value: value is None)
+    square_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
+    second_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    third_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    sixth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    square_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    second_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    third_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    sixth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+    # 외곽선을 끈 영역. 정하지 않으면 모든 영역에 있다.
+    outlines_off: PortraitOutlinesOff = Field(default=None, exclude_if=lambda value: value is None)
+    box_tone: PortraitTone = Field(default=None, exclude_if=lambda value: value is None)
+    # 트래커를 그린 칸의 색. 빈 것은 정하지 않은 것과 같다.
+    tracker_colors: TrackerColors | None = Field(default=None, exclude_if=lambda value: not value)
+
+
+def _chosen_portrait(value: PortraitSettings | None) -> PortraitSettings | None:
+    return value if value is not None and value.model_dump() else None
+
+
+# 아무것도 정하지 않은 것은 없는 것과 같다.
+Portrait = Annotated[PortraitSettings | None, AfterValidator(_chosen_portrait)]
+
+
 class ExportSettings(StrictModel):
     formats: list[Literal["mp3", "mp4", "boothplay"]] = Field(min_length=1, max_length=3)
     variants: list[Variant] = Field(min_length=1, max_length=12)
@@ -130,6 +224,32 @@ class ExportSettings(StrictModel):
     wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 화면 레이아웃. 정하지 않으면 전체 배경이다.
+    layout: LayoutChoice | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 둘째 네모 칸. 그 칸이 있는 레이아웃에서만 쓰고, 정하지 않으면 끈다.
+    second_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 작은 칸들. 규칙은 둘째 네모 칸과 같다.
+    third_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 네모 칸마다 따라갈 소리. 정하지 않으면 보컬과 반주를 함께 따라간다.
+    square_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    second_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    third_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    # 가사 크기(%). 정하지 않으면 100이다.
+    lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+    # 외곽선을 끈 영역. 정하지 않으면 모든 영역에 있다.
+    outlines_off: OutlinesOff = Field(default=None, exclude_if=lambda value: value is None)
+    # 화면 테마. 정하지 않으면 앱 테마를 따른다.
+    screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.
+    screen_dots: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 가로 화면에서 트래커를 그린 칸의 색. 정하지 않으면 테마의 색이다.
+    tracker_colors: LandscapeColors = Field(default=None, exclude_if=lambda value: not value)
+    # 폰을 세워 부를 때의 화면. 정하지 않으면 기본 구성이다.
+    portrait: Portrait = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("output_dir")
     @classmethod
@@ -171,6 +291,32 @@ class ScreenSettings(StrictModel):
     wide_view: WideView | None = Field(default=None, exclude_if=lambda value: value is None)
     # 자막 박스와 음정 계기판의 바탕 색. 정하지 않으면 어둡게.
     box_tone: ToneChoice | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 화면 레이아웃. 정하지 않으면 전체 배경이다.
+    layout: LayoutChoice | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 둘째 네모 칸. 그 칸이 있는 레이아웃에서만 쓰고, 정하지 않으면 끈다.
+    second_view: SquareView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 작은 칸들. 규칙은 둘째 네모 칸과 같다.
+    third_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_view: SmallView | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 네모 칸마다 따라갈 소리. 정하지 않으면 보컬과 반주를 함께 따라간다.
+    square_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    second_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    third_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fourth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    fifth_source: SlotSource = Field(default=None, exclude_if=lambda value: value is None)
+    # 가사 크기(%). 정하지 않으면 100이다.
+    lyric_scale: LyricScale = Field(default=None, exclude_if=lambda value: value is None)
+    # 외곽선을 끈 영역. 정하지 않으면 모든 영역에 있다.
+    outlines_off: OutlinesOff = Field(default=None, exclude_if=lambda value: value is None)
+    # 화면 테마. 정하지 않으면 앱 테마를 따른다.
+    screen_theme: ScreenTheme | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 비주얼라이저를 도트로 그릴지. 정하지 않으면 테마를 따른다.
+    screen_dots: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 가로 화면에서 트래커를 그린 칸의 색. 정하지 않으면 테마의 색이다.
+    tracker_colors: LandscapeColors = Field(default=None, exclude_if=lambda value: not value)
+    # 폰을 세워 부를 때의 화면. 정하지 않으면 기본 구성이다.
+    portrait: Portrait = Field(default=None, exclude_if=lambda value: value is None)
     guide_level_db: float = Field(
         default=make_options.GUIDE_LEVEL_DEFAULT_DB,
         ge=make_options.GUIDE_LEVEL_MIN_DB,
@@ -190,7 +336,7 @@ class ScreenSettings(StrictModel):
 
 
 class ExportRequest(ExportSettings):
-    """내보내기 요청. 그림체는 앱 테마에서 와서 이 내보내기에만 쓰고 곡에 저장하지 않는다."""
+    """내보내기 요청. 그림체는 앱이 화면 테마와 앱 테마에서 정해 보내고 곡에 저장하지 않는다."""
 
     visualizer_style: VisualizerStyle = "smooth"
 
@@ -271,6 +417,11 @@ class Song(StrictModel):
     source: Source | None = None
     project: ProjectLink | None = None
     background: Background | None = None
+    # 세로 화면의 칸에 넣은 사진과 영상, 가로 화면의 트래커 뒤에 깐 것. 없으면 직렬화하지 않는다.
+    slot_media: PortraitFiles = Field(default_factory=dict, exclude_if=lambda files: not files)
+    landscape_media: LandscapeFiles = Field(
+        default_factory=dict, exclude_if=lambda files: not files
+    )
     make_settings: MakeSettings
     has_lyrics: bool
     has_lyrics_extra: bool

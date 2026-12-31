@@ -6,7 +6,8 @@ import { currentLook } from '@/features/theme/theme'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import type { TimingBlock, VocalNote } from '@/lib/api'
 import { noteName, pitchClass } from './live/scene'
-import { SHARPS } from './noteLogic'
+import { repeatStart } from './live/noteGap'
+import { REPEAT_GAP, SHARPS } from './noteLogic'
 import { addNote, dragAxis, midiAt, moveNotes, notesInside, OCTAVE, pitchRange, resizeNote, rowBox, semitonesMoved, syllableLabels, transposeNotes, type NoteArea, type NoteEdge, type PitchRange } from './pitchLogic'
 import { formatTime } from './timeFormat'
 import type { NoteMarquee, PitchEditor } from './usePitchEditor'
@@ -40,6 +41,13 @@ interface Drag {
 }
 
 const ordered = (one: number, other: number): [number, number] => one <= other ? [one, other] : [other, one]
+function barWidth(note: VocalNote, next: VocalNote | undefined, span: number): string {
+  const whole = `${Math.max(0.2, (note[1] - note[0]) / span * 100)}%`
+  const repeat = repeatStart(note, next)
+  if (repeat === Infinity) return whole
+  return `min(${whole}, max(${REPEAT_GAP}px, ${(repeat - note[0]) / span * 100}% - ${REPEAT_GAP}px))`
+}
+
 const EDGES = [{ edge: 'start', name: '시작', side: 'left-0' }, { edge: 'end', name: '끝', side: 'right-0' }] as const
 
 export function PitchTrack({ editor, blocks, view, width, duration, silent, nextGesture, onReveal }: Props) {
@@ -181,7 +189,7 @@ export function PitchTrack({ editor, blocks, view, width, duration, silent, next
     <div ref={rows} className={`pointer-events-none absolute inset-x-0 top-0 ${blocks.length ? 'bottom-5' : 'bottom-0'}`}>
       {heights.filter((midi) => SHARPS.has(pitchClass(midi))).map((midi) => <div key={midi} data-sharp-row={midi} className="absolute inset-x-0 bg-slate-200/70" style={rowBox(midi, range)} />)}
       {heights.filter((midi) => pitchClass(midi) === 0).map((midi) => <div key={midi} data-octave={midi} aria-hidden="true" className="absolute inset-x-0 flex items-end border-b border-slate-300 pl-1 text-[10px] leading-none rpg:text-[16px] text-slate-500" style={rowBox(midi, range)}>{noteName(midi)}</div>)}
-      {notes.map(([start, end, midi], index) => end > view[0] && start < view[1] && <div key={index} data-note-index={index} data-note-picked={chosen.has(index) || undefined} className={`pointer-events-auto absolute grid min-h-[3px] grid-cols-1 grid-rows-1 border ${chosen.has(index) ? 'border-brand-800 bg-brand-500 ring-2 ring-brand-800' : 'border-brand-500 bg-brand-300'}`} style={{ left: `${percent(start)}%`, width: `${Math.max(0.2, (end - start) / span * 100)}%`, ...rowBox(midi, range) }}>
+      {notes.map(([start, end, midi], index) => end > view[0] && start < view[1] && <div key={index} data-note-index={index} data-note-picked={chosen.has(index) || undefined} className={`pointer-events-auto absolute grid min-h-[3px] grid-cols-1 grid-rows-1 border ${chosen.has(index) ? 'border-brand-800 bg-brand-500 ring-2 ring-brand-800' : 'border-brand-500 bg-brand-300'}`} style={{ left: `${percent(start)}%`, width: barWidth(notes[index], notes[index + 1], span), ...rowBox(midi, range) }}>
         <UnstyledButton aria-label={`${index + 1}번째 음 ${noteName(midi)} ${formatTime(start)}부터 ${formatTime(end)}까지`} aria-pressed={chosen.has(index)} className="block h-full w-full touch-none cursor-grab" onClick={(event) => { if (event.detail === 0) select(event.shiftKey ? [...picked, index] : [index]) }} onPointerDown={(event) => beginNote(event, index, 'move')} onKeyDown={(event) => noteKey(event, index)} />
         {EDGES.map(({ edge, name, side }) => <UnstyledButton key={edge} disabled={!editable} tabIndex={chosen.has(index) ? 0 : -1} aria-label={`${index + 1}번째 음 ${name} 늘이기`} className={`absolute inset-y-0 w-2 max-w-[25%] touch-none cursor-ew-resize bg-brand-700/60 ${side}`} onPointerDown={(event) => beginNote(event, index, edge)} onKeyDown={(event) => edgeKey(event, index, edge)} />)}
       </div>)}

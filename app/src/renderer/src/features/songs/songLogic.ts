@@ -1,3 +1,4 @@
+import { THEMES } from '@/features/theme/theme'
 import type { AlignmentIssues, ExportDefaults, ExportFormat, ExportRequest, ExportSettings, Gender, Model, Song, SongSummary, Variant, VideoBackground, VisualizerStyle } from '@/lib/api'
 
 export function unresolvedAlignmentCount(song: SongSummary): number {
@@ -14,6 +15,10 @@ export function exportDisabledReason(song: SongSummary): string | null {
 
 export function hasNotes(song: { status: Pick<Song['status'], 'notes'>; note_count?: number }): boolean {
   return song.status.notes === 'ready' && song.note_count !== 0
+}
+
+export function hasAlignedLyrics(song: { has_lyrics: boolean; status: Pick<Song['status'], 'alignment'> }): boolean {
+  return song.has_lyrics && song.status.alignment === 'ready'
 }
 
 export function lyricsStatus(song: Song): string {
@@ -85,6 +90,12 @@ export function initialExport(defaults: ExportDefaults | null): ExportSettings {
 export function exportRequest(form: ExportSettings, style: VisualizerStyle): ExportRequest {
   const { box, background, ...other } = form
   return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })), file_name: form.file_name?.trim() || null, visualizer_style: style }
+}
+
+export function screenThemeSummary({ screen_theme: theme, screen_dots: dots }: ExportSettings, withDots: boolean): string | null {
+  const named = THEMES.find(({ value }) => value === theme)
+  const parts = [...(named ? [`${named.label} 테마`] : []), ...(withDots && dots != null ? [dots ? '도트' : '도트 끔'] : [])]
+  return parts.join(' · ') || null
 }
 
 export function selectedBackground(form: ExportSettings, song: Song): VideoBackground {

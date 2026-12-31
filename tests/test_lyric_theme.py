@@ -53,7 +53,7 @@ def contrast(left: str, right: str) -> float:
 @pytest.mark.parametrize("theme", THEMES)
 def test_every_text_color_reads_on_its_box(theme: VisualizerStyle) -> None:
     text = list(lyric_theme.COLORS[theme][0].values())
-    for tone in (text[:5], text[5:]):
+    for tone in (text[:5], text[5:10]):
         *words, box = tone
         assert all(contrast(color, box) >= 4.5 for color in words)
         assert len({*words[:3]}) == 3

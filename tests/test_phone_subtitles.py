@@ -105,9 +105,12 @@ PC_DIGESTS = {
 
 
 @pytest.mark.parametrize("case", list(CASES))
-def test_pc_subtitles_stay_byte_identical(system: str, case: str) -> None:
+def test_pc_subtitles_without_the_outline_stay_byte_identical(system: str, case: str) -> None:
     ass, _ = subtitles.generate_with_warnings(
-        UNITS, aligned(), subtitle_look(**CASES[case]), visualizer=SCENES.get(case)
+        UNITS,
+        aligned(),
+        subtitle_look(**CASES[case], outlines_off=("lyrics",)),
+        visualizer=SCENES.get(case),
     )
     digest = hashlib.sha256(ass.encode("utf-8")).hexdigest()
     assert digest == PC_DIGESTS[f"{system}-{case}"]

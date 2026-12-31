@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import itertools
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from thebooth.lyrics import LyricUnit
@@ -10,6 +11,11 @@ from thebooth.subtitles.karaoke import TimedChar, characters
 
 if TYPE_CHECKING:
     from thebooth.align import Alignment
+
+
+_LEAD = 1.0  # 부르기 전에 미리 보이는 시간
+_SHORT_LEAD = 0.5  # 앞 블록에 이어서 나올 때
+_LINGER = 0.6  # 다 부른 뒤에 남는 시간
 
 
 @dataclass
@@ -39,7 +45,7 @@ def place_blocks(
                     adjusted.append((char, start, end))
             chars = adjusted
         start, end = chars[0][1], chars[-1][2]
-        show, hide = max(start - 1, 0.0), end + 0.6
+        show, hide = max(start - _LEAD, 0.0), end + _LINGER
         if index >= 2:
             previous = blocks[index - 2]
             show = max(show, previous.hide)
@@ -52,6 +58,27 @@ def place_blocks(
                 )
         blocks.append(Block(chars, show, hide))
     return blocks
+
+
+def singing_order(blocks: list[Block]) -> list[int]:
+    """부르기 시작하는 순서로 늘어놓은 블록 번호. 사람이 고친 시각은 번호 순서와 다를 수 있다."""
+    return sorted(range(len(blocks)), key=lambda index: blocks[index].chars[0][1])
+
+
+def one_at_a_time(blocks: list[Block]) -> list[Block]:
+    """한 자리를 차례로 쓰도록 앞 블록이 사라질 때 다음 블록이 나오게 한 표시 시간."""
+    placed = [
+        replace(block, show=max(block.chars[0][1] - _LEAD, 0.0), hide=block.chars[-1][2] + _LINGER)
+        for block in blocks
+    ]
+    for before, after in itertools.pairwise(singing_order(blocks)):
+        previous, block = placed[before], placed[after]
+        if block.show < previous.hide:
+            start = block.chars[0][1]
+            sung = previous.chars[-1][2]
+            block.show = max(min(sung, start), start - _SHORT_LEAD, previous.show)
+            previous.hide = block.show
+    return placed
 
 
 def countdown_intervals(blocks: list[Block], min_gap: float) -> dict[int, tuple[float, float]]:

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { showNotice } from '@/components/notice'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { errorMessage, type Api, type Song } from '@/lib/api'
+import { holdEngine } from '@/lib/engineWrites'
 import { checkFolder, writeHelpFromError, writeHelpText } from '@/lib/folderCheck'
 import { addRecentProject, chooseProjectSavePath, defaultProjectName } from '@/lib/projectFile'
 import { reportFailure } from '@shared/reportFailure'
@@ -51,6 +52,7 @@ export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song
       const current = latest.current.song()
       if (!current || saving.current) return false
       saving.current = true
+      const release = holdEngine()
       try {
         let path = as ? null : projectStatus(current).path
         if (!path) {
@@ -69,7 +71,7 @@ export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song
         const blocked = await writeHelpFromError(reason)
         showNotice(blocked ? writeHelpText(blocked) : errorMessage(reason, '프로젝트를 저장하지 못했습니다.'), 'danger')
         return false
-      } finally { saving.current = false }
+      } finally { saving.current = false; release() }
     }
   }))
   return handle

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from thebooth import lyrics, video_options
+from thebooth.portrait import PortraitScreen, covered_slots
 from thebooth.prepared_job import PreparedJob
+from thebooth.screen_layout import ScreenLayout
 from thebooth.song import ExportSettings, Song, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
-from thebooth.visualizer.common import Scene, VisualizerStyle
+from thebooth.visualizer.common import Scene, VisualizerStyle, drawn_in_dots
 
 if TYPE_CHECKING:
     from thebooth.align import Alignment
@@ -31,8 +33,9 @@ def has_keys(options: ExportSettings) -> bool:
     return options.save_vocals or "mp3" in options.formats or "mp4" in options.formats
 
 
-def subtitled(options: ExportSettings) -> bool:
-    return options.lyrics is not False or options.title_card is not None
+def subtitled(options: ExportSettings, layout: ScreenLayout) -> bool:
+    """자막을 만드는지. 칸을 나눈 레이아웃은 가사가 없어도 아랫줄을 자막으로 그린다."""
+    return options.lyrics is not False or options.title_card is not None or layout.split is not None
 
 
 def boxed(options: ExportSettings, background: video_options.Background | None) -> bool:
@@ -40,7 +43,11 @@ def boxed(options: ExportSettings, background: video_options.Background | None) 
 
 
 def subtitle_look(
-    song: Song, options: ExportSettings, prepared: PreparedJob, theme: VisualizerStyle
+    song: Song,
+    options: ExportSettings,
+    prepared: PreparedJob,
+    theme: VisualizerStyle,
+    duration: float,
 ) -> SubtitleLook:
     return SubtitleLook(
         resolution=options.resolution,
@@ -48,17 +55,36 @@ def subtitle_look(
         box_opacity=options.box_opacity,
         shade=prepared.shade,
         theme=theme,
+        dots=drawn_in_dots(theme, options.screen_dots),
         extras=subtitle_extras(song, options.ruby, options.title_card, options.countdown),
+        layout=prepared.layout,
+        lyric_scale=options.lyric_scale or 100,
+        outlines_off=prepared.outlines_off,
+        duration=duration,
     )
 
 
-def key_spans(options: ExportSettings) -> dict[str, tuple[int, int]]:
+def portrait_look(
+    look: SubtitleLook, portrait: PortraitScreen, scene: Scene | None
+) -> SubtitleLook:
+    """같은 곡의 자막을 폰을 세운 화면에 놓을 때의 모양."""
+    return replace(
+        look,
+        layout=portrait.layout,
+        shade=portrait.shade,
+        lyric_scale=portrait.lyric_scale,
+        outlines_off=portrait.outlines_off,
+        media_slots=covered_slots(portrait.media, scene.slots if scene is not None else None),
+    )
+
+
+def key_spans(options: ExportSettings, layout: ScreenLayout) -> dict[str, tuple[int, int]]:
     """키 하나 안에서 단계마다 차지하는 진행 구간(시작, 끝)."""
     steps = ["audio"]
     if options.save_vocals:
         steps.append("vocals")
     if "mp4" in options.formats:
-        if subtitled(options):
+        if subtitled(options, layout):
             steps.append("subtitles")
         steps.append("video")
     weight = sum(EXPORT_WEIGHTS[step] for step in steps)
@@ -82,3 +108,7 @@ class Screen:
     scene: Scene | None
     # 폰용 연습 파일에 담는 음표
     notes: list[Note]
+    # 곡의 길이(초)
+    duration: float
+    # 폰을 세운 화면에 그릴 비주얼라이저
+    portrait_scene: Scene | None = None

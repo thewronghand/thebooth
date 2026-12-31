@@ -1,9 +1,10 @@
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { app } from 'electron'
 import type { ErrorReport } from '@shared/errorReport'
-import type { RuntimeReconfigureResult, RuntimeState, RuntimeVariant, SidecarState } from '@shared/ipc'
+import type { RuntimeDevice, RuntimeReconfigureResult, RuntimeState, RuntimeVariant, SidecarState } from '@shared/ipc'
 import type { AppWindow } from './appWindow'
 import { cacheRoot, dataRoot, platformdirsEnv } from './dataPaths'
+import { readDevice, saveDevice } from './deviceChoice'
 import { engineStateReport } from './engineErrors'
 import { RuntimeManager } from './runtime'
 import { packagedSidecarLaunch } from './runtimeConfig'
@@ -29,7 +30,8 @@ export class Engine {
   constructor(private readonly options: EngineOptions) {}
 
   runtimeState(): RuntimeState {
-    return this.runtime?.getState() ?? { status: 'ready', variant: 'development' }
+    const state: RuntimeState = this.runtime?.getState() ?? { status: 'ready', variant: 'development' }
+    return state.status === 'ready' && readDevice(this.runtimeRoot()) === 'cpu' ? { ...state, device: 'cpu' } : state
   }
 
   variant(): string | null {
@@ -51,7 +53,7 @@ export class Engine {
     if (this.operation) await this.operation
     if (this.options.quitting()) return
     if (this.runtime.getState().status === 'ready') {
-      this.options.window.send('runtime:state', this.runtime.getState())
+      this.options.window.send('runtime:state', this.runtimeState())
       return
     }
     if (variant !== undefined) this.runtime.chooseVariant(variant)
@@ -72,12 +74,8 @@ export class Engine {
     await this.rebuildWithSidecarStopped()
   }
 
-  async reconfigure(variant: RuntimeVariant): Promise<RuntimeReconfigureResult> {
-    if (this.reconfiguring) return { ok: false, reason: 'in-progress' }
-    this.reconfiguring = true
-    try {
-      if (this.operation) await this.operation
-      if (this.options.quitting()) return { ok: true }
+  reconfigure(variant: RuntimeVariant): Promise<RuntimeReconfigureResult> {
+    return this.whenIdle(async () => {
       const manager = this.runtime
       if (!manager || manager.getState().status !== 'ready') throw new Error(CANNOT_REBUILD)
       const refusal = await activeJobsRefusal(this.sidecarState())
@@ -85,9 +83,35 @@ export class Engine {
       if (this.options.quitting()) return { ok: true }
       await this.rebuildWithSidecarStopped(() => manager.chooseVariant(variant))
       return { ok: true }
-    } finally {
-      this.reconfiguring = false
-    }
+    })
+  }
+
+  changeDevice(device: RuntimeDevice): Promise<RuntimeReconfigureResult> {
+    return this.whenIdle(async () => {
+      if (this.runtimeState().status !== 'ready' || !this.sidecar) throw new Error('처리 장치를 바꿀 수 없습니다.')
+      const refusal = await activeJobsRefusal(this.sidecarState())
+      if (refusal) return { ok: false, reason: refusal }
+      if (this.options.quitting()) return { ok: true }
+      await saveDevice(this.runtimeRoot(), device)
+      this.options.window.send('runtime:state', this.runtimeState())
+      if (!this.options.quitting()) await this.sidecar.restart()
+      return { ok: true }
+    })
+  }
+
+  recoverSidecar(baseUrl: string): Promise<RuntimeReconfigureResult> {
+    return this.whenIdle(async () => {
+      const running = () => {
+        const state = this.sidecarState()
+        return state?.status === 'ready' && state.baseUrl === baseUrl
+      }
+      if (!running()) return { ok: true }
+      const refusal = await activeJobsRefusal(this.sidecarState())
+      if (!running() || this.options.quitting()) return { ok: true }
+      if (refusal) return { ok: false, reason: refusal }
+      await this.restartSidecar()
+      return { ok: true }
+    })
   }
 
   startDevelopment(rendererUrl: string): Promise<void> {
@@ -106,7 +130,7 @@ export class Engine {
       env: process.env,
       onState: (state) => {
         if (state.status === 'failed') this.options.record({ source: 'setup', level: 'error', kind: 'RuntimeSetupFailed', code: null, note: state.message, frames: [] })
-        this.options.window.send('runtime:state', state)
+        this.options.window.send('runtime:state', this.runtimeState())
       }
     })
     return this.start()
@@ -116,9 +140,25 @@ export class Engine {
     return Promise.allSettled([this.runtime?.cancel(), this.sidecar?.stop(), this.stoppingSidecar])
   }
 
+  private runtimeRoot(): string {
+    return join(dataRoot(process.platform, process.env, app.getPath('home')), 'runtime')
+  }
+
+  private async whenIdle(change: () => Promise<RuntimeReconfigureResult>): Promise<RuntimeReconfigureResult> {
+    if (this.reconfiguring) return { ok: false, reason: 'in-progress' }
+    this.reconfiguring = true
+    try {
+      if (this.operation) await this.operation
+      return this.options.quitting() ? { ok: true } : await change()
+    } finally {
+      this.reconfiguring = false
+    }
+  }
+
   private launch(options: Pick<SidecarOptions, 'launch' | 'rendererUrl' | 'startupTimeoutMs'>): Promise<void> {
     const engine = new SidecarManager({
       ...options,
+      device: () => readDevice(this.runtimeRoot()),
       onState: (state) => { if (this.sidecar === engine) this.sidecarStateChanged(state) },
       onError: (report) => this.options.record(report)
     })

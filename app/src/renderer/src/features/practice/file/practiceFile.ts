@@ -1,40 +1,25 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
-import type { ExportSettings, SquareView, VisualizerScene, VisualizerStyle, VocalNote, WideView } from '@/lib/api'
+import type { ExportSettings, SceneLayout, ScreenTheme, VocalNote } from '@/lib/api'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
+import { broken, fields, flag, json, list, matched, media, note, number, oneOf, PracticeFileError, text, whole, type Bytes, type Fields, type PracticeMedia } from './practiceFields'
+import { LAYOUTS, readBackdropFiles, readLayout, readPortrait, readThemeSubtitles, readVisualizer, type PracticePortrait, type PracticeVisualizer, type ThemeSubtitles } from './practiceScreen'
+
+export { PRACTICE_FILE_MESSAGES, PracticeFileError, type PracticeFileProblem } from './practiceFields'
 
 const FORMAT = 'thebooth-practice'
-const VERSION = 1
+const LAYOUT_VERSION = 2
 const MANIFEST = 'manifest.json'
 const MAX_MANIFEST_BYTES = 1024 * 1024
 const MAX_TEXT_BYTES = 8 * 1024 * 1024
+const MAX_SCENE_BYTES = 32 * 1024 * 1024
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
-const IMAGE_TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
-const SQUARE_VIEWS = ['off', 'graph', 'trail', 'radar'] as const satisfies readonly SquareView[]
-const WIDE_VIEWS = ['off', 'bars', 'heat', 'rhythm'] as const satisfies readonly WideView[]
-const TONES = ['dark', 'light'] as const
+const SCREEN_THEMES = ['default', 'terminal', 'rpg'] as const satisfies readonly ScreenTheme[]
 
-export const PRACTICE_FILE_MESSAGES = {
-  other: '폰용 연습 파일이 아닙니다.',
-  incomplete: '파일이 끝까지 복사되지 않았습니다. 다시 복사해 주세요.',
-  broken: '파일이 손상되었습니다. PC에서 다시 저장해 주세요.',
-  newer: '더 새로운 버전의 thebooth에서 만든 파일입니다. 앱을 업데이트해 주세요.'
-} as const
-export type PracticeFileProblem = keyof typeof PRACTICE_FILE_MESSAGES
-
-export class PracticeFileError extends Error {
-  constructor(readonly problem: PracticeFileProblem, options?: ErrorOptions) {
-    super(PRACTICE_FILE_MESSAGES[problem], options)
-    this.name = 'PracticeFileError'
-  }
-}
-
-type Bytes = Uint8Array<ArrayBuffer>
 export interface PracticeSound { data: Bytes; gain: number }
 export interface PracticeAudio { sampleRate: number; frames: number; priming: number; mr: PracticeSound; vocals: PracticeSound }
 export interface PracticeFont { key: string; family: string; weight: number; version: string; sha256: string }
-export type PracticeBackground = { kind: 'solid' } | { kind: 'image' | 'video'; data: Bytes; type: string }
-export interface PracticeVisualizer { square: SquareView; wide: WideView; opacity: number; scene: VisualizerScene }
+export type PracticeBackground = { kind: 'solid' } | PracticeMedia
 export interface PracticeFile {
   projectId: string
   title: string
@@ -45,62 +30,16 @@ export interface PracticeFile {
   audio: PracticeAudio
   notes: VocalNote[]
   resolution: ExportSettings['resolution']
+  layout: SceneLayout | undefined
+  theme?: ScreenTheme
+  dots?: boolean
   subtitles: string | null
-  themeSubtitles: Partial<Record<VisualizerStyle, string>>
+  themeSubtitles: ThemeSubtitles
+  portrait?: PracticePortrait
   background: PracticeBackground
   visualizer: PracticeVisualizer | null
+  backdrops?: PracticePortrait['media']
   fonts: PracticeFont[]
-}
-
-type Fields = Record<string, unknown>
-const broken = (): PracticeFileError => new PracticeFileError('broken')
-
-function fields(value: unknown): Fields {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw broken()
-  return value as Fields
-}
-function list(value: unknown): unknown[] {
-  if (!Array.isArray(value)) throw broken()
-  return value
-}
-function text(value: unknown): string {
-  if (typeof value !== 'string') throw broken()
-  return value
-}
-function number(value: unknown, min = -Infinity, max = Infinity): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) throw broken()
-  return value
-}
-function whole(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): number {
-  if (!Number.isSafeInteger(value)) throw broken()
-  return number(value, min, max)
-}
-function matched(value: unknown, pattern: RegExp): string {
-  if (!pattern.test(text(value))) throw broken()
-  return text(value)
-}
-function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T {
-  const found = allowed.find((item) => item === value)
-  if (found === undefined) throw broken()
-  return found
-}
-function flag(value: unknown): boolean {
-  if (typeof value !== 'boolean') throw broken()
-  return value
-}
-function box(value: unknown): [number, number, number, number] {
-  const [left, top, right, bottom, ...rest] = list(value).map((item) => number(item))
-  if (bottom === undefined || rest.length) throw broken()
-  return [left, top, right, bottom]
-}
-function note(value: unknown): VocalNote {
-  const [start, end, midi, ...rest] = list(value).map((item) => number(item, 0))
-  if (midi === undefined || rest.length || end < start) throw broken()
-  return [start, end, midi]
-}
-function json(data: Bytes): unknown {
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)) }
-  catch (cause) { throw new PracticeFileError('broken', { cause }) }
 }
 
 function checkEnds(data: Bytes): void {
@@ -138,7 +77,7 @@ function readManifest(data: Bytes): Fields {
   if (!content) throw new PracticeFileError('other')
   const manifest = fields(json(content))
   if (manifest.format !== FORMAT) throw new PracticeFileError('other')
-  if (whole(manifest.version, 1) > VERSION) throw new PracticeFileError('newer')
+  if (whole(manifest.version, 1) > LAYOUT_VERSION) throw new PracticeFileError('newer')
   return manifest
 }
 
@@ -147,12 +86,16 @@ async function sha256(data: Bytes): Promise<string> {
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('')
 }
 
-function textNames(manifest: Fields): Set<unknown> {
+function textLimits(manifest: Fields): Map<unknown, number> {
   const screen = fields(manifest.screen)
-  return new Set([manifest.notes, screen.subtitles, screen.visualizer === null ? null : fields(screen.visualizer).file])
+  return new Map([
+    [screen.visualizer === null ? null : fields(screen.visualizer).file, MAX_SCENE_BYTES],
+    [manifest.notes, MAX_TEXT_BYTES],
+    [screen.subtitles, MAX_TEXT_BYTES]
+  ])
 }
 
-async function readContents(data: Bytes, listed: Fields, texts: Set<unknown>): Promise<(name: unknown) => Bytes> {
+async function readContents(data: Bytes, listed: Fields, texts: Map<unknown, number>): Promise<(name: unknown) => Bytes> {
   const expected = new Map(Object.entries(listed).map(([name, value]) => {
     const { size, sha256: digest } = fields(value)
     return [name, { size: whole(size, 0), digest: matched(digest, /^[0-9a-f]{64}$/) }]
@@ -163,8 +106,9 @@ async function readContents(data: Bytes, listed: Fields, texts: Set<unknown>): P
     if (!SAFE_NAME.test(name)) throw broken()
     if (name === MANIFEST) return false
     if (expected.get(name)?.size !== originalSize) throw broken()
-    if (texts.has(name)) {
-      if (originalSize > MAX_TEXT_BYTES) throw broken()
+    const limit = texts.get(name)
+    if (limit !== undefined) {
+      if (originalSize > limit) throw broken()
     } else {
       room -= originalSize
       if (!isStored(entry) || room < 0) throw broken()
@@ -183,39 +127,7 @@ async function readContents(data: Bytes, listed: Fields, texts: Set<unknown>): P
 }
 
 function readBackground(value: Fields, file: (name: unknown) => Bytes): PracticeBackground {
-  const kind = oneOf(value.kind, ['solid', 'image', 'video'] as const)
-  if (kind === 'solid') return { kind }
-  const extension = text(value.file).split('.').at(-1) ?? ''
-  const type = kind === 'video' ? 'video/mp4' : IMAGE_TYPES[extension]
-  if (!type) throw broken()
-  return { kind, data: file(value.file), type }
-}
-
-function readVisualizer(value: unknown, notes: VocalNote[], file: (name: unknown) => Bytes): PracticeVisualizer | null {
-  if (value === null) return null
-  const chosen = fields(value)
-  const drawn = fields(json(file(chosen.file)))
-  const boxes = fields(drawn.boxes)
-  return {
-    square: oneOf(chosen.square, SQUARE_VIEWS),
-    wide: oneOf(chosen.wide, WIDE_VIEWS),
-    opacity: number(chosen.opacity, 0, 100),
-    scene: {
-      notes,
-      levels: list(drawn.levels).map((level) => number(level)),
-      level_rate: number(drawn.level_rate, 1),
-      shade: list(drawn.shade).map((change) => {
-        const [at, tone] = list(change)
-        return [number(at, 0), oneOf(tone, TONES)]
-      }),
-      boxes: { square: box(boxes.square), wide: box(boxes.wide) }
-    }
-  }
-}
-
-function readThemeSubtitles(value: unknown, file: (name: unknown) => Bytes): PracticeFile['themeSubtitles'] {
-  if (value === undefined) return {}
-  return Object.fromEntries(Object.entries(fields(value)).map(([style, name]) => [style, new TextDecoder().decode(file(name))]))
+  return value.kind === 'solid' ? { kind: 'solid' } : media(value, file)
 }
 
 function readFont(value: unknown): PracticeFont {
@@ -226,7 +138,7 @@ function readFont(value: unknown): PracticeFont {
 export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
   checkEnds(data)
   const manifest = readManifest(data)
-  const file = await readContents(data, fields(manifest.files), textNames(manifest))
+  const file = await readContents(data, fields(manifest.files), textLimits(manifest))
   const audio = fields(manifest.audio)
   const practice = fields(manifest.practice)
   const screen = fields(manifest.screen)
@@ -234,7 +146,9 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
     const track = fields(value)
     return { data: file(track.file), gain: number(track.gain, 1) }
   }
+  const layout = screen.layout === undefined ? undefined : readLayout(screen.layout, LAYOUTS)
   const notes = list(json(file(manifest.notes))).map(note)
+  const visualizer = readVisualizer(screen.visualizer, notes, layout, file)
   return {
     projectId: matched(manifest.project_id, /^[0-9a-f]{32}$/),
     title: text(manifest.title),
@@ -245,10 +159,15 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
     audio: { sampleRate: whole(audio.sample_rate, 1), frames: whole(audio.frames, 1), priming: whole(audio.priming, 0), mr: sound(audio.mr), vocals: sound(audio.vocals) },
     notes,
     resolution: oneOf(screen.resolution, RESOLUTIONS),
+    layout,
+    ...(screen.theme === undefined ? {} : { theme: oneOf(screen.theme, SCREEN_THEMES) }),
+    ...(screen.dots === undefined ? {} : { dots: flag(screen.dots) }),
     subtitles: screen.subtitles === null ? null : new TextDecoder().decode(file(screen.subtitles)),
     themeSubtitles: readThemeSubtitles(screen.theme_subtitles, file),
+    ...(screen.portrait === undefined ? {} : { portrait: readPortrait(screen.portrait, notes, file) }),
     background: readBackground(fields(screen.background), file),
-    visualizer: readVisualizer(screen.visualizer, notes, file),
+    visualizer,
+    ...(screen.media === undefined ? {} : { backdrops: readBackdropFiles(screen.media, visualizer, file) }),
     fonts: list(manifest.fonts).map(readFont)
   }
 }

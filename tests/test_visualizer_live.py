@@ -25,18 +25,19 @@ from tests.test_song_library import make_library, make_song, options, song_clien
 from tests.test_visualizer import _real_ffmpeg, _wav
 from thebooth import pipeline, tools, video
 from thebooth.melody import Note
+from thebooth.screen_layout import FULL
 from thebooth.song_export import Drawing
 from thebooth.tone import DARK
 from thebooth.video_command import LayerTile
 from thebooth.video_options import Backdrop
 from thebooth.visualizer import live
 from thebooth.visualizer.common import (
-    SQUARE,
     SQUARE_STYLES,
     WIDE_STYLES,
     Scene,
+    Slots,
+    SlotSources,
     VisualizerStyle,
-    wide_box,
 )
 from thebooth.visualizer.live import FrameRequest, FrameRequests, Rejected
 from thebooth.visualizer.payload import VisualizerRequests
@@ -55,6 +56,21 @@ def _request(resolution: Any = "1280x720", duration: float = 1.0, **values: Any)
         resolution=resolution,
         duration=duration,
     )
+
+
+def test_the_video_is_drawn_with_the_sound_of_each_slot() -> None:
+    sources = SlotSources("vocals", "mr", "both", "vocals", "mr")
+    scene = Scene([Note(0.1, 0.5, 60)], "spectrum", "bars", levels=(0.5,), sources=sources)
+    request = FrameRequest(scene, shade=DARK, opacity=60, resolution="1280x720", duration=1.0)
+    spec = request.spec
+    sent = (
+        spec["square_source"],
+        spec["second_source"],
+        spec["third_source"],
+        spec["fourth_source"],
+        spec["fifth_source"],
+    )
+    assert sent == tuple(sources)[:5]
 
 
 def _batch(request: FrameRequest, seq: int, value: int = 0) -> bytes:
@@ -81,7 +97,7 @@ def test_the_layer_covers_only_the_slots_in_use_for_every_combination(
             if not (square and wide):
                 assert request.tiles == (LayerTile(0, 0, *request.size, 0, 0),)
     with pytest.raises(ValueError):
-        live.layer_box(None, None)
+        live.layer_box(Slots(None, None), FULL)
 
 
 @pytest.mark.parametrize("resolution", ["1280x720", "1920x1080"])
@@ -102,7 +118,7 @@ def test_two_slots_send_only_the_slots_packed_and_tiles_rebuild_the_layer(resolu
     assert sent.max() == 1 and rebuilt.max() == 1
     # 레이어에서 조각이 덮는 곳은 정확히 두 칸이다.
     slots = np.zeros((height, width), int)
-    for box in (SQUARE, wide_box(True)):
+    for box in (FULL.square, FULL.wide):
         x, y, w, h = (
             round(value * factor)
             for value in (box[0] - 40, box[1] - 448, box[2] - box[0], box[3] - box[1])
@@ -730,6 +746,7 @@ def test_every_combination_has_the_app_draw_the_layer(
             lyrics=False,
             square_view=square or "off",
             wide_view=wide or "off",
+            screen_dots=False if wide == "bars" and square else None,
         )
         prepared = lib.prepare_export(song.id, settings)
         style: VisualizerStyle = "rpg" if wide == "heat" else "dots" if square else "smooth"
@@ -741,4 +758,5 @@ def test_every_combination_has_the_app_draw_the_layer(
     ]
     assert seen[0].spec["levels"] and not seen[1].spec["levels"]
     assert [request.spec["style"] for request in seen] == ["rpg", "dots", "dots", "smooth"]
+    assert [request.spec["dots"] for request in seen] == [True, False, True, False]
     assert requests.wait(-1, timeout=0)["requests"] == []

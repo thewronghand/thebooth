@@ -98,7 +98,8 @@ def _decorate_timing_blocks(lib: Library, song_id: str, rows: list[TimingRow]) -
             else None
         )
         # 자막은 위·아래 두 자리를 번갈아 쓰므로 충돌하는 것은 같은 자리 줄(±2)뿐이다.
-        # 바로 앞뒤 줄과의 겹침은 출력에 문제가 없다. 최종 검증은 place_blocks가 한다.
+        # 바로 앞뒤 줄이 겹치면 한 자리만 쓰는 「가사 판」에서 앞 줄이 일찍 사라질 뿐이다.
+        # 최종 검증은 place_blocks가 한다.
         allowed_start = (
             rows[index - 2]["chars"][-1]["end"] if index >= 2 and rows[index - 2]["chars"] else 0.0
         )

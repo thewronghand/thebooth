@@ -93,7 +93,7 @@ export function usePracticePlayer(song: PracticeSong) {
   return {
     engine, clock, options, load, error, duration, position, playing,
     play: () => { void play(clock.current.currentTime) },
-    toggle, pause, beginSeek, moveSeek: moveTo, endSeek,
+    toggle, pause, beginSeek, moveSeek: moveTo, endSeek, seeking: () => scrubbing.current !== null,
     restart: () => { void play(0) },
     shiftKey: (step: number) => change({ semitones: clampSemitones(options.semitones + step) }),
     toggleVocals: () => change({ vocals: !options.vocals }),

@@ -1,4 +1,6 @@
-import type { ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MrMethod, Responses, Song, TasteGains, TimingProblem, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
+import type { AnyLayout, ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MediaSlot, MrMethod, PortraitDefaults, Responses, Song, TasteGains, TimingProblem, TrackerColors, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
+import { holdEngine } from './engineWrites'
+import { noteStartedJob } from './startedJobs'
 
 export type * from './apiTypes'
 
@@ -6,8 +8,13 @@ export type JobStatus = JobSnapshot['status']
 export type VideoBackground = NonNullable<ExportDefaults['background']>
 export type BoxTone = NonNullable<ExportDefaults['box_tone']>
 export type SquareView = VisualizerFrameSpec['square_view']
+export type SmallView = NonNullable<VisualizerFrameSpec['third_view']>
+export type SoundSource = VisualizerFrameSpec['square_source']
+export type SlotName = 'square' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth'
 export type WideView = VisualizerFrameSpec['wide_view']
+export type LayoutChoice = NonNullable<ExportDefaults['layout']>
 export type VisualizerStyle = VisualizerFrameSpec['style']
+export type ScreenTheme = NonNullable<ExportDefaults['screen_theme']>
 export type LyricsFormat = LyricsEditorState['format']
 export type TasteKind = keyof TasteGains
 export interface ExportSettings {
@@ -32,14 +39,35 @@ export interface ExportSettings {
   square_view?: SquareView
   wide_view?: WideView
   box_tone?: BoxTone
+  layout?: LayoutChoice | null
+  second_view?: SquareView | null
+  third_view?: SmallView | null
+  fourth_view?: SmallView | null
+  fifth_view?: SmallView | null
+  square_source?: SoundSource | null
+  second_source?: SoundSource | null
+  third_source?: SoundSource | null
+  fourth_source?: SoundSource | null
+  fifth_source?: SoundSource | null
+  lyric_scale?: number | null
+  outlines_off?: ExportDefaults['outlines_off'] | null
+  screen_theme?: ScreenTheme | null
+  screen_dots?: boolean | null
+  tracker_colors?: TrackerColors | null
+  portrait?: PortraitDefaults | null
 }
+export type MediaScreen = 'portrait' | 'landscape'
 export interface ExportRequest extends ExportSettings { visualizer_style: VisualizerStyle }
-export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'guide_level_db' | 'guide'>>
-export interface VisualizerSceneQuery { square_view: SquareView; wide_view: WideView; box_tone?: BoxTone; background?: VideoBackground }
+export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'background' | 'box' | 'box_opacity' | 'box_tone' | 'ruby' | 'title_card' | 'countdown' | 'pitch_bars' | 'square_view' | 'wide_view' | 'layout' | 'second_view' | 'third_view' | 'fourth_view' | 'fifth_view' | Exclude<SourceField, 'sixth_source'> | 'lyric_scale' | 'outlines_off' | 'screen_theme' | 'screen_dots' | 'tracker_colors' | 'portrait' | 'guide_level_db' | 'guide'>>
+export type SourceField = `${SlotName}_source`
+export type SourceQuery = Partial<Record<SourceField, SoundSource>>
+export interface VisualizerSceneQuery extends SourceQuery { square_view: SquareView; wide_view: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView; sixth_view?: SmallView; layout?: AnyLayout; box_tone?: BoxTone; background?: VideoBackground }
 export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
 export type WaveformKind = 'vocals' | 'mr' | 'original'
 export interface TimingUpdate { index: number; span?: [number, number]; chars?: [number, number][] }
+export type FlattenStrength = 'none' | 'light' | 'normal' | 'strong'
+export interface FlattenRequest { notes: VocalNote[]; ranges: [number, number][] | null; strength: FlattenStrength; lyrics: [text: string, starts: number[]][] }
 export interface RecordedTake { frame: number; frames: number; position: number; semitones: number }
 export interface OpenProjectOptions { relink?: string; on_conflict?: 'keep_workspace' | 'use_file' }
 
@@ -110,7 +138,12 @@ function createTransport({ baseUrl, token }: ApiOptions) {
     const path = Object.entries<string>(names).reduce((text, [name, value]) => text.replace(`{${name}}`, () => encodeURIComponent(value)), template)
     const query = Object.entries(options.query ?? {}).flatMap(([name, value]) => value === undefined ? [] : [[name, String(value)]])
     const search = query.length ? `?${new URLSearchParams(query).toString()}` : ''
-    return await (await responseFor(`${path}${search}`, { method, signal: options.signal, ...requestBody(options) })).json() as Responses[Route]
+    const release = method === 'GET' ? null : holdEngine()
+    try {
+      const value = await (await responseFor(`${path}${search}`, { method, signal: options.signal, ...requestBody(options) })).json() as Responses[Route]
+      if (method === 'POST' && typeof value === 'object' && value !== null && 'job_id' in value && typeof value.job_id === 'string') noteStartedJob({ baseUrl, token }, value.job_id)
+      return value
+    } finally { release?.() }
   }
   function mediaUrl(path: string): string {
     const url = new URL(path, baseUrl)
@@ -162,6 +195,8 @@ const songApi = ({ request }: Transport) => ({
   deleteSong: (id: string) => request('DELETE /songs/{song_id}', { song_id: id }),
   setBackground: (id: string, imagePath: string) => request('PUT /songs/{song_id}/background', { song_id: id }, { json: { image_path: imagePath } }),
   deleteBackground: (id: string) => request('DELETE /songs/{song_id}/background', { song_id: id }),
+  setSlotMedia: (id: string, slot: MediaSlot, path: string, screen: MediaScreen) => request('PUT /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { json: { path }, query: { screen } }),
+  deleteSlotMedia: (id: string, slot: MediaSlot, screen: MediaScreen) => request('DELETE /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { query: { screen } }),
   makeSong: (id: string) => request('POST /songs/{song_id}/make', { song_id: id }),
   exportSong: (id: string, body: ExportRequest) => request('POST /songs/{song_id}/export', { song_id: id }, { json: body })
 })
@@ -184,6 +219,7 @@ const soundApi = ({ request, responseFor, mediaUrl }: Transport) => ({
   },
   getNotes: (id: string, signal?: AbortSignal) => request('GET /songs/{song_id}/notes', { song_id: id }, { signal }),
   saveNotes: (id: string, notes: VocalNote[] | null) => request('PUT /songs/{song_id}/notes', { song_id: id }, { json: { notes } }),
+  flattenNotes: (id: string, body: FlattenRequest, signal?: AbortSignal) => request('POST /songs/{song_id}/notes/flatten', { song_id: id }, { json: body, signal }),
   audioUrl: (id: string, kind: 'mix' | 'vocals') => mediaUrl(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}`),
   mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide' | 'original', method: MrMethod, signal?: AbortSignal, semitones = 0) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true${semitones ? `&semitones=${semitones}` : ''}`, { signal })),
   previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal, semitones = 0) => request('GET /songs/{song_id}/preview/peak', { song_id: id }, {
@@ -194,11 +230,12 @@ const soundApi = ({ request, responseFor, mediaUrl }: Transport) => ({
 })
 
 const previewApi = ({ request, mediaUrl }: Transport) => ({
-  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle }) => request('POST /songs/{song_id}/preview/subtitles', { song_id: id }, { json: body }),
+  previewSubtitles: (id: string, body: { resolution: ExportSettings['resolution']; box: boolean; box_opacity: number; draft: TimingUpdate[]; ruby?: boolean | null; title_card?: ExportSettings['title_card']; countdown?: ExportSettings['countdown']; square_view?: SquareView; wide_view?: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView; sixth_view?: SmallView; layout?: AnyLayout; lyric_scale?: number; outlines_off?: PortraitDefaults['outlines_off']; box_tone?: BoxTone; background?: VideoBackground; visualizer_style: VisualizerStyle; screen_dots?: boolean; media_slots?: MediaSlot[] }) => request('POST /songs/{song_id}/preview/subtitles', { song_id: id }, { json: body }),
   startPreviewVideo: (id: string) => request('POST /songs/{song_id}/preview/video', { song_id: id }),
   previewVideoUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/video`),
   previewBackgroundUrl: (id: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/background`),
-  getVisualizerScene: (id: string, { square_view, wide_view, box_tone, background }: VisualizerSceneQuery, signal?: AbortSignal) => request('GET /songs/{song_id}/visualizer', { song_id: id }, { query: { square_view, wide_view, box_tone, background }, signal }),
+  slotMediaUrl: (id: string, slot: MediaSlot, filename: string) => mediaUrl(`/songs/${encodeURIComponent(id)}/preview/slots/${slot}?file=${encodeURIComponent(filename)}`),
+  getVisualizerScene: (id: string, query: VisualizerSceneQuery, signal?: AbortSignal) => request('GET /songs/{song_id}/visualizer', { song_id: id }, { query: { ...query }, signal }),
   waitVisualizerRequests: (after: number, signal?: AbortSignal) => request('GET /visualizer/requests', {}, { query: { after }, signal }),
   getVisualizerRequest: (id: string) => request('GET /visualizer/requests/{request_id}', { request_id: id }),
   postVisualizerFrames: (id: string, seq: number, body: Uint8Array<ArrayBuffer>, signal?: AbortSignal) => request('POST /visualizer/requests/{request_id}/frames', { request_id: id }, { query: { seq }, bytes: body, signal }),

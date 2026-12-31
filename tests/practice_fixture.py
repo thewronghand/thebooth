@@ -8,16 +8,25 @@ from __future__ import annotations
 import struct
 import tempfile
 import zlib
+from dataclasses import replace
 from pathlib import Path
 
 from tests.flat_options import subtitle_look
 from tests.test_phone_subtitles import UNITS, aligned
 from thebooth import lyric_theme, phone_fonts, practice_file, subtitles
 from thebooth.melody import Note
+from thebooth.portrait import portrait_slots
 from thebooth.progress import NullProgress
-from thebooth.visualizer.common import LEVEL_RATE, SQUARE, VisualizerStyle, wide_box
+from thebooth.screen_layout import DUO, FULL, PANEL, MediaSlot
+from thebooth.song import PortraitSettings
+from thebooth.tone import LIGHT
+from thebooth.visualizer.common import LEVEL_RATE, VisualizerStyle
+from thebooth.visualizer.payload import layout_payload, media_boxes, slot_boxes
 
-FIXTURE = Path(__file__).resolve().parents[1] / "app" / "tests" / "fixtures" / "practice.boothplay"
+FIXTURES = Path(__file__).resolve().parents[1] / "app" / "tests" / "fixtures"
+FIXTURE = FIXTURES / "practice.boothplay"  # 세로 화면이 없던 때의 파일
+PORTRAIT_FIXTURE = FIXTURES / "practice-portrait.boothplay"
+MEDIA_FIXTURE = FIXTURES / "practice-media.boothplay"  # 세로 화면의 칸에 사진과 영상을 넣은 파일
 
 
 def png(*extra: tuple[bytes, bytes]) -> bytes:
@@ -33,7 +42,44 @@ def png(*extra: tuple[bytes, bytes]) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + b"".join(chunk(*item) for item in chunks)
 
 
-def build(output: Path, work: Path) -> None:
+def _portrait(
+    media: dict[MediaSlot, practice_file.SlotFile] | None = None,
+) -> practice_file.Portrait:
+    layout, shade, media = DUO if media else PANEL, LIGHT, media or {}
+    assert layout.split is not None
+    chosen = portrait_slots(PortraitSettings(layout="duo" if media else None), layout, media)
+    look = replace(
+        subtitle_look(ruby=True),
+        layout=layout,
+        shade=shade,
+        duration=12.0,
+        media_slots=tuple(media),
+    )
+    return practice_file.Portrait(
+        layout=layout_payload(layout.split, shade, media_boxes(layout, media)),
+        subtitles={
+            theme: subtitles.generate_with_warnings(
+                UNITS[:2], aligned()[:2], replace(look, theme=theme), faces=phone_fonts.faces()
+            )[0]
+            for theme in lyric_theme.COLORS
+        },
+        visualizer=practice_file.Visualizer(
+            square=chosen.square,
+            wide=chosen.wide,
+            style="smooth",
+            opacity=60,
+            levels=[0.0, 0.5, 1.0],
+            level_rate=LEVEL_RATE,
+            shade=shade.changes,
+            boxes=slot_boxes(layout, True),
+            second=chosen.second,
+            small=chosen.small,
+        ),
+        media=media,
+    )
+
+
+def build(output: Path, work: Path, *, portrait: bool = False, media: bool = False) -> None:
     sounds = {}
     for name, gain in (("mr", 1.25), ("vocals", 1.0)):
         path = work / f"{name}.m4a"
@@ -41,6 +87,12 @@ def build(output: Path, work: Path) -> None:
         sounds[name] = practice_file.Track(path, gain, 441000)
     picture = work / "사진.PNG"
     picture.write_bytes(png())
+    clip = work / "칸.mp4"
+    clip.write_bytes("영상 자리".encode() * 50)
+    slot_files: dict[MediaSlot, practice_file.SlotFile] = {
+        "third": practice_file.SlotFile("image", picture),
+        "closeup": practice_file.SlotFile("video", clip),
+    }
     texts: dict[VisualizerStyle, str] = {
         theme: subtitles.generate_with_warnings(
             UNITS[:2],
@@ -70,8 +122,9 @@ def build(output: Path, work: Path) -> None:
             levels=[0.0, 0.5, 1.0],
             level_rate=LEVEL_RATE,
             shade=((0.0, "dark"), (4.5, "light")),
-            boxes={"square": SQUARE, "wide": wide_box(True)},
+            boxes=slot_boxes(FULL, True),
         ),
+        portrait=_portrait(slot_files if media else None) if portrait else None,
     )
     practice_file.write(output, content, sounds["mr"], sounds["vocals"], NullProgress())
 
@@ -79,3 +132,5 @@ def build(output: Path, work: Path) -> None:
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
         build(FIXTURE, Path(folder))
+        build(PORTRAIT_FIXTURE, Path(folder), portrait=True)
+        build(MEDIA_FIXTURE, Path(folder), portrait=True, media=True)

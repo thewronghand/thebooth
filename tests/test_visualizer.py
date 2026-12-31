@@ -25,9 +25,10 @@ from thebooth import library, lyrics, models, subtitles, tools
 from thebooth.align import Word
 from thebooth.audio import SAMPLE_RATE
 from thebooth.melody import Note
+from thebooth.screen_layout import FULL
 from thebooth.song_export import VISUALIZER_NEEDS_APP, Drawing
 from thebooth.video_options import Resolution, scale
-from thebooth.visualizer.common import SQUARE, WIDE_TOP, Scene, slots
+from thebooth.visualizer.common import Scene, slots
 from thebooth.visualizer.levels import vocal_levels
 
 RESOLUTIONS: list[Resolution] = ["1280x720", "1920x1080"]
@@ -42,11 +43,11 @@ def _melody(count: int = 24, start: float = 1.0) -> list[Note]:
 
 
 def test_old_pitch_bars_setting_becomes_radar_and_bars() -> None:
-    assert slots(None, None, None) == (None, None)
-    assert slots(None, None, True) == ("radar", "bars")
-    assert slots("graph", None, True) == ("graph", "bars")
-    assert slots("off", "heat", True) == (None, "heat")
-    assert slots("trail", "off", None) == ("trail", None)
+    assert slots(None, None, None)[:5] == (None,) * 5
+    assert slots(None, None, True)[:5] == ("radar", "bars", None, None, None)
+    assert slots("graph", None, True)[:5] == ("graph", "bars", None, None, None)
+    assert slots("off", "heat", True)[:5] == (None, "heat", None, None, None)
+    assert slots("trail", "off", None)[:5] == ("trail", None, None, None, None)
 
 
 def test_nothing_changes_the_lyrics_without_notes_or_slots() -> None:
@@ -86,21 +87,21 @@ def test_lyrics_and_countdown_stay_clear_of_the_slots(resolution: Resolution) ->
         return subtitles.generate(
             units,
             alignment,
-            subtitle_look(resolution=resolution, box=True, countdown=5),
+            subtitle_look(resolution=resolution, box=True, countdown=5, outlines_off=("lyrics",)),
             visualizer=scene,
         )
 
     ass = generate("graph")
     boxes = _events(ass, "BOX")
     assert len(boxes) == 4
-    assert all(_box_vertical_bounds(event)[1] <= WIDE_TOP * factor for event in boxes)
+    assert all(_box_vertical_bounds(event)[1] <= FULL.wide[1] * factor for event in boxes)
     # 오른쪽 아래 줄은 네모난 칸과 겹치지 않을 만큼 줄여 쓴다.
-    assert all(left(event) >= SQUARE[2] * factor for event in boxes[1::2])
+    assert all(left(event) >= FULL.square[2] * factor for event in boxes[1::2])
     wide = _events(generate(None), "BOX")[1::2]
     assert all(left(alone) < left(beside) for alone, beside in zip(wide, boxes[1::2], strict=True))
     for event in _events(ass, "COUNTDOWN"):
         anchor, _, y = _position(event)
-        assert (y if anchor in (1, 3) else y + 60 * factor) <= WIDE_TOP * factor
+        assert (y if anchor in (1, 3) else y + 60 * factor) <= FULL.wide[1] * factor
 
 
 def test_vocal_levels_are_loudness_from_zero_to_one() -> None:

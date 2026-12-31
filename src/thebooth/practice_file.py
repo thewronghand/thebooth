@@ -1,9 +1,9 @@
 """폰용 연습 파일(`.boothplay`). 폰 앱이 이 파일 하나와 앱에 든 글꼴만으로 연습 화면을 연다.
 
 zip 묶음이고 맨 뒤에 `manifest.json`이 있다. 자막은 기본 테마(`subtitles`)와 폰에서 고를 수 있는
-다른 테마(`theme_subtitles`)를 함께 담는다. 소리·배경은 이미 압축돼 있어 그대로 담고 글자
-자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일, 배경 사진의
-위치·기기 정보는 담지 않는다.
+다른 테마(`theme_subtitles`)를 함께 담는다. 소리·배경과 칸에 넣은 사진·영상은 이미 압축돼 있어
+그대로 담고 글자 자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일, 배경 사진의 위치·기기 정보는
+담지 않는다.
 읽는 쪽: `app/src/renderer/src/features/practice/file/practiceFile.ts`.
 """
 
@@ -13,21 +13,36 @@ import hashlib
 import json
 import wave
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, TypedDict
 
 from thebooth import audio, image_metadata, phone_fonts, video
 from thebooth.progress import Progress
+from thebooth.screen_layout import SMALL_AREAS, MediaSlot, OutlineArea
+from thebooth.slot_media import MediaKind
 from thebooth.tone import Tone
-from thebooth.visualizer.common import VisualizerStyle
+from thebooth.tracker_color import TrackerPaint
+from thebooth.visualizer.common import (
+    SMALL_STYLES,
+    LyricWord,
+    ScreenTheme,
+    SlotSources,
+    VisualizerStyle,
+)
+from thebooth.visualizer.payload import SceneLayout, VisualizerBoxes
+from thebooth.visualizer.sound import VisualizerSound
 
 if TYPE_CHECKING:
     from thebooth.melody import Note
 
 FORMAT = "thebooth-practice"
 VERSION = 1
+# 레이아웃이나 새 비주얼라이저, 외곽선을 끈 칸을 모르는 폰 앱이 잘못 그리지 않게,
+# 담았을 때만 올린다.
+LAYOUT_VERSION = 2
 SUFFIX = ".boothplay"
 MANIFEST = "manifest.json"
 AUDIO_BITRATE = "192k"
@@ -55,7 +70,45 @@ class Visualizer:
     levels: Sequence[float]
     level_rate: int
     shade: Sequence[tuple[float, Tone]]
-    boxes: dict[str, Sequence[float]]
+    boxes: VisualizerBoxes
+    second: str | None = None
+    small: tuple[str | None, ...] = ()
+    sound: VisualizerSound | None = None
+    sources: SlotSources = SlotSources()
+    words: Sequence[LyricWord] = ()
+    outlines_off: Sequence[OutlineArea] = ()
+    # 트래커를 그리는 칸에서 고른 색과, 그 뒤에 깐 사진·영상에서 잰 것
+    trackers: TrackerPaint = field(default_factory=TrackerPaint)
+
+    @property
+    def bare(self) -> list[OutlineArea]:
+        """그리는 칸 중 외곽선이 없는 것."""
+        drawn = {name for name, style in self.styles.items() if style is not None}
+        return [area for area in self.outlines_off if area in drawn]
+
+    @property
+    def styles(self) -> dict[str, str | None]:
+        names = ("square", "wide", "second", *SMALL_AREAS)
+        return dict(zip(names, (self.square, self.wide, self.second, *self.small), strict=False))
+
+
+@dataclass(frozen=True)
+class SlotFile:
+    """칸에 비주얼라이저 대신, 또는 트래커 뒤에 넣은 사진이나 영상."""
+
+    kind: MediaKind
+    file: Path
+
+
+@dataclass(frozen=True)
+class Portrait:
+    """폰을 세웠을 때의 화면. 배경·테마·글꼴은 가로 화면과 함께 쓴다."""
+
+    layout: SceneLayout
+    subtitles: dict[VisualizerStyle, str]
+    visualizer: Visualizer | None
+    # 자리는 `layout`의 `media`에 있다
+    media: dict[MediaSlot, SlotFile] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -72,6 +125,19 @@ class Content:
     theme_subtitles: dict[VisualizerStyle, str]
     background: Background
     visualizer: Visualizer | None
+    layout: SceneLayout | None = None
+    # 곡에서 정한 화면 테마와 도트 여부. 정하지 않으면 폰의 테마를 따른다.
+    theme: ScreenTheme | None = None
+    dots: bool | None = None
+    portrait: Portrait | None = None
+    # 가로 화면의 트래커 뒤에 깐 파일. 자리는 비주얼라이저의 칸과 같다
+    media: dict[MediaSlot, SlotFile] = field(default_factory=dict)
+
+    @property
+    def version(self) -> int:
+        scene = self.visualizer
+        added = scene is not None and (scene.square in SMALL_STYLES or bool(scene.bare))
+        return LAYOUT_VERSION if self.layout is not None or added else VERSION
 
 
 @dataclass(frozen=True)
@@ -145,6 +211,68 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def _visualizer(scene: Visualizer, add: Callable[[str], str]) -> dict[str, object]:
+    """`add`는 그릴 자료를 파일로 담고 그 이름을 준다."""
+    chosen: dict[str, object] = {
+        **{slot: style or "off" for slot, style in scene.styles.items() if slot in scene.boxes},
+        "style": _PHONE_STYLES[scene.style],
+        "opacity": scene.opacity,
+    }
+    if scene.bare:
+        chosen["outlines_off"] = scene.bare
+    drawn: dict[str, object] = {
+        "levels": list(scene.levels),
+        "level_rate": scene.level_rate,
+        "shade": [list(change) for change in scene.shade],
+        "boxes": scene.boxes,
+    }
+    if scene.sound:
+        drawn["sound"] = scene.sound
+        chosen["sources"] = scene.sources._asdict()
+    if scene.trackers.colors:
+        chosen["tracker_colors"] = scene.trackers.colors
+    if scene.trackers.backdrops:
+        drawn["backdrops"] = scene.trackers.backdrops
+    if scene.words:
+        drawn["words"] = [list(word) for word in scene.words]
+    chosen["file"] = add(_json(drawn))
+    return chosen
+
+
+def _slot_file(name: str, media: SlotFile, archive: _Archive) -> dict[str, object]:
+    name += media.file.suffix.lower()
+    if media.kind == "video":
+        return {"kind": media.kind, "file": archive.add(name, media.file)}
+    try:
+        return {"kind": media.kind, "file": archive.add_picture(name, media.file)}
+    except ValueError as exc:
+        raise ValueError("칸에 넣은 사진을 읽을 수 없습니다. 다른 사진을 골라 주세요.") from exc
+
+
+def _slot_files(
+    screen: str, files: dict[MediaSlot, SlotFile], archive: _Archive
+) -> dict[str, object]:
+    media = {slot: _slot_file(f"{screen}-{slot}", item, archive) for slot, item in files.items()}
+    return {"media": media} if media else {}
+
+
+def _portrait(screen: Portrait, archive: _Archive) -> dict[str, object]:
+    """세로 화면을 모르는 폰 앱도 파일을 열 수 있게 압축하지 않고 담는다."""
+    return {
+        "layout": screen.layout,
+        **_slot_files("portrait", screen.media, archive),
+        "subtitles": {
+            theme: archive.add_stored_text(f"portrait-{theme}.ass", text)
+            for theme, text in screen.subtitles.items()
+        },
+        "visualizer": _visualizer(
+            screen.visualizer, partial(archive.add_stored_text, "portrait-visualizer.json")
+        )
+        if screen.visualizer is not None
+        else None,
+    }
+
+
 def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Progress) -> None:
     if mr.frames != vocals.frames:
         raise ValueError("MR과 보컬의 길이가 다릅니다.")
@@ -162,27 +290,13 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
         notes = [[note.start, note.end, note.midi] for note in content.notes]
         visualizer = None
         if content.visualizer is not None:
-            scene = content.visualizer
-            visualizer = {
-                "square": scene.square or "off",
-                "wide": scene.wide or "off",
-                "style": _PHONE_STYLES[scene.style],
-                "opacity": scene.opacity,
-                "file": archive.add_text(
-                    "visualizer.json",
-                    _json(
-                        {
-                            "levels": list(scene.levels),
-                            "level_rate": scene.level_rate,
-                            "shade": [list(change) for change in scene.shade],
-                            "boxes": {name: list(box) for name, box in scene.boxes.items()},
-                        }
-                    ),
-                ),
-            }
+            visualizer = _visualizer(
+                content.visualizer, partial(archive.add_text, "visualizer.json")
+            )
+        portrait = _portrait(content.portrait, archive) if content.portrait is not None else None
         manifest = {
             "format": FORMAT,
-            "version": VERSION,
+            "version": content.version,
             "project_id": content.project_id,
             "title": content.title,
             "artist": content.artist,
@@ -210,9 +324,16 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
                 },
                 "background": background,
                 "visualizer": visualizer,
+                **_slot_files("landscape", content.media, archive),
+                **({"layout": content.layout} if content.layout is not None else {}),
+                **({"theme": content.theme} if content.theme is not None else {}),
+                **({"dots": content.dots} if content.dots is not None else {}),
+                **({"portrait": portrait} if portrait is not None else {}),
             },
             "fonts": phone_fonts.required(
-                subtitles=content.subtitles is not None, visualizer=visualizer is not None
+                subtitles=content.subtitles is not None or portrait is not None,
+                visualizer=visualizer is not None
+                or (portrait is not None and portrait["visualizer"] is not None),
             ),
             "files": archive.files,
         }

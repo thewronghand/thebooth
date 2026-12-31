@@ -25,7 +25,7 @@ export async function settleForChain({ inputs, writes }: EditorWork): Promise<st
   return notes.length > 0 ? notes.join(' ') : null
 }
 
-export async function flushForProjectSave({ edits, screen, lyrics, writes }: EditorWork): Promise<string | null> {
+export async function flushForProjectSave({ edits, lyrics, writes }: EditorWork): Promise<string | null> {
   const notes: string[] = []
   if (!await writes.settle()) notes.push('저장하지 못한 제목·가수·화면 설정 수정은 프로젝트 파일에 들어가지 않았어요.')
   if (edits.unsaved() && !await edits.save()) {
@@ -34,7 +34,6 @@ export async function flushForProjectSave({ edits, screen, lyrics, writes }: Edi
     notes.push(`반영하지 못한 ${what} 수정은 프로젝트 파일에 들어가지 않았어요.`)
   }
   if (lyrics.isOpen && lyrics.dirty) notes.push('저장하지 않은 가사 편집은 프로젝트 파일에 들어가지 않았어요.')
-  if (screen.unapplied()) notes.push('적용하지 않은 화면 설정은 프로젝트 파일에 들어가지 않았어요.')
   return notes.length > 0 ? notes.join(' ') : null
 }
 
@@ -45,5 +44,5 @@ export function unsavedNow({ song, edits, screen, titles, lyrics, inputs }: Edit
     'block-end': range ? formatTime(range[1]) : undefined,
     ...screen.inputValues()
   }) || titles.typingNow() || screen.opacityTypingNow()
-  return edits.unsaved() || lyrics.unsavedNow() || typing || screen.unapplied() || recordingDesk.unsaved(song.id)
+  return edits.unsaved() || lyrics.unsavedNow() || typing || screen.unsaved() || recordingDesk.unsaved(song.id)
 }

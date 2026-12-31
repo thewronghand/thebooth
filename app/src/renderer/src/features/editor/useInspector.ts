@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
-import { inListbox } from './editorKeys'
+import { cycleTab, inListbox, inMenu } from './editorKeys'
 
 export type InspectorTab = 'block' | 'lyrics' | 'screen'
 
@@ -28,14 +28,9 @@ export function useDrawerKeys({ drawerMode, drawer, drawerRef, closeDrawer }: In
     if (!drawerMode || !drawer || practicing) return
     drawerRef.current?.focus()
     const escape = (event: KeyboardEvent) => {
-      if (latest.current.modalOpen || latest.current.asking() || inListbox(event.target)) return
+      if (latest.current.modalOpen || latest.current.asking() || inListbox(event.target) || inMenu(event.target)) return
       if (event.key === 'Escape') { closeDrawer(); return }
-      if (event.key !== 'Tab' || !drawerRef.current) return
-      const items = Array.from(drawerRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]')).filter((item) => !item.closest('[hidden]') && item.getClientRects().length > 0)
-      if (!items.length) { event.preventDefault(); drawerRef.current.focus(); return }
-      const current = items.indexOf(document.activeElement as HTMLElement)
-      if (event.shiftKey && current <= 0) { event.preventDefault(); items[items.length - 1].focus() }
-      else if (!event.shiftKey && (current < 0 || current === items.length - 1)) { event.preventDefault(); items[0].focus() }
+      if (event.key === 'Tab' && drawerRef.current) cycleTab(event, drawerRef.current)
     }
     document.addEventListener('keydown', escape)
     signal.addEventListener('abort', () => document.removeEventListener('keydown', escape))

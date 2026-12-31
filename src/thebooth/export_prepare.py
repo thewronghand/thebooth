@@ -6,10 +6,13 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from thebooth import models, song_shade, tools, video_options
+from thebooth import models, song_notes, song_shade, tools, video_options
 from thebooth.export_plan import PRACTICE_LABEL, boxed, shows_screen, subtitled
 from thebooth.make_options import VideoRenderer
-from thebooth.prepared_job import PreparedJob
+from thebooth.portrait import portrait_screen
+from thebooth.prepared_job import SLOT_FILE_CHANGED, SLOT_FILE_MISSING, PreparedJob
+from thebooth.screen_layout import ScreenLayout, choose_layout
+from thebooth.slot_media import SlotFiles
 from thebooth.song import ExportSettings, Song, require_source
 from thebooth.song_notes import NOTE_EDITS
 from thebooth.video_options import (
@@ -19,7 +22,13 @@ from thebooth.video_options import (
     validate_background,
     validate_video,
 )
-from thebooth.visualizer.common import slots
+from thebooth.visualizer.common import (
+    Slots,
+    SlotSources,
+    slots,
+    tracker_slots,
+    uses_small_boxes,
+)
 
 if TYPE_CHECKING:
     from thebooth.library import Library
@@ -42,6 +51,11 @@ def _lyrics_files(
     return files
 
 
+def _notes_files(folder: Path) -> list[Path]:
+    edits = folder / NOTE_EDITS
+    return [folder / "notes.json", *([edits] if edits.is_file() else [])]
+
+
 def _checked_image_mtime(image: Path) -> int:
     validate_background(image)
     try:
@@ -50,10 +64,22 @@ def _checked_image_mtime(image: Path) -> int:
         raise ValueError("배경 이미지 파일이 없습니다.") from exc
 
 
+def _slot_files(folder: Path, *screens: SlotFiles) -> tuple[tuple[Path, int], ...]:
+    """화면에 쓸 칸의 사진·영상과 그 수정 시각."""
+    # 가로와 세로에 같은 파일을 넣었으면 이름이 같다.
+    names = dict.fromkeys(media.filename for files in screens for media in files.values())
+    paths = [folder / name for name in names]
+    try:
+        return tuple((path, path.stat().st_mtime_ns) for path in paths)
+    except OSError as exc:
+        raise ValueError(SLOT_FILE_MISSING) from exc
+
+
 def _checked_ffmpeg(
     lib: Library,
     options: ExportSettings,
     chosen: video_options.Background | None,
+    layout: ScreenLayout,
     *,
     renders: bool,
 ) -> tuple[Path | None, tuple[tuple[Path, int], ...]]:
@@ -69,11 +95,40 @@ def _checked_ffmpeg(
     if ffmpeg is None:
         ffmpeg = tools.ffmpeg_path(lib.models_root)
     try:
-        if renders and subtitled(options):
+        if renders and subtitled(options, layout):
             tools.check_ass(ffmpeg)
         return ffmpeg, ((ffmpeg, ffmpeg.stat().st_size),)
     except OSError as exc:
         raise ValueError("준비된 ffmpeg를 확인할 수 없습니다.") from exc
+
+
+def _views(
+    lib: Library, song: Song, options: ExportSettings, chosen: video_options.Background | None
+) -> tuple[ScreenLayout, Slots]:
+    """가로 화면의 칸과 칸마다 고른 비주얼라이저."""
+    small_views = (options.third_view, options.fourth_view, options.fifth_view)
+    # 음표가 없으면 비주얼라이저를 그리지 않으므로 작은 칸의 자리도 비워 두지 않는다.
+    layout = choose_layout(
+        options.layout,
+        chosen,
+        small=uses_small_boxes(small_views) and bool(song_notes.saved_notes(lib, song)),
+    )
+    shown = slots(
+        options.square_view,
+        options.wide_view,
+        options.pitch_bars,
+        options.second_view,
+        layout,
+        small_views,
+        SlotSources.chosen(
+            options.square_source,
+            options.second_source,
+            options.third_source,
+            options.fourth_source,
+            options.fifth_source,
+        ),
+    )
+    return layout, shown
 
 
 def _collect(
@@ -106,23 +161,32 @@ def _collect(
     if not options.output_dir.is_dir():
         raise ValueError("저장 폴더가 없습니다.")
     files = [source, folder / "stems" / "vocals.npy", folder / "stems" / "accompaniment.npy"]
-    square, wide = slots(options.square_view, options.wide_view, options.pitch_bars)
-    draw_bars = screen and (square is not None or wide is not None) and has_notes
+    layout, shown = _views(lib, song, options, chosen)
+    draw_bars = screen and shown.used and has_notes
     if options.guide or draw_bars or ("boothplay" in options.formats and has_notes):
-        files.append(folder / "notes.json")
-        if (folder / NOTE_EDITS).is_file():
-            files.append(folder / NOTE_EDITS)
+        files += _notes_files(folder)
     if screen and options.lyrics is not False:
         files += _lyrics_files(lib, song, options, aligned=state["alignment"] == "ready")
     image_mtime_ns = None
     if image is not None:
         image_mtime_ns = _checked_image_mtime(image)
         files.append(image)
+    portrait = (
+        portrait_screen(options.portrait, chosen, song.slot_media, notes=has_notes)
+        if "boothplay" in options.formats
+        else None
+    )
+    trackers = tracker_slots(shown) if draw_bars else ()
+    backdrops: SlotFiles = {
+        slot: song.landscape_media[slot] for slot in trackers if slot in song.landscape_media
+    }
+    slot_files = _slot_files(folder, backdrops, portrait.media if portrait is not None else {})
+    files += [path for path, _ in slot_files]
     try:
         file_sizes = tuple((path, path.stat().st_size) for path in files)
     except OSError as exc:
         raise ValueError("준비된 파일을 확인할 수 없습니다. 먼저 만들기를 하세요.") from exc
-    ffmpeg, ffmpeg_size = _checked_ffmpeg(lib, options, chosen, renders=renders)
+    ffmpeg, ffmpeg_size = _checked_ffmpeg(lib, options, chosen, layout, renders=renders)
     return source, PreparedJob(
         file_sizes + ffmpeg_size,
         ffmpeg=ffmpeg,
@@ -130,7 +194,13 @@ def _collect(
         background=chosen,
         background_image=image,
         background_mtime_ns=image_mtime_ns,
-        visualizer=(square, wide) if draw_bars else None,
+        visualizer=shown if draw_bars else None,
+        layout=layout,
+        outlines_off=tuple(options.outlines_off or ()),
+        backdrops=backdrops,
+        colors={slot: c for slot, c in (options.tracker_colors or {}).items() if slot in trackers},
+        portrait=portrait,
+        slot_files=slot_files,
     )
 
 
@@ -145,6 +215,10 @@ def _check_unchanged(lib: Library, song: Song, prepared: PreparedJob) -> None:
             raise ValueError("준비된 원곡이 변경되었습니다.")
         if prepared.background_image is not None and current.background != song.background:
             raise ValueError("준비된 배경 이미지가 변경되었습니다.")
+        if (prepared.portrait is not None and current.slot_media != song.slot_media) or (
+            prepared.backdrops and current.landscape_media != song.landscape_media
+        ):
+            raise ValueError(SLOT_FILE_CHANGED)
         lib.recheck(prepared)
         if (
             current.results != song.results
@@ -168,11 +242,12 @@ def prepare_export(
         assert prepared.ffmpeg is not None
         if not validate_video(source, prepared.ffmpeg):
             raise ValueError(VIDEO_UNREADABLE)
-    has_box = options.lyrics is not False and boxed(options, chosen)
-    if shows_screen(options) and (prepared.visualizer is not None or has_box):
+    layout = prepared.layout
+    toned = options.lyrics is not False and boxed(options, chosen) or layout.split is not None
+    if shows_screen(options) and (prepared.visualizer is not None or toned):
         behind = source if chosen == "source" else prepared.background_image
         shade = song_shade.choose_shade(
-            options.box_tone, behind, prepared.ffmpeg, still=chosen == "image"
+            options.box_tone, behind, prepared.ffmpeg, still=chosen == "image", layout=layout
         )
         prepared = replace(prepared, shade=shade)
     _check_unchanged(lib, song, prepared)

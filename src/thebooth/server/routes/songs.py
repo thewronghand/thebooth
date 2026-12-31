@@ -13,6 +13,7 @@ from thebooth.server.requests import (
 )
 from thebooth.server.responses import error
 from thebooth.server.state import JobConflict, ServerState
+from thebooth.song import LAYOUT_FIELDS
 
 
 def add_song_source(app: FastAPI, state: ServerState) -> None:
@@ -58,6 +59,18 @@ def add_song_list(app: FastAPI, state: ServerState) -> None:
             return error(str(exc), 400)
 
 
+def _screen_patch(settings: library.ScreenSettings | None) -> dict[str, object] | None:
+    """요청이 정한 화면 설정. 기본으로 되돌린 레이아웃 값은 직렬화에서 빠지므로 직접 넣는다."""
+    if settings is None:
+        return None
+    cleared = {
+        name: None
+        for name in LAYOUT_FIELDS
+        if name in settings.model_fields_set and getattr(settings, name) is None
+    }
+    return {**settings.model_dump(exclude_unset=True), **cleared}
+
+
 def add_song_detail(app: FastAPI, state: ServerState) -> None:
     song_library = state.song_library
 
@@ -76,11 +89,7 @@ def add_song_detail(app: FastAPI, state: ServerState) -> None:
                 if body.make_settings is not None
                 else None
             )
-            screen = (
-                body.export_defaults.model_dump(exclude_unset=True)
-                if body.export_defaults is not None
-                else None
-            )
+            screen = _screen_patch(body.export_defaults)
             if settings and active is not None and active["kind"] == "make":
                 return error("만들기 작업 중에는 설정을 바꿀 수 없습니다.", 409)
             if (

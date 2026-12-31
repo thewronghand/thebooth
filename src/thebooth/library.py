@@ -37,7 +37,6 @@ from thebooth import (
     song_source,
     song_status,
     song_timing,
-    video_options,
 )
 from thebooth.export_files import (
     ExportResult,
@@ -51,6 +50,7 @@ from thebooth.song import (
     Countdown,
     ExportRequest,
     ExportSettings,
+    LyricScale,
     MakeSettings,
     ProjectLink,
     ResultKeys,
@@ -72,12 +72,12 @@ from thebooth.song_status import ActiveJob, SongDetail, SongSummary
 from thebooth.song_sweep import sweep_source_temp, sweep_visualizer_previews
 from thebooth.song_timing import TimingBlock
 from thebooth.timing_batch import TimingProblem, TimingUpdate
-from thebooth.tone import ToneChoice
-from thebooth.visualizer.common import SquareView, WideView
 from thebooth.visualizer.payload import VisualizerScene
+from thebooth.visualizer.sound import Measured, SoundNeed
 
 if TYPE_CHECKING:
     from thebooth.note import Note
+    from thebooth.note_ranges import Flattening
 
 # 다른 모듈은 곡에 관한 이름을 library에서 가져다 쓴다.
 __all__ = [
@@ -88,6 +88,7 @@ __all__ = [
     "ExportResult",
     "ExportSettings",
     "Library",
+    "LyricScale",
     "ScreenSettings",
     "Song",
     "SongNotFound",
@@ -123,6 +124,7 @@ class Library:
         self._guide_revisions: dict[str, int] = {}
         # 곡마다 믹서 값(MIXER_FIELDS)이 마지막으로 바뀐 리비전
         self._mixer_changes: dict[str, dict[str, int]] = {}
+        self._sound_cache: dict[str, tuple[object, dict[SoundNeed, Measured]]] = {}
         self._levels_cache: dict[str, tuple[tuple[Path, int, int], tuple[float, ...]]] = {}
         self._audio_recoveries: set[Path] = set()
         # 곡 목록은 자주 다시 읽으므로 같은 곡의 같은 실패는 한 번만 기록한다.
@@ -334,31 +336,19 @@ class Library:
     def save_notes(self, song_id: str, notes: list[Note] | None) -> VocalNotes:
         return song_notes.save_notes(self, song_id, notes)
 
+    def flatten_notes(self, song_id: str, request: Flattening) -> tuple[list[Note], list[int]]:
+        return song_notes.flatten_notes(self, song_id, request)
+
     def preview_subtitles(
         self,
         song_id: str,
         screen: song_preview.PreviewScreen,
         draft: list[TimingUpdate],
-    ) -> tuple[str, int, list[TimingProblem]]:
+    ) -> song_preview.SubtitlePreview:
         return song_preview.preview_subtitles(self, song_id, screen, draft)
 
-    def visualizer_scene(
-        self,
-        song_id: str,
-        *,
-        square_view: SquareView | None = None,
-        wide_view: WideView | None = None,
-        box_tone: ToneChoice | None = None,
-        background: video_options.Background | None = None,
-    ) -> VisualizerScene:
-        return song_preview.visualizer_scene(
-            self,
-            song_id,
-            square_view=square_view,
-            wide_view=wide_view,
-            box_tone=box_tone,
-            background=background,
-        )
+    def visualizer_scene(self, song_id: str, choice: song_preview.SceneChoice) -> VisualizerScene:
+        return song_preview.visualizer_scene(self, song_id, choice)
 
     def status(
         self, song: Song, *, check_audio: bool = True, check_notes: bool = True

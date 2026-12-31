@@ -7,6 +7,13 @@ export interface ErrorFrame {
   call: string | null
 }
 
+export interface ErrorGpu {
+  name: string | null
+  memory_bytes: number | null
+  driver: string | null
+  code: number | null
+}
+
 export interface ErrorReport {
   source: ErrorSource
   level: ErrorLevel
@@ -14,15 +21,16 @@ export interface ErrorReport {
   code: string | null
   note: string | null
   frames: ErrorFrame[]
+  gpu?: ErrorGpu
 }
 
 export interface ErrorSharing {
   available: boolean
   consent: 'on' | 'off' | null
-  asking: boolean
+  asking: 'first' | 'renew' | null
 }
 
-export const NO_ERROR_SHARING: ErrorSharing = { available: false, consent: null, asking: false }
+export const NO_ERROR_SHARING: ErrorSharing = { available: false, consent: null, asking: null }
 
 const HIDDEN_FILE = '(외부)'
 const MAX_FRAMES = 30
@@ -33,6 +41,8 @@ const NODE_MODULE = /^node:[\w/]{1,60}$/
 const CALL = /^[\w$.<>[\]# ]{1,100}$/
 const KIND = /^[A-Za-z_][\w.]{0,79}$/
 const CODE = /^[\w-]{1,40}$/
+const GPU_NAME = /^[A-Za-z0-9][\w .()+-]{0,79}$/
+const DRIVER = /^\d+(?:\.\d+){1,3}$/
 
 function fileName(location: string): string {
   if (NODE_MODULE.test(location)) return location
@@ -50,6 +60,17 @@ function frame(location: string, line: unknown, call: unknown): ErrorFrame {
 
 function codeOf(value: unknown): string | null {
   return (typeof value === 'string' || typeof value === 'number') && CODE.test(String(value)) ? String(value) : null
+}
+
+function gpuOf(value: unknown): ErrorGpu | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { name, memory_bytes: memory, driver, code } = value as Record<string, unknown>
+  return {
+    name: typeof name === 'string' && GPU_NAME.test(name) ? name : null,
+    memory_bytes: Number.isSafeInteger(memory) && Number(memory) > 0 ? Number(memory) : null,
+    driver: typeof driver === 'string' && DRIVER.test(driver) ? driver : null,
+    code: Number.isSafeInteger(code) ? Number(code) : null
+  }
 }
 
 export function stackFrames(error: Error): ErrorFrame[] {
@@ -78,8 +99,9 @@ export function errorReport(source: ErrorSource, level: ErrorLevel, error: unkno
 
 export function cleanReport(value: unknown): ErrorReport | null {
   if (typeof value !== 'object' || value === null) return null
-  const { source, level, kind, code, note, frames } = value as Record<string, unknown>
+  const { source, level, kind, code, note, frames, gpu } = value as Record<string, unknown>
   if (!SOURCES.includes(source) || (level !== 'error' && level !== 'warning')) return null
+  const card = source === 'engine' ? gpuOf(gpu) : null
   return {
     source: source as ErrorSource,
     level,
@@ -89,7 +111,8 @@ export function cleanReport(value: unknown): ErrorReport | null {
     frames: (Array.isArray(frames) ? frames : []).slice(0, MAX_FRAMES).flatMap((item: unknown) => {
       if (typeof item !== 'object' || item === null || !('file' in item) || typeof item.file !== 'string') return []
       return [frame(item.file, 'line' in item ? item.line : null, 'call' in item ? item.call : null)]
-    })
+    }),
+    ...(card ? { gpu: card } : {})
   }
 }
 

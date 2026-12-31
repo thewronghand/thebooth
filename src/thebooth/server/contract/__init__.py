@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from thebooth.server.contract.common import Ok
 from thebooth.server.contract.editor import (
+    FlattenedNotes,
     LyricsEditorState,
     LyricsText,
     ParsedLyrics,
@@ -60,6 +61,8 @@ RESPONSES: dict[str, object] = {
     "PUT /songs/{song_id}/source": Song,
     "PUT /songs/{song_id}/background": Song,
     "DELETE /songs/{song_id}/background": Song,
+    "PUT /songs/{song_id}/slots/{slot}": Song,
+    "DELETE /songs/{song_id}/slots/{slot}": Song,
     "PUT /songs/{song_id}/lyrics": Song,
     "DELETE /songs/{song_id}/lyrics": Song,
     "GET /songs/{song_id}/lyrics/editor": LyricsEditorState,
@@ -80,6 +83,7 @@ RESPONSES: dict[str, object] = {
     "GET /songs/{song_id}/waveform": WaveformRange | Waveform,
     "GET /songs/{song_id}/notes": SongNotes,
     "PUT /songs/{song_id}/notes": SongNotes,
+    "POST /songs/{song_id}/notes/flatten": FlattenedNotes,
     "GET /songs/{song_id}/preview/peak": PreviewPeak,
     "GET /songs/{song_id}/playback/keys": PlaybackKeys,
     "POST /songs/{song_id}/preview/subtitles": PreviewSubtitles,
@@ -102,6 +106,7 @@ FILES = frozenset(
         "GET /fonts/{key}",
         "GET /songs/{song_id}/audio",
         "GET /songs/{song_id}/preview/background",
+        "GET /songs/{song_id}/preview/slots/{slot}",
         "GET /songs/{song_id}/preview/video",
         "POST /songs/{song_id}/preview/key",
         "GET /songs/{song_id}/taste/source",

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { livePainters } from '@/features/editor/live/live'
+import { livePainters, lookOf } from '@/features/editor/live/live'
 import { CELL, DotCanvas } from '@/features/editor/live/dotCanvas'
 import { dotFont, hasGlyph } from '@/features/editor/live/dotFont'
 import { Dots, steppedMoment } from '@/features/editor/live/dots'
@@ -140,27 +140,30 @@ describe('도트 비주얼라이저', () => {
     vi.stubGlobal('ImageData', class { constructor(readonly pixels: Uint8ClampedArray) {} })
     const [slot] = livePainters(scene, 'radar', 'off', 0, 'dots') as Dots[]
     slot.painter.paint = () => {}
-    slot.cover({ save() {}, restore() {}, drawImage() {} } as unknown as Surface, look, 1, 1)
+    slot.cover({ save() {}, restore() {}, drawImage() {} } as unknown as Surface, { ...look, recolor: TERMINAL }, 1, 1)
     const at = (x: number, y: number) => [...puts[0].subarray((y * 130 + x) * 4, (y * 130 + x) * 4 + 3)]
     for (const [red, , blue] of [at(0, 0), at(60, 60)]) expect(red).toBeGreaterThan(blue)
   })
 
-  it('도트는 TUI 색으로, RPG는 RPG 색으로, 기본 그림체는 원래 색으로 그린다', () => {
-    const recolors = (style: VisualizerStyle) => {
-      const [slot] = livePainters(scene, 'radar', 'off', 0, style)
+  it('색은 테마를, 도트 여부는 따로 정한 값을 따르고, 정하지 않으면 기본 테마만 부드럽게 그린다', () => {
+    const drawn = (style: VisualizerStyle, dots?: boolean) => {
+      const [slot] = livePainters(scene, 'radar', 'off', 0, style, { dots })
+      const given = lookOf(scene, 60, style)
       const painter = slot instanceof Dots ? slot.painter : slot
       const seen: unknown[] = []
       const target = { save() {}, restore() {}, drawImage() {} } as unknown as Surface
-      painter.paint = (_, given) => { seen.push(given.recolor) }
+      painter.paint = (_, { recolor }) => { seen.push(recolor) }
       vi.stubGlobal('OffscreenCanvas', class { getContext() { return { putImageData() {} } } })
       vi.stubGlobal('ImageData', class {})
-      if (slot.cover) slot.cover(target, look, 2, 1)
-      else slot.paint(target, look, 2)
-      return seen
+      if (slot.cover) slot.cover(target, given, 2, 1)
+      else slot.paint(target, given, 2)
+      return [slot instanceof Dots, ...seen]
     }
-    expect(recolors('dots')).toEqual([TERMINAL])
-    expect(recolors('rpg')).toEqual([RPG])
-    expect(recolors('smooth')).toEqual([undefined])
+    for (const [style, recolor] of [['smooth', undefined], ['dots', TERMINAL], ['rpg', RPG]] as const) {
+      expect(drawn(style)).toEqual([style !== 'smooth', recolor])
+      expect(drawn(style, true)).toEqual([true, recolor])
+      expect(drawn(style, false)).toEqual([false, recolor])
+    }
   })
 
   it('레이더 음량 막대는 칸을 잘라 그리지 않는다', () => {

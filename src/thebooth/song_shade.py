@@ -8,6 +8,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from thebooth import atomic_file
+from thebooth.screen_layout import FULL, ScreenLayout
 from thebooth.tone import (
     BRIGHTNESS_VERSION,
     DARK,
@@ -43,12 +44,20 @@ def _saved_levels(background: Path, ffmpeg: Path, *, still: bool) -> tuple[float
 
 
 def choose_shade(
-    choice: ToneChoice | None, background: Path | None, ffmpeg: Path | None, *, still: bool = False
+    choice: ToneChoice | None,
+    background: Path | None,
+    ffmpeg: Path | None,
+    *,
+    still: bool = False,
+    layout: ScreenLayout = FULL,
 ) -> Shade:
-    """자막 박스와 계기판의 바탕. 배경 파일이 없는 단색 배경은 어두워서 밝은 바탕을 쓴다."""
+    """자막 박스와 계기판의 바탕. 배경 파일이 없는 단색 배경은 어두워서 밝은 바탕을 쓴다.
+
+    칸을 나눈 레이아웃은 배경이 글자 뒤에 없으므로 맞출 것이 없어 밝은 바탕을 쓴다.
+    """
     if choice != "auto":
         return LIGHT if choice == "light" else DARK
-    if background is None:
+    if background is None or layout.split is not None:
         return LIGHT
     if ffmpeg is None:
         raise ValueError(VIDEO_FFMPEG_MISSING)
