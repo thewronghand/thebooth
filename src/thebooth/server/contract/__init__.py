@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from thebooth.server.contract.common import Ok
 from thebooth.server.contract.editor import (
+    FlattenedNotes,
     LyricsEditorState,
     LyricsText,
     ParsedLyrics,
@@ -82,6 +83,7 @@ RESPONSES: dict[str, object] = {
     "GET /songs/{song_id}/waveform": WaveformRange | Waveform,
     "GET /songs/{song_id}/notes": SongNotes,
     "PUT /songs/{song_id}/notes": SongNotes,
+    "POST /songs/{song_id}/notes/flatten": FlattenedNotes,
     "GET /songs/{song_id}/preview/peak": PreviewPeak,
     "GET /songs/{song_id}/playback/keys": PlaybackKeys,
     "POST /songs/{song_id}/preview/subtitles": PreviewSubtitles,

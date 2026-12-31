@@ -946,7 +946,7 @@ describe('편집기 흐름', () => {
     fire('keydown', { key: 'Escape', shiftKey: false, target: null, preventDefault: () => {} }); await sync()
     expect(expanded()).toBe(false)
   })
-  it('서랍 안 셀렉트의 목록이 열려 있으면 Esc와 Tab은 목록만 쓴다', async () => {
+  it('셀렉트의 목록이나 메뉴가 열려 있으면 Esc와 Tab은 그것만 쓴다', async () => {
     const fire = captureWindow()
     narrow = true; await mount()
     click(button(parent!.tree, '설정')); await sync()
@@ -956,6 +956,8 @@ describe('편집기 흐름', () => {
     const expanded = () => button(parent!.tree, '설정').props['aria-expanded']
     const option = { closest: (selector: string) => selector === '[role="listbox"]' ? {} : null }
     for (const key of ['Tab', 'Escape']) { fire('keydown', { key, shiftKey: false, target: option, preventDefault }); await sync() }
+    const menuItem = { closest: (selector: string) => selector.includes('[role="menu"]') ? {} : null }
+    for (const key of ['Tab', 'Escape']) { fire('keydown', { key, shiftKey: false, target: menuItem, preventDefault }); await sync() }
     expect(preventDefault).not.toHaveBeenCalled(); expect(expanded()).toBe(true)
     fire('keydown', { key: 'Tab', shiftKey: false, target: { closest: () => null }, preventDefault }); await sync()
     expect(preventDefault).toHaveBeenCalledOnce()

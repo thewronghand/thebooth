@@ -204,6 +204,16 @@ class NotesRequest(BaseModel):
     notes: list[Annotated[tuple[float, float, int], Field(strict=False)]] | None
 
 
+class FlattenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    notes: list[Annotated[tuple[float, float, int], Field(strict=False)]]
+    # null이면 곡 전체
+    ranges: list[Annotated[tuple[float, float], Field(strict=False)]] | None
+    strength: Literal["none", "light", "normal", "strong"]
+    # (띄어쓰기를 포함한 줄, 공백이 아닌 글자마다의 시작 시각)
+    lyrics: list[Annotated[tuple[str, list[float]], Field(strict=False)]]
+
+
 class PreviewSubtitlesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
     resolution: Literal["1280x720", "1920x1080"]

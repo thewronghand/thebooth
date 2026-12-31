@@ -1,3 +1,4 @@
+import { dividedEnd } from '../noteGap'
 import type { Drawing, Point, Stage } from './stage'
 import { chance, clamp, mix, noteName, pitchClass, smooth, type Track } from './track'
 
@@ -64,8 +65,10 @@ export function monotype(track: Track): Drawing {
     const y = (midi: number) => s.height * 0.97 - (midi - low + 0.5) * tall
     const x = (at: number) => edge + (t - at) / window * (s.width - edge)
     const sounding = new Set(track.sounding(t).map(([, , midi]) => Math.round(midi)))
-    for (const [start, end, midi] of track.within(t - window, t)) {
-      const [x0, x1, row] = [x(Math.min(end, t)), x(start), y(midi)]
+    for (const tone of track.within(t - window, t)) {
+      const [start, end, midi] = tone
+      const [x1, row] = [x(start), y(midi)]
+      const x0 = -dividedEnd(-x1, -x(Math.min(end, t)), -x(track.repeat(tone)), s.noteGap, s.unit)
       const fade = clamp(1.15 - (t - start) / window)
       const smear = s.g.createLinearGradient(edge, 0, x1, 0)
       smear.addColorStop(0, s.color(-1, 0.14 * fade)); smear.addColorStop(1, s.color(-1, 0))

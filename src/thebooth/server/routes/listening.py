@@ -10,7 +10,8 @@ from fastapi.responses import FileResponse
 
 from thebooth import library, make_options, playback, waveform
 from thebooth.note import Note
-from thebooth.server.requests import KeyPreviewRequest, NotesRequest
+from thebooth.note_ranges import Flattening
+from thebooth.server.requests import FlattenRequest, KeyPreviewRequest, NotesRequest
 from thebooth.server.responses import error, playback_response
 from thebooth.server.state import ServerState
 from thebooth.visualizer.payload import note_rows
@@ -105,6 +106,19 @@ def add_vocal_notes(app: FastAPI, state: ServerState) -> None:
                 return _vocal_notes(song_library.save_notes(song_id, notes))
             except (ValueError, OSError) as exc:
                 return error(str(exc), 400)
+
+    @app.post("/songs/{song_id}/notes/flatten")
+    def flatten_notes(song_id: str, body: FlattenRequest) -> object:
+        request = Flattening(
+            [Note(*row) for row in body.notes], body.ranges, body.strength, body.lyrics
+        )
+        try:
+            notes, picked = song_library.flatten_notes(song_id, request)
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, (library.SongNotFound, library.UnreadableSong)):
+                raise
+            return error(str(exc), 400)
+        return {"notes": note_rows(notes), "picked": picked}
 
 
 def add_playback(app: FastAPI, state: ServerState) -> None:

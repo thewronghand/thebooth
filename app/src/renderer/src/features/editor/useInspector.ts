@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
-import { cycleTab, inListbox } from './editorKeys'
+import { cycleTab, inListbox, inMenu } from './editorKeys'
 
 export type InspectorTab = 'block' | 'lyrics' | 'screen'
 
@@ -28,7 +28,7 @@ export function useDrawerKeys({ drawerMode, drawer, drawerRef, closeDrawer }: In
     if (!drawerMode || !drawer || practicing) return
     drawerRef.current?.focus()
     const escape = (event: KeyboardEvent) => {
-      if (latest.current.modalOpen || latest.current.asking() || inListbox(event.target)) return
+      if (latest.current.modalOpen || latest.current.asking() || inListbox(event.target) || inMenu(event.target)) return
       if (event.key === 'Escape') { closeDrawer(); return }
       if (event.key === 'Tab' && drawerRef.current) cycleTab(event, drawerRef.current)
     }

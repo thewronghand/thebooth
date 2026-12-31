@@ -1,3 +1,4 @@
+import { dividedEnd } from '../noteGap'
 import type { Drawing, Point } from './stage'
 import { clamp, className, mix, noise, pitchClass, smooth, type Tone, type Track } from './track'
 
@@ -87,16 +88,18 @@ export function listeningScore(track: Track): Drawing {
     const y = (midi: number) => mix(s.height * 0.84, s.height * 0.12, track.height(midi))
     for (let step = 0; step <= 4; step++) s.line([0, s.height * (0.12 + step * 0.18)], [s.width, s.height * (0.12 + step * 0.18)], -1, 0.07, 0.5)
     const seen = track.within(t - window, t + window * (s.width - now) / now)
-    seen.forEach(([start, end, midi], index) => {
+    seen.forEach((tone, index) => {
+      const [start, end, midi] = tone
       const [x0, x1, row, deep] = [x(start), x(end), y(midi), track.height(midi) < 0.36]
       const done = start <= t
       const place = deep ? 0.33 : 0.67
       const alpha = done ? 1 : 0.28
       if (deep) {
         const tall = s.unit * 3.4
-        if (done) s.bar(x0, row - tall / 2, Math.max(1, Math.min(x1, now) - x0 - s.unit), tall, place, 0.95)
+        const stop = dividedEnd(x0, x1 - s.unit, x(track.repeat(tone)), s.unit * 0.6 + s.noteGap, 1)
+        if (done) s.bar(x0, row - tall / 2, Math.max(1, Math.min(stop, now - s.unit) - x0), tall, place, 0.95)
         s.g.strokeStyle = s.color(done ? place : -1, alpha); s.g.lineWidth = s.unit * 0.6
-        s.g.strokeRect(x0, row - tall / 2, Math.max(1, x1 - x0 - s.unit), tall)
+        s.g.strokeRect(x0, row - tall / 2, Math.max(1, stop - x0), tall)
         for (let hatch = x0 + s.unit * 2; hatch < x1 - s.unit * 2; hatch += s.unit * 3) if (hatch > now) s.line([hatch, row + tall / 2], [hatch + s.unit * 1.6, row - tall / 2], -1, 0.22, 0.5)
         return
       }

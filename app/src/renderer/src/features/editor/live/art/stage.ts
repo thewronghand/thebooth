@@ -69,6 +69,8 @@ export class Stage {
     return `rgb(${[0, 1, 2].map((channel) => Math.round(dark[channel] + (bright[channel] - dark[channel]) * part)).join(',')})`
   }
 
+  get noteGap(): number { return Math.max(this.unit * 1.3, 1.5) }
+
   get roomy(): boolean { return this.side / this.scale >= ROOMY }
 
   private rgb(place: number): Rgb {

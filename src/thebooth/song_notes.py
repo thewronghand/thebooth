@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from thebooth import cache
+from thebooth import cache, song_timing
 from thebooth.audio import SAMPLE_RATE
 from thebooth.screen_layout import ScreenLayout
 from thebooth.song import Song, require_source
+from thebooth.syllables import TimedLine, syllable_starts
 from thebooth.visualizer.common import Scene, Slots
 from thebooth.visualizer.levels import vocal_levels
 from thebooth.visualizer.sound import (
@@ -26,6 +27,8 @@ from thebooth.visualizer.sound import (
 if TYPE_CHECKING:
     from thebooth.library import Library
     from thebooth.note import Note
+    from thebooth.note_ranges import Flattening
+    from thebooth.pitch_curve import PitchCurve
 
 NO_NOTES = "음표 결과가 없습니다. 먼저 만들기를 하세요."
 # 손으로 고친 음표. 자동 결과(notes.json)와 따로 두어 다시 만들어도 남는다.
@@ -71,13 +74,22 @@ def saved_notes(lib: Library, song: Song) -> list[Note] | None:
     return notes_file(lib, song)[1]
 
 
-def _auto_notes(lib: Library, song: Song) -> list[Note] | None:
+def _auto_file(lib: Library, song: Song) -> tuple[Path, str] | None:
+    """자동 음표 파일과 그 안에 적힌 키."""
     key = song.results.notes
     if key is None:
         return None
-    return cache.load_melody_file(
-        lib.folder(song.id) / "notes.json", f"{key['extractor_key']}-v{key['version']}"
-    )
+    return lib.folder(song.id) / "notes.json", f"{key['extractor_key']}-v{key['version']}"
+
+
+def _auto_notes(lib: Library, song: Song) -> list[Note] | None:
+    saved = _auto_file(lib, song)
+    return None if saved is None else cache.load_melody_file(*saved)
+
+
+def _curve(lib: Library, song: Song) -> PitchCurve | None:
+    saved = _auto_file(lib, song)
+    return None if saved is None else cache.load_curve_file(*saved)
 
 
 def notes_file(lib: Library, song: Song) -> tuple[Path, list[Note] | None]:
@@ -180,6 +192,53 @@ def vocal_notes(lib: Library, song_id: str) -> VocalNotes:
         return VocalNotes(notes, auto)
 
 
+def _limit(lib: Library, song: Song, *known: list[Note]) -> float:
+    """음표가 끝날 수 있는 가장 늦은 시각.
+
+    자동 음표의 끝은 분석 창 때문에 곡 끝을 조금 넘을 수 있어 `known`의 끝까지는 받는다.
+    """
+    stems = cache.stem_headers(lib.folder(song.id) / "stems")
+    if stems is None:
+        raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
+    return max([stems[0][0][-1] / SAMPLE_RATE, *(rows[-1].end for rows in known if rows)])
+
+
+def follow_lyrics(lib: Library, song_id: str) -> None:
+    """자동 음표를 지금 가사 타이밍의 음절에 맞춰 나눈다. 맞는 정렬이 없으면 음절 없이 정리한다."""
+    from thebooth import melody
+
+    with lib.lock:
+        song = lib.read(song_id)
+        saved, curve = _auto_file(lib, song), _curve(lib, song)
+        if saved is None or curve is None:
+            return
+        lines: list[TimedLine] = []
+        if lib.status(song, check_audio=False, check_notes=False)["alignment"] == "ready":
+            rows = song_timing.timing_blocks(
+                lib, song_id, allow_unplaceable=True, check_notes=False
+            )
+            lines = [(row["text"], [char["start"] for char in row["chars"]]) for row in rows]
+        notes = melody.to_notes(curve.track, curve.syllable_frames(syllable_starts(lines)))
+        if notes != _auto_notes(lib, song):
+            cache.save_melody_file(*saved, notes, curve)
+
+
+def flatten_notes(lib: Library, song_id: str, request: Flattening) -> tuple[list[Note], list[int]]:
+    """평탄화 전 음높이에서 다시 계산한 음표와 새로 나온 음의 번호. 저장하지 않는다."""
+    from thebooth import note_ranges
+
+    with lib.lock:
+        song = lib.read(song_id)
+        saved, curve = vocal_notes(lib, song_id), _curve(lib, song)
+        if curve is None:
+            raise ValueError(NO_NOTES)
+        limit = _limit(lib, song, saved.auto, saved.notes, request.notes)
+    _check_edited_notes(request.notes, limit)
+    notes, picked = note_ranges.flatten(curve, request)
+    _check_edited_notes(notes, max(limit, len(curve.f0) * curve.track.hop_seconds))
+    return notes, picked
+
+
 def save_notes(lib: Library, song_id: str, notes: list[Note] | None) -> VocalNotes:
     """손으로 고친 음표를 저장한다. None이거나 자동 결과와 같으면 고친 것을 지운다."""
     with lib.lock:
@@ -189,13 +248,7 @@ def save_notes(lib: Library, song_id: str, notes: list[Note] | None) -> VocalNot
         if notes is None or notes == auto:
             path.unlink(missing_ok=True)
             return VocalNotes(auto, auto)
-        stems = cache.stem_headers(lib.folder(song_id) / "stems")
-        if stems is None:
-            raise ValueError("보컬 분리 결과를 읽을 수 없습니다.")
-        # 자동 음표의 끝은 분석 창 때문에 곡 끝을 조금 넘을 수 있다. 자동 결과와 이미
-        # 저장한 음표의 끝까지는 받는다.
-        ends = [rows[-1].end for rows in (auto, saved.notes) if rows]
-        limit = max([stems[0][0][-1] / SAMPLE_RATE, *ends])
-        _check_edited_notes(notes, limit)
-        cache.save_melody_file(path, _note_edits_key(lib.read(song_id)), notes)
+        song = lib.read(song_id)
+        _check_edited_notes(notes, _limit(lib, song, auto, saved.notes))
+        cache.save_melody_file(path, _note_edits_key(song), notes)
         return VocalNotes(notes, auto)
