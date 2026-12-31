@@ -109,7 +109,9 @@ describe('동의 질문', () => {
       pushUsage(unanswered); await view.flush(); await wait()
       expect(shownTitle()).toBe('사용 통계를 보낼까요?')
       expect(words(modal().props.children as ReactNode)).toEqual([
-        '몇 명이 쓰는지 알고 싶어요 🥺',
+        '버전별 사용 현황과 오류의 영향 범위를 파악하기 위해 익명 통계를 수집합니다.',
+        '그리고 몇 명이 쓰는지 알고 싶어요 🥺',
+        '누군가 제가 만든 앱을 쓰고 있다는 사실만으로도 큰 힘이 돼요! 💪',
         '앱을 켠 시각, 앱 버전, 무작위로 만든 번호를 Sentry로 보내요',
         '오류 정보 보내기를 켜 두었다면, 오류에도 이 번호를 함께 보내요',
         '곡, 가수, 가사, 파일 정보는 보내지 않아요',
