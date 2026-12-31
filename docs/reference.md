@@ -324,7 +324,7 @@ Windows에서는 `nvidia-smi`가 5초 안에 보고한 CUDA 지원 버전이 13.
 CPU를 고른 기록이 없으면 그 전에 `nvidia-smi`로 카드의 연산 버전(compute capability)을 읽는다. 모든 카드가
 7.5보다 낮으면 CUDA 13.2 torch가 지원하지 않는 카드로 보고 CPU torch를 설치한다. 준비 화면의 [다시 시도]에서
 NVIDIA GPU를 골라도 같다. 이미 받은 CUDA 13.2 torch가 지금 앱의 `uv.lock`과 맞으면 다시 받지 않고 계산 장치만
-CPU로 바꾼 뒤 한 번 알린다. 환경 설정에서 NVIDIA GPU로 바꾸는 요청은 거부한다. 연산 버전을 읽지 못하면 막지 않는다.
+CPU로 바꾼 뒤 한 번 알린다(앱 업데이트에 맞춰 다시 구성하다 실패했으면 CPU torch로 준비한다). 환경 설정에서 NVIDIA GPU로 바꾸는 요청은 거부한다. 연산 버전을 읽지 못하면 막지 않는다.
 `pyproject.toml`의 torch 버전을 올릴 때는 7.5 기준(`app/src/main/gpuSupport.ts`)을 다시 확인한다.
 macOS는 기본 PyPI torch를 사용한다.
 Windows 실기에서 설치, 실행 환경 구성(`cpu`·`cu132`), CUDA 인식, 모델 받기, 분리·음표 만들기를 확인했다.

@@ -141,6 +141,16 @@ if [ "$1" = "--query-gpu=name,compute_cap" ] && [ "$2" = "--format=csv,noheader"
     expect((await lines('syncs')).map((line) => line.endsWith('--extra cpu'))).toEqual([true])
   })
 
+  it('CPU로 바꾼 PC가 CPU용 설치로 넘어간 뒤 지원하는 카드로 바꾸면 GPU로 계산한다', async () => {
+    await installGpu(); await unsupported(); await start()
+    expect(readDevice(root())).toBe('cpu')
+    await changeApp('uv.lock')
+    expect((await start()).getState()).toMatchObject({ variant: 'cpu' })
+    await gpu('echo "NVIDIA GeForce RTX 3060, 8.6"')
+    expect((await start()).getState()).toMatchObject({ variant: 'cu132' })
+    expect(readDevice(root())).toBe('auto')
+  })
+
   it.each([undefined, 'cu132'] as const)('업데이트에 실패한 뒤 다시 시도하면(고른 값 %s) CPU용으로 준비하고 이유를 싣는다', async (choice) => {
     await installGpu(); await unsupported(); await changeApp('fake_thebooth.py')
     await writeFile(join(temporary, 'sync-fails'), '')

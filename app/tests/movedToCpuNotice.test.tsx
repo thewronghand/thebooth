@@ -40,6 +40,11 @@ it('CPU로 바꿨으면 카드 이름과 함께 한 번만 알리고, 같은 상
   expect(mocks.toast.mock.calls[0][0]).toMatchObject({ message: 'NVIDIA GeForce GTX 1060 그래픽카드는 GPU 처리를 지원하지 않아 CPU로 바꿨어요.' })
 })
 
+it('GPU로 되돌린 뒤에는 알리지 않는다', async () => {
+  await receive({ ...moved, device: undefined })
+  expect(mocks.toast).not.toHaveBeenCalled()
+})
+
 it('연습 중에는 미루고 끝난 뒤 알린다', async () => {
   practicing = true
   await receive(moved)

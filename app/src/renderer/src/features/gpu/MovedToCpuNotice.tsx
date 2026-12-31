@@ -6,7 +6,7 @@ import { practicing, TURN_CHECK_MS } from './turn'
 
 export function MovedToCpuNotice() {
   const runtime = useRuntime()
-  const card = runtime.status === 'ready' ? runtime.movedToCpu ?? null : null
+  const card = runtime.status === 'ready' && runtime.device === 'cpu' ? runtime.movedToCpu ?? null : null
   const [seen, setSeen] = useState<string | null>(null)
   const [waiting, setWaiting] = useState<string | null>(null)
   if (card !== seen) { setSeen(card); setWaiting(card) }

@@ -298,7 +298,10 @@ export class RuntimeManager {
     const unsupportedGpu = chosen === 'cpu' ? null : await this.findUnsupportedGpu(signal)
     if (unsupportedGpu !== null) {
       if (chosen) await rm(choicePath, { force: true })
-      if (!keepGpuInstall) return { variant: 'cpu', unsupportedGpu }
+      if (!keepGpuInstall) {
+        if (device === 'cpu') await saveDevice(this.paths.root, 'auto')
+        return { variant: 'cpu', unsupportedGpu }
+      }
       return { variant: 'cu132', movedToCpu: device === 'auto' ? unsupportedGpu : undefined }
     }
     const variant = await chosenWindowsVariant(keptWindowsVariant(choice, previous, device), () => this.probeNvidia(signal), previous)
