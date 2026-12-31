@@ -156,4 +156,15 @@ describe('여러 질문', () => {
     await ask(event)
     expect(shown()).toBe('오류')
   })
+
+  it('앞 질문을 닫은 뒤에 난 저장 실패는 다음 질문 창에 보이지 않는다', async () => {
+    let fail = () => {}
+    const slow = { ...question('느린 질문', false), answer: () => new Promise((_resolve, reject) => { fail = () => reject(new Error('저장 실패')) }) }
+    await ask(slow, question('다음', false))
+    ;(findElement(modal()!.props.footer as ReactNode, (item) => item.props.children === '예')!.props.onClick as () => void)()
+    ;(modal()!.props.onClose as () => void)(); await view.flush(); await wait()
+    expect(shown()).toBe('다음')
+    fail(); await wait()
+    expect(findElement(modal()!.props.children as ReactNode, (item) => item.props.role === 'alert')).toBeUndefined()
+  })
 })

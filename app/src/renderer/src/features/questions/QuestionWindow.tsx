@@ -19,7 +19,7 @@ export function QuestionWindow({ questions }: { questions: AppQuestion[] }) {
   const [shown, setShown] = useState<AppQuestion | null>(null)
   const [closedIds, setClosedIds] = useState<string[]>([])
   const [launchAsked, setLaunchAsked] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [failedId, setFailedId] = useState<string | null>(null)
   const bodyId = useId()
   const waiting = questions.filter(({ id }) => !closedIds.includes(id))
   const open = shown !== null && waiting.some(({ id }) => id === shown.id)
@@ -27,13 +27,13 @@ export function QuestionWindow({ questions }: { questions: AppQuestion[] }) {
   useInterval(() => {
     if (!next || document.querySelector(BUSY)) return
     setShown(next)
-    setFailed(false)
+    setFailedId(null)
     if (next.atLaunch) setLaunchAsked(true)
   }, next ? TURN_CHECK_MS : null)
   if (!shown) return null
   const answer = (on: boolean) => {
-    setFailed(false)
-    void shown.answer(on).catch(() => setFailed(true))
+    setFailedId(null)
+    void shown.answer(on).catch(() => setFailedId(shown.id))
   }
   return <Modal open={open} onClose={() => setClosedIds((ids) => [...ids, shown.id])} title={shown.title} widthPx={480} describedBy={bodyId}
     footer={<div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-4">
@@ -42,7 +42,7 @@ export function QuestionWindow({ questions }: { questions: AppQuestion[] }) {
     </div>}>
     <div id={bodyId} className="space-y-4 px-5 pb-5 text-sm">
       {shown.body}
-      {failed && <p role="alert" className="text-rose-700">설정을 저장하지 못했습니다. 다시 시도해 주세요.</p>}
+      {failedId === shown.id && <p role="alert" className="text-rose-700">설정을 저장하지 못했습니다. 다시 시도해 주세요.</p>}
     </div>
   </Modal>
 }
