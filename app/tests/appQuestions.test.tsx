@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppQuestions } from '@/features/questions/AppQuestions'
 import { QuestionWindow, type AppQuestion } from '@/features/questions/QuestionWindow'
+import { UsageSharingSetting } from '@/features/usage/UsageSharingSetting'
 import type { ErrorSharing } from '@shared/errorReport'
 import type { UsageSharing } from '@shared/usageSharing'
 import { findElement, HookHarness } from './hookHarness'
@@ -213,4 +214,17 @@ describe('여러 질문', () => {
     fail(); await wait()
     expect(findElement(modal()!.props.children as ReactNode, (item) => item.props.role === 'alert')).toBeUndefined()
   })
+})
+
+it('사용 통계 스위치는 지금 답을 보이고, 바꾸면 저장하며, 저장하지 못하면 알린다', async () => {
+  const view = new HookHarness(() => UsageSharingSetting())
+  await view.flush()
+  expect(view.tree).toBeNull()
+  pushUsage({ available: true, consent: 'on' }); await view.flush()
+  const toggle = () => findElement(view.tree, (item) => 'onCheckedChange' in item.props)!.props
+  expect(toggle().checked).toBe(true)
+  bridge.setUsageSharing.mockRejectedValueOnce(new Error('저장 실패'))
+  ;(toggle().onCheckedChange as (on: boolean) => void)(false)
+  await vi.waitFor(async () => { await view.flush(); expect(findElement(view.tree, (item) => item.props.role === 'alert')).toBeDefined() })
+  expect(bridge.setUsageSharing).toHaveBeenCalledExactlyOnceWith(false)
 })

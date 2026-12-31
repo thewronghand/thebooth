@@ -1085,7 +1085,18 @@ describe('오류 기록 IPC', () => {
     expect(sendLaunch).toHaveBeenCalledOnce()
     await handlers.get('errors:set-sharing')!(event, true)
     handlers.get('errors:report')!(event, report)
-    await vi.waitFor(() => { expect(sendReport).toHaveBeenCalledWith(report, sendLaunch.mock.calls[0][0]) })
+    const userId: unknown = sendLaunch.mock.calls[0][0]
+    await vi.waitFor(() => { expect(sendReport).toHaveBeenCalledWith(report, userId) })
+
+    const second = await createHarness({ userData: userDataFolders[0] })
+    await vi.waitFor(() => { expect(second.sendLaunch).toHaveBeenCalledExactlyOnceWith(userId) })
+    await second.handlers.get('usage:set-sharing')!(second.event, false)
+    second.handlers.get('errors:report')!(second.event, report)
+    await vi.waitFor(() => { expect(second.sendReport).toHaveBeenCalledExactlyOnceWith(report, null) })
+
+    const third = await createHarness({ userData: userDataFolders[0] })
+    expect(await third.handlers.get('usage:get-sharing')!(third.event)).toEqual({ available: true, consent: 'off' })
+    expect(third.sendLaunch).not.toHaveBeenCalled()
   })
 
   it('의견 보내기는 버전과 OS만 채우고, 오류 화면에서 열 때만 오류 정보를 넣는다', async () => {
