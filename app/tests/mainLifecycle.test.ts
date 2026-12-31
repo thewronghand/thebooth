@@ -1062,7 +1062,7 @@ describe('오류 기록 IPC', () => {
     expect(() => send({ sender: {}, senderFrame: {} }, report)).toThrow('허용되지 않은')
     expect(() => send(event, { ...report, source: 'main' })).toThrow('오류 보고 형식')
     send(event, report)
-    await vi.waitFor(() => { expect(messages).toContainEqual({ channel: 'errors:sharing', state: { available: true, consent: null, asking: true } }) })
+    await vi.waitFor(() => { expect(messages).toContainEqual({ channel: 'errors:sharing', state: { available: true, consent: null, asking: 'first' } }) })
     expect(sendReport).not.toHaveBeenCalled()
     await expect(handlers.get('errors:set-sharing')!(event, 'yes')).rejects.toThrow('설정')
     await handlers.get('errors:set-sharing')!(event, true)

@@ -3,8 +3,8 @@ import { reportText, type ErrorReport } from './errorReport'
 const MAX_REPEATS = 5
 const MAX_KEPT = 10
 
-export function fingerprint({ source, kind, code, note, frames }: ErrorReport): string {
-  return JSON.stringify([source, kind, code, note, frames[0] ?? null])
+export function fingerprint({ source, kind, code, note, frames, gpu }: ErrorReport): string {
+  return JSON.stringify([source, kind, code, note, frames[0] ?? null, gpu?.code ?? null])
 }
 
 export class RecentErrors {
