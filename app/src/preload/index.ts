@@ -16,6 +16,7 @@ const api: TheboothApi = {
   cancelRuntime: () => ipcRenderer.invoke('runtime:cancel'),
   rebuildRuntime: () => ipcRenderer.invoke('runtime:rebuild'),
   reconfigureRuntime: (variant) => ipcRenderer.invoke('runtime:reconfigure', variant),
+  changeRuntimeDevice: (device) => ipcRenderer.invoke('runtime:device', device),
   getSidecar: () => ipcRenderer.invoke('sidecar:get'),
   onSidecar(callback) {
     const listener = (_event: Electron.IpcRendererEvent, state: SidecarState) => callback(state)
@@ -23,6 +24,7 @@ const api: TheboothApi = {
     return () => ipcRenderer.removeListener('sidecar:state', listener)
   },
   restartSidecar: () => ipcRenderer.invoke('sidecar:restart'),
+  recoverSidecar: (baseUrl) => ipcRenderer.invoke('sidecar:recover', baseUrl),
   getUpdate: () => ipcRenderer.invoke('update:get'),
   onUpdate(callback) {
     const listener = (_event: Electron.IpcRendererEvent, state: UpdateState) => callback(state)

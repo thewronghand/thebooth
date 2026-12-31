@@ -172,6 +172,9 @@ CPU 정렬은 오래 걸릴 수 있으며 같은 음원·분리 모델·가사·
 `보조 파일 2번째 단위에 가사 파일에 없는 글자가 있음(가사 3번째 줄 부근)`처럼 표시한다.
 단위 사이의 빈 줄을 빼먹으면 형식 오류가 날 수 있다.
 
+모델 계산은 NVIDIA GPU나 Apple Silicon GPU가 있으면 GPU로 한다. `THEBOOTH_DEVICE=cpu`를 주면
+설치를 바꾸지 않고 CPU로만 계산한다(Windows 앱에서는 환경 설정의 「실행 환경」에서 고른다).
+
 ffmpeg는 PATH에서 자동 탐색하지 않는다. macOS arm64 또는 Windows x64에서 위 manifest 도구를
 설치한다. 다른 빌드를 직접 지정하려면 `THEBOOTH_FFMPEG`를 쓸 수 있다(PowerShell 예):
 

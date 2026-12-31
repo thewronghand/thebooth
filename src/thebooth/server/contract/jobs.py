@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal, NotRequired, TypedDict
 
 from thebooth.alignment_report import BlockResult, FailedGroup, Restart, Suspect
+from thebooth.gpu_failure import GpuFailure as GpuFailure
 from thebooth.jobs import JobStatus
 from thebooth.recording import RecordedPitch as RecordedPitch
 from thebooth.server.contract.common import UNUSED, Gender, MrMethod
@@ -123,7 +124,7 @@ class JobSnapshot(TypedDict):
     message: str | None
     result: JobResult | None
     error: str | None
-    detail: AlignmentIssues | None
+    detail: AlignmentIssues | GpuFailure | None
     cancel_requested: bool
     partial: dict[str, str] | None
 

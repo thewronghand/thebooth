@@ -18,6 +18,7 @@ export type RuntimeVariant = 'default' | 'cpu' | 'cu132'
 export function runtimeVariantChoices(platform: string): RuntimeVariant[] {
   return platform === 'win32' ? ['cu132', 'cpu'] : ['default']
 }
+export type RuntimeDevice = 'auto' | 'cpu'
 export type RuntimeSyncReason = 'initial' | 'update' | 'rebuild'
 export type RuntimeReconfigureRefusal = 'busy' | 'jobs-unknown' | 'in-progress'
 export type RuntimeReconfigureResult = { ok: true } | { ok: false; reason: RuntimeReconfigureRefusal }
@@ -25,7 +26,7 @@ export type RuntimeReconfigureResult = { ok: true } | { ok: false; reason: Runti
 export type RuntimeState =
   | { status: 'checking'; startedAt: number }
   | { status: 'syncing'; startedAt: number; stage: 'resetting' | 'copying' | 'installing'; variant: RuntimeVariant; reason: RuntimeSyncReason; logs: string[]; stalled?: boolean }
-  | { status: 'ready'; variant: RuntimeVariant | 'development' }
+  | { status: 'ready'; variant: RuntimeVariant | 'development'; device?: 'cpu' }
   | { status: 'failed'; message: string; logs: string[]; variant?: RuntimeVariant }
   | { status: 'cancelled'; variant?: RuntimeVariant }
 
@@ -92,9 +93,11 @@ export interface TheboothApi {
   cancelRuntime(): Promise<void>
   rebuildRuntime(): Promise<void>
   reconfigureRuntime(variant: RuntimeVariant): Promise<RuntimeReconfigureResult>
+  changeRuntimeDevice(device: RuntimeDevice): Promise<RuntimeReconfigureResult>
   getSidecar(): Promise<SidecarState>
   onSidecar(callback: (state: SidecarState) => void): () => void
   restartSidecar(): Promise<void>
+  recoverSidecar(baseUrl: string): Promise<RuntimeReconfigureResult>
   getUpdate(): Promise<UpdateState>
   onUpdate(callback: (state: UpdateState) => void): () => void
   checkUpdate(): Promise<void>

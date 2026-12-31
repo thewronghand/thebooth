@@ -5,12 +5,13 @@ import { useLatestRef } from '@/hooks/useLatestRef'
 import { ApiError, errorMessage, type Api, type ExportRequest, type JobSnapshot, type Song, type Variant } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
 import { timeout } from '@/lib/scheduler'
+import { FinishedJobs } from './finishedJobs'
 import { currentJobId } from './songLogic'
 
-function snapshotOf(jobId: string | null, state: JobEventsState, lastJob: JobSnapshot | null | undefined, lastProxyJob: JobSnapshot | null | undefined): JobSnapshot | null {
+function viewOf(jobId: string | null, state: JobEventsState, lastJob: JobSnapshot | null | undefined, lastProxyJob: JobSnapshot | null | undefined): JobEventsState {
   const streamed = state.snapshot?.id === jobId ? state.snapshot : null
   const last = lastJob?.id === jobId ? lastJob : lastProxyJob?.id === jobId ? lastProxyJob : null
-  return last && isTerminal(last.status) ? last : streamed ?? last
+  return last && isTerminal(last.status) ? { ...state, snapshot: last, error: null } : { ...state, snapshot: streamed ?? last }
 }
 
 export function useSongController(api: Api, id: string, onSong?: (song: Song | null) => void) {
@@ -19,11 +20,14 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
   const live = useRef(false)
   const songRef = useRef<Song | null>(null)
   const current = useCallback(() => songRef.current, [])
-  const setSongState = useCallback((value: Song | null) => {
+  const [finished] = useState(() => new FinishedJobs())
+  const setSongState = useCallback((loaded: Song | null) => {
+    const value = loaded && finished.restore(api, loaded)
     songRef.current = value
     setSongValue(value)
     if (live.current) notify.current?.(value)
-  }, [notify])
+    return value
+  }, [api, finished, notify])
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [requested, setRequested] = useState<string | null>(null)
@@ -35,9 +39,10 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
   const setSong = useCallback((value: Song) => { revision.current += 1; setSongState(value) }, [setSongState])
   const refresh = useCallback((): Promise<Song | null> => {
     const sequence = ++revision.current
-    return api.getSong(id).then((value) => {
+    return api.getSong(id).then((loaded) => {
       if (sequence !== revision.current) return null
-      setSongState(value); setError(null)
+      const value = setSongState(loaded) ?? loaded
+      setError(null)
       setRequested((current) => current && (value.job?.job_id === current || value.last_job?.id === current || value.last_proxy_job?.id === current) ? null : current)
       return value
     }).catch((reason: unknown) => {
@@ -57,13 +62,14 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
   const lastJob = song?.last_job
   const lastProxyJob = song?.last_proxy_job
   const refreshWhenFinished = useCallback((state: JobEventsState) => {
-    const snapshot = snapshotOf(jobId, state, lastJob, lastProxyJob)
+    const { snapshot } = viewOf(jobId, state, lastJob, lastProxyJob)
     if (!snapshot || snapshot.id !== jobId || !isTerminal(snapshot.status) || completed.current.has(snapshot.id)) return
     completed.current.add(snapshot.id)
+    finished.remember(api, snapshot)
     void refresh()
-  }, [jobId, lastJob, lastProxyJob, refresh])
-  const job = useJob(jobId, refreshWhenFinished)
-  const snapshot = snapshotOf(jobId, job, lastJob, lastProxyJob)
+  }, [api, finished, jobId, lastJob, lastProxyJob, refresh])
+  const job = viewOf(jobId, useJob(jobId, refreshWhenFinished), lastJob, lastProxyJob)
+  const { snapshot } = job
   const activeJobId = song?.job?.job_id
   useAbortableEffect((signal) => {
     if (!activeJobId) return
@@ -100,5 +106,5 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
     try { await api.cancelJob(jobToCancel) }
     catch (reason) { setError(errorMessage(reason, '취소를 요청하지 못했습니다.')) }
   }, [api, jobId])
-  return { song, current, setSong, error, setError, pending, jobId, job: { ...job, snapshot }, snapshot, jobKind: snapshot?.kind ?? song?.job?.kind ?? requestedKind, variants: variants ?? song?.export_defaults?.variants ?? [], refresh, update, start, startProxy, cancel }
+  return { song, current, setSong, error, setError, pending, jobId, job, snapshot, jobKind: snapshot?.kind ?? song?.job?.kind ?? requestedKind, variants: variants ?? song?.export_defaults?.variants ?? [], refresh, update, start, startProxy, cancel }
 }

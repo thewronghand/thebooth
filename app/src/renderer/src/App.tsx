@@ -40,7 +40,7 @@ export default function App() {
   const gate = useFolderGate(engine, session, view.showSongs)
   const leave = useLeaveFlow({ session, settings: { open: settingsOpen, setOpen: setSettingsOpen }, onSettled: openWaiting })
   const opening = useProjectOpening({ engine, session, gate, leave, onOpened: closeSettings })
-  const { api } = engine
+  const { api, lastApi } = engine
   const { error } = opening
   const drop = useFileDrop(opening, gate, view.showSongs && !settingsOpen && !session.songId && api !== null)
   useWindowState(session)
@@ -58,7 +58,7 @@ export default function App() {
   const showGeneral = () => showSettings('general')
   const showEnvironment = () => showSettings('environment')
   const settingsShown = settingsOpen && view.showSongs
-  const editorVisible = view.showSongs && !settingsOpen
+  const editorVisible = view.showSongs && !settingsOpen && api !== null
   const screen = appScreen(runtime, sidecar, session.songId !== null)
   const layout = windowLayoutOf(screen, runtime, sidecar, { folderGate: gate.shown, foldersDecided: gate.decided, revealed, settingsOpen: settingsShown })
   if (layout !== 'splash' && !revealed) setRevealed(true)
@@ -106,7 +106,7 @@ export default function App() {
       {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
       {settingsModal}
       {errorAlert}
-      {api && session.songId && <div hidden={!editorVisible}><EditorContainer key={session.editorKey} api={api} id={session.songId} visible={editorVisible} firstMakes={opening.firstMakes} registerLeaveGuard={session.registerLeaveGuard} registerProject={session.registerProject} onSaveProject={() => void leave.saveProject(false)} onProjectStatus={session.changeStatus} onBack={opening.leaveEditor} onPrepare={showEnvironment} /></div>}
+      {lastApi && session.songId && <div hidden={!editorVisible}><EditorContainer key={session.editorKey} api={lastApi} id={session.songId} visible={editorVisible} firstMakes={opening.firstMakes} registerLeaveGuard={session.registerLeaveGuard} registerProject={session.registerProject} onSaveProject={() => void leave.saveProject(false)} onProjectStatus={session.changeStatus} onBack={opening.leaveEditor} onPrepare={showEnvironment} /></div>}
       {view.showSongs && !api && <div className="mt-8"><Button size="small" variant="secondary" appearance="outlined" onClick={showEnvironment}>환경 설정</Button></div>}
     </main>
   </div>

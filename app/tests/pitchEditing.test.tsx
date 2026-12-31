@@ -4,6 +4,7 @@ import { Modal } from '@thewrong/ui'
 import { ApiError, type Api, type Song, type SongNotes, type TimingBlock, type VocalNote } from '@/lib/api'
 import { findElement, HookHarness } from './hookHarness'
 
+vi.mock('@/components/useParked', () => ({ useParked: () => ({ keep: () => null, show: (content: ReactNode, hidden = false) => <div hidden={hidden}>{content}</div> }) }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 const mixer = vi.hoisted(() => ({ playKey: 3, pause: () => {}, controls: { vocals: { enabled: true }, mr: { enabled: true }, original: { enabled: false } } }))
 vi.mock('@/features/editor/useMixer', () => ({ useMixer: () => ({ clock: { current: null }, mixer }) }))

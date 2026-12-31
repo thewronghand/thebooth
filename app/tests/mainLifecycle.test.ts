@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { deletedSongPath } from '@main/dataPaths'
+import { dataRoot, deletedSongPath } from '@main/dataPaths'
 import { ROUNDING_SLACK } from '@main/windowLayout'
 import type { ErrorReport } from '@shared/errorReport'
 import type { RuntimeState, SidecarState } from '@shared/ipc'
@@ -49,7 +49,7 @@ async function createHarness(options: { quitBeforeReady?: boolean; crashBeforeRe
     finishStop: () => void = () => {}
     stop = vi.fn(() => new Promise<void>((resolve) => { this.finishStop = resolve }))
     restart = vi.fn(async () => {})
-    constructor(private readonly options: { onState: (state: SidecarState) => void }) { engines.push(this) }
+    constructor(readonly options: { onState: (state: SidecarState) => void; device?: () => string }) { engines.push(this) }
     getState(): SidecarState { return this.state }
     emit(state: SidecarState): void { this.state = state; this.options.onState(state) }
   }
@@ -385,6 +385,74 @@ describe('환경 설정의 실행 환경 재구성·외부 링크 IPC', () => {
     }
     await expect(open({ sender: {}, senderFrame: {} }, 'https://example.com')).rejects.toThrow('허용되지 않은')
     expect(openExternal).toHaveBeenCalledOnce()
+  })
+})
+
+describe('처리 장치 바꾸기와 엔진 자동 재시작 IPC', () => {
+  const jobs = (...statuses: string[]) => vi.fn(async () => new Response(JSON.stringify(statuses.map((status, index) => ({ id: String(index), status })))))
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it('CPU를 고르면 저장하고 엔진만 다시 시작하며, 앱을 다시 켜도 유지하고, 되돌리면 자동으로 돌아간다', async () => {
+    const first = await createHarness()
+    expect(first.engines[0].options.device?.()).toBe('auto')
+    first.engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
+    vi.stubGlobal('fetch', jobs('done'))
+    first.messages.splice(0)
+    await expect(first.handlers.get('runtime:device')!(first.event, 'cpu')).resolves.toEqual({ ok: true })
+    expect(first.engines[0].restart).toHaveBeenCalledTimes(2)
+    expect(first.engines[0].options.device?.()).toBe('cpu')
+    expect(first.messages).toEqual([{ channel: 'runtime:state', state: { status: 'ready', variant: 'default', device: 'cpu' } }])
+    expect(first.runtimeStart).toHaveBeenCalledOnce()
+    expect(first.chooseVariant).not.toHaveBeenCalled()
+
+    const second = await createHarness({ userData: userDataFolders[0] })
+    expect(second.engines[0].options.device?.()).toBe('cpu')
+    expect(await second.handlers.get('runtime:get')!(second.event)).toMatchObject({ status: 'ready', device: 'cpu' })
+    await second.handlers.get('runtime:device')!(second.event, 'auto')
+    expect(second.engines[0].options.device?.()).toBe('auto')
+    expect(await second.handlers.get('runtime:get')!(second.event)).toEqual({ status: 'ready', variant: 'default' })
+  })
+
+  it('진행 중인 작업이 있으면 저장도 재시작도 하지 않는다', async () => {
+    const { engines, event, handlers } = await createHarness()
+    engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
+    vi.stubGlobal('fetch', jobs('running'))
+    await expect(handlers.get('runtime:device')!(event, 'cpu')).resolves.toEqual({ ok: false, reason: 'busy' })
+    await expect(handlers.get('runtime:device')!(event, 'npu')).rejects.toThrow('지원하지 않는 처리 장치')
+    await expect(handlers.get('runtime:device')!({ sender: {}, senderFrame: {} }, 'cpu')).rejects.toThrow('허용되지 않은')
+    expect(engines[0].restart).toHaveBeenCalledOnce()
+    expect(engines[0].options.device?.()).toBe('auto')
+  })
+
+  it('저장하지 못하면 엔진을 건드리지 않고 오류를 낸다', async () => {
+    const { engines, event, handlers, messages } = await createHarness()
+    const data = dataRoot(process.platform, process.env, '/tmp')
+    await mkdir(data, { recursive: true })
+    await rm(join(data, 'runtime'), { recursive: true, force: true })
+    await writeFile(join(data, 'runtime'), '')
+    messages.splice(0)
+    await expect(handlers.get('runtime:device')!(event, 'cpu')).rejects.toThrow()
+    expect(engines[0].restart).toHaveBeenCalledOnce()
+    expect(messages).toEqual([])
+  })
+
+  it('자동 재시작은 그 엔진이 아직 떠 있고 남은 작업이 없을 때 한 번만 한다', async () => {
+    const { engines, event, handlers } = await createHarness()
+    const recover = handlers.get('sidecar:recover')!
+    engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:1', token: 'old' }
+    vi.stubGlobal('fetch', jobs('failed', 'queued'))
+    await expect(recover(event, 'http://127.0.0.1:1')).resolves.toEqual({ ok: false, reason: 'busy' })
+    expect(engines[0].restart).toHaveBeenCalledOnce()
+    vi.stubGlobal('fetch', jobs('failed'))
+    const running = recover(event, 'http://127.0.0.1:1')
+    await expect(handlers.get('runtime:device')!(event, 'cpu')).resolves.toEqual({ ok: false, reason: 'in-progress' })
+    await expect(running).resolves.toEqual({ ok: true })
+    expect(engines[0].restart).toHaveBeenCalledTimes(2)
+    engines[0].state = { status: 'ready', baseUrl: 'http://127.0.0.1:2', token: 'new' }
+    await expect(recover(event, 'http://127.0.0.1:1')).resolves.toEqual({ ok: true })
+    engines[0].state = { status: 'starting' }
+    await expect(recover(event, 'http://127.0.0.1:1')).resolves.toEqual({ ok: true })
+    expect(engines[0].restart).toHaveBeenCalledTimes(2)
   })
 })
 

@@ -19,7 +19,7 @@ import { IconAction } from '@/features/songs/IconAction'
 import { PhoneResult } from '@/phone/recording/PhoneResult'
 
 const file = { title: '종이배', artist: null } as PracticeFile
-const recording: KeptRecording = { id: 'one', songId: 'a', takes: [], frames: 0, cut: false, exported: null, exporting: false }
+const recording: KeptRecording = { id: 'one', songId: 'a', takes: [], frames: 0, cut: false, exported: null, exporting: false, scoreError: null }
 let screen: HookHarness
 
 const flush = async () => { for (let i = 0; i < 4; i += 1) { await new Promise((resolve) => setTimeout(resolve, 0)); await screen.flush() } }

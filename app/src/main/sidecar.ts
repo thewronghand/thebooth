@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import type { ErrorReport } from '@shared/errorReport'
-import type { SidecarState } from '@shared/ipc'
+import type { RuntimeDevice, SidecarState } from '@shared/ipc'
 import { ENGINE_ERROR_PREFIX, engineErrorLine } from './engineErrors'
 import { killTree } from './processTree'
 import { parseReadyLine, rendererOrigin } from './sidecarUtils'
@@ -13,6 +13,7 @@ const STARTUP_TIMEOUT_MS = 60_000
 export interface SidecarOptions {
   launch: { command: string; args: string[]; cwd: string; env?: NodeJS.ProcessEnv; inheritEnv?: boolean }
   rendererUrl: string
+  device?: () => RuntimeDevice
   onState?: (state: SidecarState) => void
   onError?: (report: ErrorReport) => void
   startupTimeoutMs?: number
@@ -99,7 +100,7 @@ export class SidecarManager {
     const child = spawn(command, args, {
       cwd,
       // 외부 제약: Windows의 Python은 파이프로 연결된 표준 출력을 시스템 코드 페이지(한국어 Windows는 cp949)로 인코딩하는데, 아래 readline은 UTF-8로 읽는다.
-      env: { ...(inheritEnv === false ? {} : process.env), ...env, PYTHONIOENCODING: 'utf-8', THEBOOTH_ERROR_LINES: '1', THEBOOTH_TOKEN: token, THEBOOTH_ALLOWED_ORIGINS: this.origin },
+      env: { ...(inheritEnv === false ? {} : process.env), ...env, PYTHONIOENCODING: 'utf-8', THEBOOTH_DEVICE: this.options.device?.() === 'cpu' ? 'cpu' : undefined, THEBOOTH_ERROR_LINES: '1', THEBOOTH_TOKEN: token, THEBOOTH_ALLOWED_ORIGINS: this.origin },
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform === 'darwin',
       windowsHide: true

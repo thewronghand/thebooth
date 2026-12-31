@@ -10,6 +10,7 @@ import numpy as np
 
 from thebooth import (
     cache,
+    gpu_failure,
     lyric_alignment,
     lyrics,
     models,
@@ -146,6 +147,8 @@ def _align(
         except JobCancelled:
             raise
         except Exception as exc:
+            if aligned is None and gpu_failure.is_gpu_error(exc):
+                raise
             reporter.message(f"다른 모델의 보컬로 정렬하지 못했습니다 ({type(exc).__name__}).")
         else:
             if alignment_grade(new_report) > alignment_grade(report):
@@ -346,8 +349,10 @@ def _new_alignment(
         raise
     except JobCancelled:
         raise
-    except Exception:
-        remember(None, "failure")
+    except Exception as exc:
+        # 그래픽카드 오류는 가사 문제가 아니므로 정렬 실패로 남기지 않는다.
+        if not gpu_failure.is_gpu_error(exc):
+            remember(None, "failure")
         raise
     remember(report.log_path, report.result)
     return aligned, report

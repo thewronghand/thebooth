@@ -209,6 +209,15 @@ it('가사가 있고 분리·음표가 끝난 뒤 detail 없이 실패해도 정
   parent!.rerender(); await parent!.flush()
   expect(modal(parent!.tree).props.dismissible).toBe(true); expect(footer('편집기로')).toBeDefined()
 })
+it('정렬 단계의 그래픽카드 오류는 가사를 고치라고 하지 않는다', async () => {
+  job = snapshot({ id: 'new', status: 'running' }); current = { ...song, has_lyrics: true, job: { job_id: 'new', kind: 'make', status: 'running' } }; await mount()
+  job = snapshot({ ...job, status: 'failed', error: '실패: 그래픽카드 오류로 처리하지 못했어요.', detail: { kind: 'gpu', cause: 'memory', code: 2, name: null, memory_bytes: null, driver: null, restart: false } })
+  current = { ...song, has_lyrics: true, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: job }
+  parent!.rerender(); await parent!.flush()
+  expect(findElement(modal(parent!.tree).props.footer as ReactNode, (item) => item.props.children === '가사 고치기')).toBeUndefined()
+  expect(footer('다시 시도')).toBeDefined()
+  click(footer('편집기로')); expect(onFinished).toHaveBeenCalledWith(false)
+})
 it('목록에서 실패한 첫 만들기로 돌아오면 오류와 설정 단계를 보여 준다', async () => {
   current = { ...song, last_job: snapshot({ id: 'failed', status: 'failed', error: '분리 실패' }) }
   await mount()

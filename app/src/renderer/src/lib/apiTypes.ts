@@ -61,6 +61,8 @@ export interface FolderProbe { ok: true; executable: string }
 export interface Font { key: string; family: string; style?: 'smooth' | 'dots' | 'rpg' }
 export interface Fonts { default_font: string; fonts: Font[] }
 export type Gender = 'm2f' | 'f2m' | null
+export type GpuCause = 'unsupported' | 'memory' | 'other'
+export interface GpuFailure { kind: 'gpu'; cause: GpuCause; code: number | null; name: string | null; memory_bytes: number | null; driver: string | null; restart: boolean }
 export interface Health { ok: boolean; version: string }
 export type JobResult = MakeResult | ExportResult | PreviewVideoResult | TasteJobResult | RecordingAnalysis | RecordingFile | string
 export interface JobSnapshot {
@@ -73,7 +75,7 @@ export interface JobSnapshot {
   message: string | null
   result: JobResult | null
   error: string | null
-  detail: AlignmentIssues | null
+  detail: AlignmentIssues | GpuFailure | null
   cancel_requested: boolean
   partial: Record<string, string> | null
 }
