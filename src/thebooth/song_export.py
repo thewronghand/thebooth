@@ -369,7 +369,9 @@ def _with_layers(job: _Export) -> Iterator[_Export]:
         if (media := prepared.backdrops.get(slot)) is not None:
             path = folder / media.filename
             files[slot] = video_slots.SlotFile(path, media.kind, boxes[slot])
-    with export_files.workspace(job.lib.cache_root) as work:
+    with export_files.work_errors():
+        workspace = export_files.workspace(job.lib.cache_root)
+    with workspace as work:
         with export_files.work_errors():
             layers = video_slots.prepare(
                 files, job.options.resolution, prepared.ffmpeg, Path(work), job.reporter

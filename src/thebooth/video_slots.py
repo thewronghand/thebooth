@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 import subprocess
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -142,8 +143,9 @@ def _clip_command(
 ) -> list[str]:
     # 색 변환 방식을 적지 않은 영상을 ffmpeg는 BT.601로, 미리보기는 BT.709로 읽는다.
     read = "" if named else ":in_color_matrix=bt709"
+    # eof_action이 없으면 60분의 1초보다 짧은 영상에서 장면이 하나도 나오지 않는다.
     graph = (
-        "fps=30:start_time=0,scale=iw*sar:ih,setsar=1,"
+        "fps=30:start_time=0:eof_action=pass,scale=iw*sar:ih,setsar=1,"
         f"{frame.filled.replace(',', read + ',', 1)},format=gbrp{frame.bordered},"
         f"tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},"
         "scale=out_color_matrix=bt601:out_range=tv,format=yuv444p,"
@@ -186,6 +188,9 @@ def prepare[Slot: MediaSlot](
         try:
             video._run_ffmpeg(command, str(work), SpanProgress(progress, 0, 0), None)
         except video.RenderError as exc:
+            # 공간 부족처럼 파일 탓이 아닌 원인은 사이드카 로그로만 가릴 수 있다.
+            detail = " ".join(str(exc).splitlines())
+            print(f"[export] 칸 파일 준비 실패: {detail}", file=sys.stderr, flush=True)
             raise ValueError(UNREADABLE) from exc
         mask = "" if frame.snug or not ticks else frame.window
         size = (frame.width, frame.height)

@@ -215,6 +215,18 @@ def test_the_loop_does_not_drift_over_a_whole_song(
     assert np.abs(gap[-300:]).max() <= np.abs(gap[:300]).max() + 0.1
 
 
+@pytest.mark.parametrize(("rate", "count"), [(1000, 1), (1000, 3), (120, 1)])
+def test_a_clip_shorter_than_a_frame_is_still_shown(
+    tmp_path: Path, ffmpeg: Path, rate: int, count: int
+) -> None:
+    """`.booth`에 든 영상은 다시 만들지 않으므로 한 프레임보다 짧을 수 있다."""
+    clip = tmp_path / "clip.mp4"
+    shape = f"color=0x20C060:s=320x320:r={rate},scale=out_color_matrix=bt709,format=yuv420p"
+    run(ffmpeg, *LAVFI, shape, "-frames:v", str(count), "-colorspace", "bt709", str(clip))
+    target, _ = rendered(tmp_path, ffmpeg, SlotFile(clip, "video", BOX))
+    assert np.abs(shot(ffmpeg, target, "1280x720", 15)[170, 1100] - GREEN).max() <= 6
+
+
 def test_a_turned_photo_is_shown_upright_and_cut_in_the_middle(
     tmp_path: Path, ffmpeg: Path
 ) -> None:
