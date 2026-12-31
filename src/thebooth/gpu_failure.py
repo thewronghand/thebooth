@@ -21,6 +21,11 @@ MESSAGE = "실패: 그래픽카드 오류로 처리하지 못했어요."
 _OUT_OF_MEMORY = 2
 _NO_KERNEL_IMAGE = 209  # 이 torch 빌드가 지원하지 않는 그래픽카드
 
+# 합성곱이 메모리 부족이나 cuDNN 오류를 삼킨 뒤 내는 메시지라 원인은 알 수 없다
+_CONVOLUTION_PREFIXES = (
+    "FIND was unable to find an engine to execute this computation",
+    "GET was unable to find an engine to execute this computation",
+)
 # torch 2.14.1·2.15.0이 일반 RuntimeError로 내는 CUDA 오류 메시지의 시작
 _PREFIXES = (
     "CUDA error: ",
@@ -28,9 +33,7 @@ _PREFIXES = (
     "CUDA NVRTC error: ",
     "cuDNN error: ",
     "cuDNN Frontend error: ",
-    # 합성곱이 메모리 부족이나 cuDNN 오류를 삼킨 뒤 내는 메시지라 원인은 알 수 없다
-    "FIND was unable to find an engine to execute this computation",
-    "GET was unable to find an engine to execute this computation",
+    *_CONVOLUTION_PREFIXES,
     "cusolver error: ",
     "cuFFT error: ",
     "Found no NVIDIA driver on your system",
@@ -61,6 +64,14 @@ class GpuFailure(TypedDict):
 
 def is_gpu_error(exc: BaseException) -> bool:
     return _classify(exc) is not None
+
+
+def may_be_out_of_memory(exc: BaseException) -> bool:
+    """메모리 부족이거나, 합성곱이 메모리 부족을 삼켰을 수 있는 오류인지."""
+    found = _classify(exc)
+    if found is None:
+        return False
+    return found[0] == "memory" or str(exc).startswith(_CONVOLUTION_PREFIXES)
 
 
 def describe(exc: BaseException) -> GpuFailure | None:

@@ -91,6 +91,7 @@ def test_alignment_result_line_count(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     monkeypatch.setitem(sys.modules, "stable_whisper", module)
     monkeypatch.setitem(sys.modules, "whisper", whisper)
     monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     run, _ = align.aligner_for(tmp_path)
     with pytest.raises(ValueError, match="줄 수"):
         run(np.zeros(16000, dtype=np.float32), ["そら"], "ja")
@@ -117,6 +118,7 @@ def test_alignment_none_with_failure_warning_remains_failure(
     monkeypatch.setitem(sys.modules, "stable_whisper", stable)
     monkeypatch.setitem(sys.modules, "whisper", whisper)
     monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     run, _ = align.aligner_for(tmp_path)
     with pytest.raises(ValueError, match="줄 수") as exc:
         lyric_alignment._run_aligner(
@@ -338,6 +340,7 @@ def test_alignment_exception_includes_class_but_not_message(
     monkeypatch.setitem(sys.modules, "stable_whisper", stable)
     monkeypatch.setitem(sys.modules, "whisper", whisper)
     monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     run, _ = align.aligner_for(tmp_path)
     with pytest.raises(ValueError, match="RuntimeError") as error:
         run(np.zeros(160, dtype=np.float32), ["そら"], "ja")
@@ -396,6 +399,7 @@ def test_model_initialization_errors_are_sanitized(
     monkeypatch.setitem(sys.modules, "stable_whisper", stable)
     monkeypatch.setitem(sys.modules, "whisper", whisper)
     monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     with pytest.raises(ValueError) as error:
         align.aligner_for(tmp_path)
     message = str(error.value)
