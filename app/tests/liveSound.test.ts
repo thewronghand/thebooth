@@ -4,10 +4,10 @@ import { Radar } from '@/features/editor/live/radar'
 import { Rhythm } from '@/features/editor/live/rhythm'
 import { tempo } from '@/features/editor/live/scene'
 import { Ring } from '@/features/editor/live/ring'
-import { paintFrame } from '@/features/editor/live/slot'
+import { REST_STRENGTH, paintFrame, shotsAt } from '@/features/editor/live/slot'
 import { Bands, Beats, Wave, decodeSound, tempoOf } from '@/features/editor/live/sound'
 import { Spectrum } from '@/features/editor/live/spectrum'
-import type { VisualizerScene } from '@/lib/api'
+import type { VisualizerScene, VisualizerStyle } from '@/lib/api'
 import { LOOK, SONG, recorder } from './fixtures/liveCalls'
 import { soundOf } from './fixtures/liveSound'
 
@@ -102,19 +102,23 @@ describe('소리를 그리는 네 그림', () => {
     expect(calls(view, 3).length).toBeGreaterThan(10)
   })
 
-  it('쉬는 구간에도 판을 남기는 레이아웃에서는 노래가 쉬어도 계속 그린다', () => {
+  it('노래가 쉬는 동안 보컬만 따라가는 칸은 흐려지고, 반주도 따라가는 칸은 그대로다', () => {
     const boxes = { square: [0, 0, 300, 300], wide: [0, 0, 1, 1], second: [300, 0, 600, 300], third: [600, 0, 706, 170], fourth: [600, 200, 706, 370], fifth: [600, 400, 706, 570] } as VisualizerScene['boxes']
     const scene: VisualizerScene = { notes: [[20, 21, 60]], levels: [], level_rate: 20, shade: [], boxes }
     const split = { second: 'ring', third: 'wave', fourth: 'ridge', fifth: 'spectrum' } as const
     const painters = livePainters(scene, 'graph', 'off', 0, 'smooth', split)
     expect(painters.map(({ box }) => box)).toEqual([boxes.square, boxes.second, boxes.third, boxes.fourth, boxes.fifth])
-    const drawn = (panelsStay: boolean) => {
-      const { context, calls: made } = recorder()
-      paintFrame(context, painters, { ...lookOf(scene, 90, 'smooth'), panelsStay }, 5, 1, () => null)
-      return made.filter(([name]) => name === 'stroke').length
+    const { context, calls: made } = recorder()
+    paintFrame(context, painters, lookOf(scene, 90, 'smooth'), 5, 1, () => null)
+    expect(made.filter(([name]) => name === 'stroke').length).toBeGreaterThan(16)
+    const strengths = (source: 'vocals' | 'mr' | 'both', moment: number, style: VisualizerStyle = 'smooth') =>
+      livePainters(scene, 'string', 'off', 0, style, { ...split, sources: { square: source, third: source, fourth: source, fifth: source } }).map((painter) => shotsAt(painter, moment)[0].strength)
+    for (const style of ['smooth', 'dots'] as const) {
+      expect(strengths('vocals', 5, style)).toEqual([REST_STRENGTH, 1, REST_STRENGTH, REST_STRENGTH, REST_STRENGTH])
+      expect(strengths('vocals', 20.5, style)).toEqual([1, 1, 1, 1, 1])
+      expect(strengths('mr', 5, style)).toEqual([1, 1, 1, 1, 1])
+      expect(strengths('both', 5, style)).toEqual([1, 1, 1, 1, 1])
     }
-    expect(drawn(false)).toBe(0)
-    expect(drawn(true)).toBeGreaterThan(16)
     const dots = livePainters(scene, 'graph', 'off', 0, 'dots', split)
     expect(dots.map(({ steady }) => steady)).toEqual([false, true, true, true, true])
   })

@@ -16,6 +16,8 @@ export function steppedMoment(moment: number, flow: number | undefined): number 
 export class Dots implements SlotPainter {
   readonly box: Box
   readonly spans: readonly Span[]
+  readonly trail: number
+  readonly rise?: number
   readonly steady: boolean
   private readonly canvas: DotCanvas
   private sheet: Sheet | null = null
@@ -23,6 +25,8 @@ export class Dots implements SlotPainter {
   constructor(readonly painter: SlotPainter) {
     this.box = painter.box
     this.spans = painter.spans
+    this.trail = painter.trail
+    this.rise = painter.rise
     this.steady = painter.steady ?? false
     this.canvas = new DotCanvas(painter.box)
   }
