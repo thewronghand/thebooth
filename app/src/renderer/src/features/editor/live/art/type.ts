@@ -84,7 +84,7 @@ export function tumbler(track: Track): Drawing {
     const canvas = page ?? new OffscreenCanvas(sheet, sheet)
     const key = `${words.join('|')}${s.color(-1)}`
     if (key === shown) return canvas
-    const g = canvas.getContext('2d')
+    const g = canvas.getContext('2d', { willReadFrequently: true })
     if (!g) return canvas
     g.clearRect(0, 0, sheet, sheet)
     g.textAlign = 'center'; g.textBaseline = 'middle'
