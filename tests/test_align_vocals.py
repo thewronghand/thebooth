@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from tests.test_export_progress import Recorder
 from tests.test_guide_pipeline import FakePitch
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_song_library import make_library
@@ -23,7 +24,7 @@ from thebooth import (
     song_status,
 )
 from thebooth.make_options import Separator
-from thebooth.progress import JobCancelled
+from thebooth.progress import JobCancelled, Progress
 from thebooth.song_make import ALIGN_VOCALS_MODEL, KARAOKE_MODEL
 from thebooth.stems import Stems
 
@@ -69,7 +70,7 @@ class Run:
 
         return run, "fake"
 
-    def make(self, separator: Any = None) -> dict[str, Any]:
+    def make(self, separator: Any = None, progress: Progress | None = None) -> dict[str, Any]:
         sep, pitch = separator or self.separator.factory, FakePitch()
         prepared = self.lib.prepare_make(
             self.song_id,
@@ -80,6 +81,7 @@ class Run:
         self.lib.make(
             self.song_id,
             prepared,
+            progress=progress,
             separator_factory=sep,
             pitch_factory=pitch.factory,
             aligner_factory=self.aligner,
@@ -114,6 +116,17 @@ def test_karaoke_song_uses_other_vocals_only_for_alignment(tmp_path: Path) -> No
     mix = run.lib.load_source_audio(run.lib.read(run.song_id))
     np.testing.assert_allclose(vocals, mix * 0.5, atol=1e-6)
     assert run.lib.status(run.lib.read(run.song_id))["alignment"] == "ready"
+
+
+def test_progress_is_cleared_before_other_vocals_are_separated(tmp_path: Path) -> None:
+    class Calls(Recorder):
+        def message(self, text: str) -> None:
+            if text.startswith("가사가 크게 어긋나"):
+                before.append(self.stages[-2:])
+
+    before: list[list[tuple[str, int | None]]] = []
+    Run(tmp_path, KARAOKE_MODEL, [rows(LINES, 1), rows(LINES, 4)]).make(progress=Calls())
+    assert before == [[("align", None), ("align", None)]]
 
 
 @pytest.mark.parametrize(
