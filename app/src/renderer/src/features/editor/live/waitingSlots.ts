@@ -1,9 +1,11 @@
 import type { AnyLayout, LayerBox, VisualizerBoxes } from '@/lib/api'
 import { SLOT_NAMES, type PickedSlot } from '../slotNames'
 import type { SlotSources, VisualizerSlots } from '../visualizer'
+import type { SlotScene } from './slotMessages'
 
 export interface ChosenViews extends VisualizerSlots { sources?: SlotSources }
 export interface DrawnViews extends ChosenViews { boxes: VisualizerBoxes }
+interface Painting { scenes: readonly SlotScene[]; ready: Partial<Record<PickedSlot, string>>; waiting: readonly PickedSlot[] }
 interface Loading { layout?: AnyLayout; places: VisualizerBoxes; loading: boolean }
 
 const overlaps = ([left, top, right, bottom]: Readonly<LayerBox>, [otherLeft, otherTop, otherRight, otherBottom]: Readonly<LayerBox>): boolean =>
@@ -18,6 +20,10 @@ export function waitingSlots(wanted: ChosenViews, drawn: DrawnViews | null, { la
     if (drawn === null || drawn[slot] !== view || source(drawn, slot) !== source(wanted, slot)) return true
     return loading && String(drawn.boxes[slot]) !== String(places[slot])
   })
+}
+
+export function unpaintedSlots(wanted: ChosenViews, drawn: DrawnViews, { scenes, ready, waiting }: Painting): PickedSlot[] {
+  return scenes.flatMap(({ slot, key }) => ready[slot] !== key && wanted[slot] === drawn[slot] && !waiting.includes(slot) ? [slot] : [])
 }
 
 export function hiddenBoxes(waiting: readonly PickedSlot[], drawn: VisualizerBoxes, places: VisualizerBoxes): LayerBox[] {

@@ -227,7 +227,7 @@ it('음정을 저장해 곡의 가이드 값이 바뀌면 모니터의 비주얼
   const revision = () => findElement(monitor.tree, (item) => item.type === LiveVisualizer)!.props.revision as string
   const monitor = new HookHarness(() => Monitor({ api, song, settings, draft: [], semitones: 0, audio: { current: null }, playing: false, position: 0, reloadKey, proxyFailed: false, fontCache: {} as Parameters<typeof Monitor>[0]['fontCache'] }))
   await monitor.flush()
-  const live = new HookHarness(() => LiveVisualizer({ api, songId: 'song', square: 'radar', wide: 'off', semitones: 0, opacity: 60, revision: revision(), audio: { current: null }, drawRef: { current: null } }))
+  const live = new HookHarness(() => LiveVisualizer({ api, songId: 'song', square: 'radar', wide: 'off', semitones: 0, opacity: 60, revision: revision(), audio: { current: null }, drawRef: { current: null }, redraw: () => {} }))
   await live.flush(); expect(getVisualizerScene).toHaveBeenCalledTimes(1)
   reloadKey = second; monitor.rerender(); await monitor.flush(); live.rerender(); await live.flush()
   expect(getVisualizerScene).toHaveBeenCalledTimes(2)

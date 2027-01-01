@@ -1,5 +1,5 @@
 import { Button } from '@thewrong/ui'
-import { useRef, useState, type RefObject } from 'react'
+import { useCallback, useRef, useState, type RefObject } from 'react'
 import { Icon } from '@thewrong/ui/icon'
 import type JASSUB from 'jassub'
 import { Clapperboard } from '@/components/icons'
@@ -125,14 +125,14 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     const [width, height] = stageSize(layout).map((length) => length * factor)
     await instance.manualRender({ mediaTime: player.currentTime, width, height, expectedDisplayTime: performance.now() }).catch(markBroken)
   }
-  function drawLive(): void {
+  const drawLive = useCallback((): void => {
     try {
       liveDraw.current?.()
       if (liveFailed.current) { liveFailed.current = false; setLiveError(null) }
     } catch {
       if (!liveFailed.current) { liveFailed.current = true; setLiveError(LIVE_FAILED) }
     }
-  }
+  }, [])
   function draw(): Promise<void> {
     const subtitles = drawSubtitles()
     drawLive()
@@ -195,7 +195,7 @@ export function Monitor({ api, song, settings, draft, semitones, audio, playing,
     {closeup && settings.background === 'source' && <PictureCloseup closeup={closeup} layout={shown?.name} {...STAGE_STYLE}>{(className, style) => videoReady && <VideoEcho video={video} className={className} style={style} />}</PictureCloseup>}
     {settings.background === 'source' && song.preview_video !== 'ready' && <div className={`absolute inset-0 flex flex-col items-center justify-center gap-2 ${shown ? 'text-center text-xs [&_button]:whitespace-normal' : ''}`} style={{ ...(shown?.picture && boxPlace(shown.picture, shown.name)), ...STAGE_STYLE }}><div className={`flex flex-col items-center gap-2 ${shown?.ruled ? 'relative z-10 bg-inherit' : onPick ? 'relative z-10' : ''}`}>{proxyFailed ? <>미리보기 영상을 만들지 못했습니다.<Button type="button" appearance="link" color="inherit" className="focus-visible:ring-white" onClick={onRetryProxy}>미리보기 영상 다시 만들기</Button></> : <span className="flex items-center gap-2"><Spinner className="[--color-primary-fg:white]" />미리보기 영상을 만드는 중입니다.</span>}</div></div>}
     {filledSlots(backdrops).length > 0 && <SlotMediaView api={api} songId={song.id} files={backdrops} places={upright ? shown?.media : scene?.data.boxes} layout={shown?.name} playing={playing} players={slotPlayers} still={seekStill} />}
-    {live && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} split={heard} layout={layout} shownLayout={shown?.name} slots={preview?.areas?.slots} boxTone={settings.boxTone} background={settings.boxTone === 'auto' || layout ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} theme={settings.screenTheme} dots={settings.screenDots} outlinesOff={settings.outlinesOff} words={words} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}${backdropRevision(backdrops)}`} trackers={trackers} audio={audio} drawRef={liveDraw} onArrival={fill ? undefined : setArrival} onShown={setScene} />}
+    {live && <LiveVisualizer api={api} songId={song.id} square={squareView} wide={wideView} split={heard} layout={layout} shownLayout={shown?.name} slots={preview?.areas?.slots} boxTone={settings.boxTone} background={settings.boxTone === 'auto' || layout ? settings.background : undefined} semitones={semitones} opacity={settings.boxOpacity} theme={settings.screenTheme} dots={settings.screenDots} outlinesOff={settings.outlinesOff} words={words} revision={`${song.status.notes}:${reloadKey ?? ''}:${toneRevision}${backdropRevision(backdrops)}`} trackers={trackers} audio={audio} drawRef={liveDraw} redraw={drawLive} onArrival={fill ? undefined : setArrival} onShown={setScene} />}
     <SlotMediaView api={api} songId={song.id} files={covers} places={shown?.media} layout={shown?.name} playing={playing} still={seekStill} />
     {previewable && latestPreview !== null && latestPreview.ass !== null && <SubtitleCanvas key={`${song.id}-${latestPreview.style}-${rendererAttempt}`} api={api} ass={latestPreview.ass} layout={latestPreview.layout?.name} stale={preview === null} style={latestPreview.style} renderer={renderer} stage={stage} fontCache={fontCache} onError={markBroken} onReady={() => { markReady(); return drawRef.current() }} />}
     {onPick && !fullscreen && <PickButtons areas={preview?.areas} layout={preview ? shown?.name : layout} scene={scene} files={upright ? covers : undefined} onPick={onPick} />}
