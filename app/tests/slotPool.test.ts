@@ -29,19 +29,20 @@ let clock: SlotOffice
 let workers: ManualWorker[]
 let pool: SlotPool
 let composed: unknown[][]
+let keys: Partial<Record<PickedSlot, string>>
 const redraw = vi.fn<() => void>()
 const target = { drawImage: (...args: unknown[]) => { composed.push(args) } } as unknown as Pick<CanvasRenderingContext2D, 'drawImage'>
 
 beforeEach(() => {
-  clock = new SlotOffice(); workers = []; composed = []; redraw.mockReset()
+  clock = new SlotOffice(); workers = []; composed = []; keys = {}; redraw.mockReset()
   vi.stubGlobal('window', clock.window)
   pool = new SlotPool(() => { const worker = new ManualWorker(); workers.push(worker); return worker })
   pool.open(redraw)
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-function show(...scenes: SlotScene[]): void { pool.show({ scenes, look: LOOK, fonts: null }) }
-function draw(moment: number, { scale = 1, seconds = 0, slots = ['square'] as PickedSlot[] } = {}): void { composed = []; pool.draw(target, { slots, moment, scale, seconds: () => seconds }) }
+function show(...scenes: SlotScene[]): void { for (const { slot, key } of scenes) keys[slot] = key; pool.show({ scenes, look: LOOK, fonts: null }) }
+function draw(moment: number, { scale = 1, seconds = 0, slots = ['square'] as PickedSlot[] } = {}): void { composed = []; pool.draw(target, { slots: slots.map((slot) => ({ slot, key: keys[slot] ?? 'a' })), moment, scale, seconds: () => seconds }) }
 const moments = () => workers[0].paints.map(({ moment }) => moment)
 
 it('칸마다 하나씩만 요청하고, 그리는 동안 온 요청은 마지막 것만 이어서 보낸다', () => {
@@ -203,4 +204,18 @@ it('글꼴은 Worker마다 자료보다 먼저 한 번만 보낸다', () => {
   pool.show({ scenes: [scene()], look: LOOK, fonts })
   pool.show({ scenes: [scene()], look: LOOK, fonts })
   expect(workers[0].posted.map(({ type }) => type)).toEqual(['fonts', 'scene', 'look', 'scene'])
+})
+
+it('새 장면으로 그리기가 자료를 넘기기보다 먼저 불려도 앞 장면의 그림을 그리지 않는다', () => {
+  show(scene('a')); draw(0); workers[0].picture()
+  draw(0)
+  expect(composed).toHaveLength(1)
+  keys.square = 'b'
+  draw(1)
+  expect(composed).toHaveLength(0)
+  expect(moments()).toEqual([0])
+  show(scene('b')); draw(1)
+  expect(moments()).toEqual([0, 1])
+  workers[0].picture(); draw(1)
+  expect(composed).toHaveLength(1)
 })

@@ -8,7 +8,8 @@ const WORKER_FAILED = '비주얼라이저 그리기 작업이 멈췄습니다.'
 type Spawn = () => SlotWorkerHandle
 type PictureTarget = Pick<CanvasRenderingContext2D, 'drawImage'>
 export interface ShownSlots { scenes: readonly SlotScene[]; look: SlotLook; fonts: readonly VisualizerFont[] | null }
-export interface PoolFrame { slots: readonly PickedSlot[]; moment: number; scale: number; seconds: (slot: PickedSlot) => number }
+type DrawnSlot = Pick<SlotScene, 'slot' | 'key'>
+export interface PoolFrame { slots: readonly DrawnSlot[]; moment: number; scale: number; seconds: (slot: PickedSlot) => number }
 
 class Cell {
   failure: Error | null = null
@@ -24,6 +25,8 @@ class Cell {
   private picture: SlotPicture | null | undefined
 
   constructor(private readonly spawn: Spawn, private readonly changed: () => void) {}
+
+  shows(key: string): boolean { return this.scene?.key === key }
 
   get ready(): string | undefined {
     return this.picture !== undefined || this.failure ? this.scene?.key : undefined
@@ -166,9 +169,16 @@ export class SlotPool {
 
   draw(target: PictureTarget, { slots, moment, scale, seconds }: PoolFrame): void {
     this.cancelFrame()
-    for (const [slot, cell] of this.cells) if (!slots.includes(slot)) cell.rest()
-    const drawn = slots.flatMap((slot) => this.cells.get(slot) ?? [])
-    for (const slot of slots) this.cells.get(slot)?.request({ moment, scale, seconds: seconds(slot) })
+    const drawn: Cell[] = []
+    for (const [slot, cell] of this.cells) {
+      if (!slots.some((wanted) => wanted.slot === slot && cell.shows(wanted.key))) cell.rest()
+    }
+    for (const { slot, key } of slots) {
+      const cell = this.cells.get(slot)
+      if (!cell?.shows(key)) continue
+      cell.request({ moment, scale, seconds: seconds(slot) })
+      drawn.push(cell)
+    }
     for (const cell of drawn) cell.compose(target, scale)
     const failure = drawn.find((cell) => cell.failure)?.failure
     if (failure) throw failure

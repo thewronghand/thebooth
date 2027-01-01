@@ -109,7 +109,7 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.clearRect(0, 0, element.width, element.height)
     const places = (JSON.parse(hidden) as LayerBox[]).map(String)
-    const settled = (scenes ?? []).flatMap(({ slot, data }) => places.includes(String(data.boxes[slot])) ? [] : [slot])
+    const settled = (scenes ?? []).filter(({ slot, data }) => !places.includes(String(data.boxes[slot])))
     const seconds = (slot: PickedSlot) => slot === 'wide' ? 0 : trackers?.time(slot) ?? 0
     pool.draw(context, { slots: settled, moment: clock.currentTime, scale: element.width / stageSize(shownLayout)[0], seconds })
   }
