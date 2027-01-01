@@ -672,6 +672,12 @@ it('직접 그리는 비주얼라이저가 실패해도 자막을 먼저 그리�
   broken = false
   await vi.advanceTimersByTimeAsync(32); await parent.flush()
   expect(status()).toBeUndefined()
+  playing = false; parent.rerender(); await settle()
+  const redraw = element(parent.tree, (item) => item.type === LiveVisualizer).props.redraw as () => void
+  broken = true; redraw(); await parent.flush()
+  expect(status()).toBe('비주얼라이저 미리보기를 그리지 못했습니다.')
+  broken = false; redraw(); await parent.flush()
+  expect(status()).toBeUndefined()
 })
 
 it('직접 그리는 비주얼라이저는 다른 배율 화면으로 옮겨 픽셀 비율만 바뀌어도 캔버스 해상도를 다시 맞춘다', async () => {
@@ -685,7 +691,7 @@ it('직접 그리는 비주얼라이저는 다른 배율 화면으로 옮겨 픽
   const surface = { width: 1, height: 1, getBoundingClientRect: () => ({ width: 640, height: 360 }), getContext: () => null }
   const api = { getVisualizerScene: vi.fn(() => new Promise(() => {})), getFont: vi.fn(() => new Promise(() => {})) } as unknown as Api
   parent = new HookHarness(() => {
-    const tree = LiveVisualizer({ api, songId: song.id, square: 'radar', wide: 'off', semitones: 0, opacity: 60, revision: 'r', audio: { current: null }, drawRef: { current: null } })
+    const tree = LiveVisualizer({ api, songId: song.id, square: 'radar', wide: 'off', semitones: 0, opacity: 60, revision: 'r', audio: { current: null }, drawRef: { current: null }, redraw: () => {} })
     setRef(element(tree, (item) => item.type === 'canvas'), surface)
     return tree
   })
