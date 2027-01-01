@@ -22,7 +22,7 @@ export class Dots implements SlotPainter {
   private readonly canvas: DotCanvas
   private sheet: Sheet | null = null
 
-  constructor(readonly painter: SlotPainter) {
+  constructor(readonly painter: SlotPainter, private readonly dithered = false) {
     this.box = painter.box
     this.spans = painter.spans
     this.trail = painter.trail
@@ -38,7 +38,9 @@ export class Dots implements SlotPainter {
     const { canvas, painter, box: [left, top] } = this
     const stepped = steppedMoment(moment, painter.flow)
     canvas.clear()
+    canvas.screened = false
     if (part !== 'drawing') panel(canvas, look, painter.box, stepped)
+    canvas.screened = this.dithered
     if (part !== 'panel') painter.paint(canvas, look, stepped)
     this.sheet ??= this.open()
     const { image, context, data } = this.sheet

@@ -1,3 +1,5 @@
+import type { CraftStyle } from '../visualizer'
+
 export type Tone = 'dark' | 'light'
 export type Paint = readonly [color: string, transparency: number]
 export type Paints = Readonly<Record<Tone, Paint>>
@@ -47,4 +49,44 @@ export const RPG: Recolor = {
     '#E9ECF2': '#E6ECFB', '#8791A6': '#5F6BA8', '#6C7690': '#4A5699', '#59627A': '#454F85', '#4C63C4': '#5F6CB0',
     '#2F49D1': '#2F49C7', '#20242E': '#161D4A', '#3F7F97': '#A86500', '#3E8270': '#7A4FB5'
   }
+}
+
+type SevenColors = readonly [ground: string, edge: string, label: string, next: string, sung: string, ink: string, aux: string]
+
+function recolorOf(dark: SevenColors, light: SevenColors): Recolor {
+  const [ground, edge, label, next, sung, ink, aux] = dark
+  const [paper, frame, note, coming, mark, body, side] = light
+  return {
+    dark: {
+      '#0B0F18': ground, '#8EA0C4': edge, '#B8C6E6': label, '#A9B7D6': label, '#8FA6DA': next,
+      '#6F97FF': sung, '#5B86FF': sung, '#DCE7FF': ink, '#F2F6FF': ink, '#7FB3C8': aux, '#86B8A8': aux
+    },
+    light: {
+      '#E9ECF2': paper, '#8791A6': frame, '#6C7690': note, '#59627A': note, '#4C63C4': coming,
+      '#2F49D1': mark, '#20242E': body, '#3F7F97': side, '#3E8270': side
+    }
+  }
+}
+
+export const CRAFTS: Readonly<Record<CraftStyle, Recolor>> = {
+  synth: recolorOf(
+    ['#120F2E', '#6A5BBD', '#BFB3E8', '#8A7BD0', '#FF7A59', '#F3EEFF', '#C98BD8'],
+    ['#F8E9EF', '#A98BBD', '#5D4480', '#B99BD0', '#B01C56', '#2B1552', '#7A4FB5']
+  ),
+  dither: recolorOf(
+    ['#19171B', '#77727C', '#B1AEB6', '#8D7BB0', '#CFC2EA', '#F5F3F8', '#A797CC'],
+    ['#F1EDF8', '#A5A1A9', '#565359', '#A595C4', '#5A4480', '#29272B', '#7A64A3']
+  ),
+  akira: recolorOf(
+    ['#1B181A', '#8D4A64', '#E0709B', '#8D4A64', '#E0709B', '#F6DFE8', '#B85C80'],
+    ['#F6F0F1', '#C97A9B', '#B01E5C', '#D79AB4', '#B01E5C', '#4A0D27', '#C24A7C']
+  ),
+  jelly: recolorOf(
+    ['#181516', '#7D6F74', '#B2AEB0', '#A8828B', '#F3B9C5', '#F6F3F4', '#D79AA8'],
+    ['#FAF7F6', '#CFC4C6', '#555354', '#D9A3B0', '#8F3A50', '#292829', '#B9647A']
+  ),
+  riso: recolorOf(
+    ['#1C1B30', '#5F769F', '#A5BBD3', '#6E8FB8', '#F29AC0', '#D3E2F0', '#82B1E6'],
+    ['#E9EBEF', '#7F9CC0', '#3D5B84', '#7FA3D0', '#C93F83', '#264A78', '#3A6CB8']
+  )
 }

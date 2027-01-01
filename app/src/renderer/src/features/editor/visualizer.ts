@@ -17,7 +17,10 @@ export const SOURCE_NAMES: Record<SoundSource, string> = { vocals: '보컬', mr:
 const SOUNDLESS_VIEWS: ReadonlySet<SquareView> = new Set<SquareView>(['off', 'graph', 'trail', 'radar', 'ring'])
 export const drawsSound = (view: SquareView | undefined): boolean => view !== undefined && !SOUNDLESS_VIEWS.has(view)
 
-export const drawsDots = (style: VisualizerStyle, dots?: boolean | null): boolean => dots ?? style !== 'smooth'
+export type CraftStyle = 'synth' | 'dither' | 'akira' | 'jelly' | 'riso'
+export type PaintStyle = VisualizerStyle | CraftStyle
+const DOTTED_STYLES: ReadonlySet<PaintStyle> = new Set<PaintStyle>(['dots', 'rpg', 'dither'])
+export const drawsDots = (style: PaintStyle, dots?: boolean | null): boolean => dots ?? DOTTED_STYLES.has(style)
 
 export function usedSources(slots: Partial<VisualizerSlots>, sources: SlotSources): SlotSources {
   return Object.fromEntries(SLOTS.flatMap((slot) => {

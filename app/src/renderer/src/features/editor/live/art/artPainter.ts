@@ -1,4 +1,8 @@
-import type { SoundSource, VisualizerStyle } from '@/lib/api'
+import type { SoundSource } from '@/lib/api'
+import type { PaintStyle } from '../../visualizer'
+import { artInks, craftCanvas, isCraft } from '../craft/craft'
+import type { Native } from '../craft/craftCanvas'
+import { DitherScreen } from '../craft/ditherScreen'
 import { CELL } from '../dotCanvas'
 import { Dots } from '../dots'
 import { CHANGE_SECONDS, edge, panelTransparency, toneAt, type Look, type Surface } from '../look'
@@ -6,17 +10,17 @@ import type { Tone } from '../palette'
 import { visibleSpans, type Box, type Scene, type Span } from '../scene'
 import { STEADY_LEAD, STEADY_RISE, STEADY_TRAIL, type Shot, type SlotPainter } from '../slot'
 import type { Piece } from './catalog'
-import { Stage, type Canvas, type Colors, type Drawing } from './stage'
+import { Stage, type Colors, type Drawing, type Grain } from './stage'
 import { Track, type Tone as Sounding } from './track'
 
 const SURFACE_FAILED = '그림판을 만들지 못했습니다.'
 export interface Tint { veil?: number; ink?: string; strike?: string }
-export interface ArtLook { style: VisualizerStyle; dots: boolean; stepped?: boolean; tint?: (tone: Tone) => Tint }
+export interface ArtLook { style: PaintStyle; dots: boolean; stepped?: boolean; tint?: (tone: Tone) => Tint }
 
 const LEVEL_COUNT = 48
 const GLOW_SCALE = 1.5
 
-export const THEME_COLORS: Readonly<Record<VisualizerStyle, Readonly<Record<Tone, Colors>>>> = {
+export const THEME_COLORS: Readonly<Record<PaintStyle, Readonly<Record<Tone, Colors>>>> = {
   smooth: {
     dark: { ground: '#0b0f18', ink: '#f2f6ff', hues: ['#2a3f86', '#4c6fd8', '#6f97ff', '#dce7ff'] },
     light: { ground: '#e9ecf2', ink: '#20242e', hues: ['#a9b6e6', '#7086dc', '#2f49d1', '#1b2f9a'] }
@@ -28,6 +32,26 @@ export const THEME_COLORS: Readonly<Record<VisualizerStyle, Readonly<Record<Tone
   rpg: {
     dark: { ground: '#0d1338', ink: '#ffffff', hues: ['#3a49d8', '#8fa8ff', '#ffd93b', '#fff6cc'] },
     light: { ground: '#e6ecfb', ink: '#161d4a', hues: ['#a9b5e6', '#5f6cb0', '#2f49c7', '#a86500'] }
+  },
+  synth: {
+    dark: { ground: '#120f2e', ink: '#f3eeff', hues: ['#3d3486', '#8a5bbd', '#ff7a59', '#ffd66e'] },
+    light: { ground: '#f8e9ef', ink: '#2b1552', hues: ['#d9b9da', '#a676bd', '#b01c56', '#6e1c6e'] }
+  },
+  dither: {
+    dark: { ground: '#19171b', ink: '#f5f3f8', hues: ['#4b4160', '#8d7bb0', '#cfc2ea', '#f5f3f8'] },
+    light: { ground: '#f1edf8', ink: '#29272b', hues: ['#cfc4e4', '#a595c4', '#5a4480', '#3a2b57'] }
+  },
+  akira: {
+    dark: { ground: '#1b181a', ink: '#e884aa', hues: ['#5a3343', '#a5526f', '#e0709b', '#f0b4ca'] },
+    light: { ground: '#f6f0f1', ink: '#9c1a51', hues: ['#e6bccb', '#cf7497', '#b01e5c', '#7c1440'] }
+  },
+  jelly: {
+    dark: { ground: '#181516', ink: '#f6f3f4', hues: ['#6b4a54', '#b9808f', '#f3b9c5', '#fbe3e8'] },
+    light: { ground: '#faf7f6', ink: '#292829', hues: ['#f1cfd6', '#d98fa1', '#b0506a', '#8f3a50'] }
+  },
+  riso: {
+    dark: { ground: '#1c1b30', ink: '#a9cbea', hues: ['#3f5686', '#82b1e6', '#f29ac0', '#fbd0e0'] },
+    light: { ground: '#e9ebef', ink: '#2c5290', hues: ['#b4cae6', '#4d80c8', '#c93f83', '#8e2459'] }
   }
 }
 
@@ -49,10 +73,10 @@ export function trackOf({ notes, sound = {}, words = [] }: Scene, source: SoundS
   })
 }
 
-interface Sheet { image: OffscreenCanvas; context: Canvas; stage: Stage }
+interface Sheet { image: OffscreenCanvas; context: Native; stage: Stage }
 type Sheets = Partial<Record<Tone, Sheet>>
 interface Laid { scale: number; alpha: number; tint: Tint }
-interface Mixture { image: OffscreenCanvas; context: Canvas }
+interface Mixture { image: OffscreenCanvas; context: Native }
 
 function mixtureOf(width: number, height: number): Mixture {
   const image = new OffscreenCanvas(width, height)
@@ -61,7 +85,7 @@ function mixtureOf(width: number, height: number): Mixture {
   return { image, context }
 }
 
-function copy(context: Canvas, { image }: Sheet, share: number, way: GlobalCompositeOperation = 'source-over'): void {
+function copy(context: Native, { image }: Sheet, share: number, way: GlobalCompositeOperation = 'source-over'): void {
   context.save()
   context.globalCompositeOperation = way
   context.globalAlpha = share
@@ -167,6 +191,7 @@ export class ArtPainter implements SlotPainter {
     stage.g.save()
     this.draw(stage, moment)
     stage.g.restore()
+    stage.finish()
   }
 
   private shoot(sheet: Sheet, { moment, strength }: Shot): Sheet {
@@ -175,6 +200,7 @@ export class ArtPainter implements SlotPainter {
     stage.block(0, 0, image.width, image.height)
     this.draw(stage, moment)
     context.restore()
+    stage.finish()
     if (strength < 1) {
       context.save()
       context.globalAlpha = 1 - strength
@@ -196,8 +222,16 @@ export class ArtPainter implements SlotPainter {
     const context = fits ? known.context : image.getContext('2d', { willReadFrequently: stepped })
     if (!context) throw new Error(SURFACE_FAILED)
     const grain = { scale, glow: dots ? 1 : GLOW_SCALE / scale, dots }
-    const sheet = { image, context, stage: new Stage(context, width, height, colors, grain) }
+    const sheet = { image, context, stage: this.stage(context, colors, { width, height, grain, tinted: tint.ink !== undefined }) }
     sheets[tone] = sheet
     return sheet
+  }
+
+  private stage(context: Native, colors: Colors, { width, height, grain, tinted }: { width: number; height: number; grain: Grain; tinted: boolean }): Stage {
+    const { style, dots } = this.art
+    if (!isCraft(style)) return new Stage(context, width, height, colors, grain)
+    if (dots) return new Stage(context, width, height, colors, style === 'dither' ? { ...grain, screen: new DitherScreen(colors) } : grain)
+    const canvas = craftCanvas(context, style, artInks(colors), { width, height, unit: grain.scale, device: grain.scale, tinted })
+    return new Stage(canvas, width, height, colors, { ...grain, develop: (image) => { canvas.develop(image) } })
   }
 }

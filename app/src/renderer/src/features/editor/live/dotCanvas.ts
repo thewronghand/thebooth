@@ -1,3 +1,4 @@
+import { areaSpot, lineTone } from './craft/ditherScreen'
 import { dotFont } from './dotFont'
 import type { Context } from './look'
 import type { Box } from './scene'
@@ -28,6 +29,10 @@ function channels(style: string): Paint {
   return [red, green, blue, alpha]
 }
 
+const slight = (width: number, height: number): boolean => Math.min(width, height) < CELL * 1.5 || Math.max(width, height) <= CELL * 4.5
+
+type Kind = 'area' | 'line' | 'glow' | 'letter'
+
 export class DotCanvas implements Context {
   readonly width: number
   readonly height: number
@@ -42,6 +47,7 @@ export class DotCanvas implements Context {
   shadowColor = 'transparent'
   shadowBlur = 0
   shadowOffsetX = 0
+  screened = false
   private shapes: Shape[] = []
   private path: Point[] | null = null
   private readonly whole: Cells
@@ -133,7 +139,7 @@ export class DotCanvas implements Context {
 
   fillRect(x: number, y: number, width: number, height: number): void {
     this.markRect(x + this.dx, y + this.dy, width, height, false)
-    this.commit(this.fillStyle)
+    this.commit(this.fillStyle, 1, slight(width, height) ? 'line' : 'area')
   }
 
   strokeRect(x: number, y: number, width: number, height: number): void {
@@ -142,7 +148,7 @@ export class DotCanvas implements Context {
     const [right, bottom] = [near(x + this.dx + width + half) - 1, near(y + this.dy + height + half) - 1]
     for (let column = left; column <= right; column++) { this.mark(column, top); this.mark(column, bottom) }
     for (let row = top; row <= bottom; row++) { this.mark(left, row); this.mark(right, row) }
-    this.commit(this.strokeStyle)
+    this.commit(this.strokeStyle, 1, 'line')
   }
 
   fill(): void {
@@ -153,8 +159,8 @@ export class DotCanvas implements Context {
       else if (shape.kind === 'disc') this.markDisc(shape.x + shift, shape.y, shape.radius)
       else this.markArea(shape.points)
     }
-    if (glowing) this.commit(this.shadowColor, GLOW_STRENGTH)
-    else this.commit(this.fillStyle)
+    if (glowing) this.commit(this.shadowColor, GLOW_STRENGTH, 'glow')
+    else this.commit(this.fillStyle, 1, this.shapes.every((shape) => shape.kind === 'rect' && slight(shape.width, shape.height)) ? 'line' : 'area')
   }
 
   stroke(): void {
@@ -166,7 +172,7 @@ export class DotCanvas implements Context {
         for (let index = 1; index < shape.points.length; index++) this.markLine(shape.points[index - 1], shape.points[index], thick)
       }
     }
-    this.commit(this.strokeStyle)
+    this.commit(this.strokeStyle, 1, 'line')
   }
 
   measureText(body: string): TextMetrics {
@@ -271,10 +277,19 @@ export class DotCanvas implements Context {
     }
   }
 
-  private commit(style: string, strength = 1): void {
+  private commit(style: string, strength = 1, kind: Kind = 'letter'): void {
     const [red, green, blue, opacity] = channels(style)
-    const alpha = opacity * strength
-    const { pixels, marked } = this
+    const { pixels, marked, width, screened } = this
+    if (screened && (kind === 'area' || kind === 'glow')) {
+      if (kind === 'area') for (const cell of marked) {
+        const column = cell % width
+        if (areaSpot(column, (cell - column) / width, opacity)) pixels.set([red, green, blue, 255], cell * 4)
+      }
+      marked.length = 0
+      this.stamp += 1
+      return
+    }
+    const alpha = screened && kind !== 'letter' ? lineTone(opacity) : opacity * strength
     if (alpha > 0) {
       for (const cell of marked) {
         const at = cell * 4

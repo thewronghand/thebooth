@@ -10,11 +10,13 @@ import type { Drawing } from './stage'
 import type { Track } from './track'
 import { scatter, tumbler } from './type'
 import type { SmallView, SquareView } from '@/lib/api'
+import type { PaintStyle } from '../../visualizer'
 
 export type ArtView = Exclude<SmallView, 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'>
 export type Piece = (track: Track) => Drawing
 
 export const STEPPED: ReadonlySet<SquareView> = new Set<ArtView>(['curtain', 'kurage', 'drift', 'starwords', 'berries'])
+export const readsBack = (view: ArtView, style: PaintStyle): boolean => style === 'dither' || STEPPED.has(view)
 
 export const PIECES: Readonly<Record<ArtView, Piece>> = {
   curtain,
