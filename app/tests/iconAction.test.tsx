@@ -45,6 +45,14 @@ describe('삭제와 선택 취소 아이콘 버튼', () => {
     expect(primary).toContain('bg-primary')
     expect(primary).toContain('aria-keyshortcuts="Meta+S"')
   })
+  it.each([
+    ['주요', { primary: true }, 'bg-white'],
+    ['켜진', { pressed: true }, 'bg-brand-600']
+  ] as const)('어두운 화면의 %s 버튼은 꺼져도 배경을 지키고 마우스에 반응하지 않는다', (_, look, background) => {
+    const classes = renderToStaticMarkup(<IconAction label="재생" icon="play" inverse disabled {...look} onClick={vi.fn()} />).match(/<button\b[^>]*class="([^"]*)"/)?.[1].split(' ')
+    expect(classes).toEqual(expect.arrayContaining([`disabled:${background}`, 'disabled:pointer-events-none']))
+    expect(classes).not.toContain('disabled:bg-transparent')
+  })
   it('이름을 함께 쓰는 버튼은 아이콘 옆에 글자를 두고, 채운 위험 버튼과 눌림 버튼은 채운 색을 쓴다', () => {
     const button = (html: string) => html.match(/<button\b[^>]*>/)?.[0] ?? ''
     const labelled = renderToStaticMarkup(<IconAction label="내보내기" icon="export" showLabel onClick={vi.fn()} />)

@@ -61,6 +61,8 @@ beforeAll(async () => {
           export const motion = { div: 'motion-div' }
           export const useDragControls = () => ({ start() {} })
           export const useReducedMotion = () => false
+          export const usePresence = () => [true, () => {}]
+          export const useMotionValue = (value) => ({ get: () => value, set() {} })
         `
         if (id === fakeDom) return 'export const createPortal = (children) => children'
         if (id === fakeJsx) return `
