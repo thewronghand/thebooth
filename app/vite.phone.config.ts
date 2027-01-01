@@ -14,7 +14,7 @@ const TOKEN_THEMES = ['synth', 'dither', 'akira', 'jelly', 'riso'].map((theme) =
 const noHoverInTokenThemes: AcceptedPlugin = {
   postcssPlugin: 'no-hover-in-token-themes',
   Rule(rule) {
-    rule.selector = rule.selector.replace(/(?<!\\|scrollbar-thumb):hover\b(?!:not\(:where\()/g, `:hover:not(:where(${TOKEN_THEMES}))`)
+    rule.selector = rule.selector.replace(/(?<!\\|scrollbar-thumb(?::[\w-]+)*):hover\b(?!:not\(:where\()/g, `:hover:not(:where(${TOKEN_THEMES}))`)
   }
 }
 

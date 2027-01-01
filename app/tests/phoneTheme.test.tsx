@@ -102,7 +102,7 @@ const phoneCss = async (css: string) => (await preprocessCSS(css, 'sample.css', 
 
 it('폰에서는 새 다섯 테마에서만 hover 모양을 모두 꺼, 누르고 뗀 버튼에 남지 않게 한다', async () => {
   const off = `:hover:not(:where(${['synth', 'dither', 'akira', 'jelly', 'riso'].map((theme) => `[data-theme="${theme}"] *`).join(', ')}))`
-  const source = (hover: string) => `.a:is(${hover}, :active) { color: red } @media (hover: hover) { .b${hover} { color: red } } .sm\\:hover\\:c { color: red } .d::-webkit-scrollbar-thumb:hover { color: red }`
+  const source = (hover: string) => `.a:is(${hover}, :active) { color: red } @media (hover: hover) { .b${hover} { color: red } } .sm\\:hover\\:c { color: red } .d::-webkit-scrollbar-thumb:hover { color: red } .e::-webkit-scrollbar-thumb:vertical:hover { color: red }`
   expect((await phoneCss(source(':hover'))).replace(/\s+/g, ' ')).toBe(source(off))
 })
 
