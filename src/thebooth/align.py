@@ -5,6 +5,7 @@ from collections.abc import Callable
 from contextlib import redirect_stdout
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -34,6 +35,36 @@ class Word:
 Alignment = list[list[Word]]
 Mono16 = npt.NDArray[np.float32]  # 16kHz 모노
 Aligner = Callable[[Mono16, list[str], str], Alignment]
+
+
+class _WhisperWord(Protocol):
+    word: str
+    start: float
+    end: float
+    probability: float | None
+
+
+class _WhisperSegment(Protocol):
+    words: list[_WhisperWord]
+
+
+class _WhisperResult(Protocol):
+    segments: list[_WhisperSegment]
+
+
+class _WhisperModel(Protocol):
+    """stable-ts가 정렬 기능을 더한 whisper 모델."""
+
+    def align(
+        self,
+        audio: Mono16,
+        text: str,
+        *,
+        language: str,
+        original_split: bool,
+        verbose: bool,
+        progress_callback: Callable[[float, float], None],
+    ) -> _WhisperResult | None: ...
 
 
 class AlignmentResultInvalid(ValueError):
@@ -72,6 +103,37 @@ def _trim_trailing_silence(mono: npt.NDArray[np.float32]) -> npt.NDArray[np.floa
     return mono[: (int(loud[-1]) + 1) * _SILENCE_WINDOW + _TAIL_MARGIN]
 
 
+def _load_model(checkpoint: Path, device: str, reporter: Progress) -> _WhisperModel:
+    import stable_whisper
+    import torch
+    import whisper
+
+    def stop_if_cancelled(*_call: object) -> None:
+        reporter.check_cancelled()
+
+    try:
+        with redirect_stdout(sys.stderr):
+            model = stable_whisper.load_model(str(checkpoint), device="cpu")
+        # 경로 로드는 모델별 정렬 헤드를 생략하므로 별도로 복원한다.
+        model.set_alignment_heads(whisper._ALIGNMENT_HEADS["large-v3"])
+        for layer in model.modules():
+            # CPU에서는 한 창이 수십 초 걸릴 수 있어 창 사이가 아니라 계층마다 취소를 확인한다.
+            layer.register_forward_pre_hook(stop_if_cancelled)
+            # 모델 파일이 16비트라 되돌려도 값은 같다. 계산은 whisper가 가중치를 입력에 맞춰
+            # 32비트로 바꿔서 한다. LayerNorm과 임베딩은 그렇게 바꾸지 않아 32비트로 둔다.
+            if device == "cuda" and isinstance(layer, (torch.nn.Linear, torch.nn.Conv1d)):
+                layer.half()
+        loaded: _WhisperModel = model.to(device)
+        return loaded
+    except Exception as e:
+        if gpu_failure.is_gpu_error(e):
+            raise
+        raise ValueError(
+            f"모델 파일을 읽지 못했습니다({type(e).__name__}). 모델 폴더를 지우고 "
+            f"`thebooth models pull {MODEL_ID}`로 다시 받으세요."
+        ) from None
+
+
 def aligner_for(
     models_root: Path,
     *,
@@ -83,37 +145,21 @@ def aligner_for(
     reporter.check_cancelled()
     if checkpoint is None:
         checkpoint = require_ready(models_root)
-    import stable_whisper
-    import torch
-    import whisper
-
-    from thebooth.devices import select_device
-
     if device is None:
+        from thebooth.devices import select_device
+
         # 정렬은 mps를 쓰지 않는다.
         device = "cuda" if select_device() == "cuda" else "cpu"
-    try:
-        with redirect_stdout(sys.stderr):
-            model = stable_whisper.load_model(str(checkpoint), device="cpu")
-        # 경로 로드는 모델별 정렬 헤드를 생략하므로 별도로 복원한다.
-        model.set_alignment_heads(whisper._ALIGNMENT_HEADS["large-v3"])
-        if device == "cuda":
-            # 모델 파일이 16비트라 되돌려도 값은 같다. 계산은 whisper가 가중치를 입력에 맞춰
-            # 32비트로 바꿔서 한다. LayerNorm과 임베딩은 그렇게 바꾸지 않아 32비트로 둔다.
-            for layer in model.modules():
-                if isinstance(layer, (torch.nn.Linear, torch.nn.Conv1d)):
-                    layer.half()
-        model = model.to(device)
-    except Exception as e:
-        if gpu_failure.is_gpu_error(e):
-            raise
-        raise ValueError(
-            f"모델 파일을 읽지 못했습니다({type(e).__name__}). 모델 폴더를 지우고 "
-            f"`thebooth models pull {MODEL_ID}`로 다시 받으세요."
-        ) from None
+    model = _load_model(checkpoint, device, reporter)
+
+    def report(done: float, total: float) -> None:
+        reporter.check_cancelled()
+        if total > 0:
+            reporter.advance(int(done * 100 / total))
 
     def run(mono16: Mono16, lines: list[str], language: str) -> Alignment:
         reporter.check_cancelled()
+        reporter.stage("align", total=100)
         try:
             with redirect_stdout(sys.stderr):
                 result = model.align(
@@ -122,6 +168,7 @@ def aligner_for(
                     language=language,
                     original_split=True,
                     verbose=False,
+                    progress_callback=report,
                 )
         except JobCancelled:
             raise

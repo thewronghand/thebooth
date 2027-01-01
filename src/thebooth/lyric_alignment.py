@@ -63,6 +63,8 @@ def _run_aligner(
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
+        # whisper가 그래픽카드에서 더 느린 계산으로 바꾼다는 알림이다. 결과는 같고 창마다 나온다.
+        warnings.filterwarnings("ignore", message="Failed to launch Triton kernels")
         finished = True
         try:
             return aligner(mono, lines, language)

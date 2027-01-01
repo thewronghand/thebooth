@@ -279,6 +279,9 @@ def test_extractors_do_not_check_cancel_after_compute(
     reporter.cancelled = False
 
     class Whisper:
+        def modules(self) -> list[torch.nn.Module]:
+            return []
+
         def set_alignment_heads(self, _heads: bytes) -> None:
             pass
 
