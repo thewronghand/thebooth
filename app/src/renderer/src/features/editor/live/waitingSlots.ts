@@ -1,14 +1,27 @@
-import type { AnyLayout } from '@/lib/api'
+import type { AnyLayout, LayerBox, VisualizerBoxes } from '@/lib/api'
 import { SLOT_NAMES, type PickedSlot } from '../slotNames'
 import type { SlotSources, VisualizerSlots } from '../visualizer'
 
 export interface ChosenViews extends VisualizerSlots { sources?: SlotSources }
+export interface DrawnViews extends ChosenViews { boxes: VisualizerBoxes }
+interface Loading { layout?: AnyLayout; places: VisualizerBoxes; loading: boolean }
 
-export function waitingSlots(wanted: ChosenViews, drawn: ChosenViews | null, layout?: AnyLayout): PickedSlot[] {
+const overlaps = ([left, top, right, bottom]: Readonly<LayerBox>, [otherLeft, otherTop, otherRight, otherBottom]: Readonly<LayerBox>): boolean =>
+  left < otherRight && otherLeft < right && top < otherBottom && otherTop < bottom
+
+export function waitingSlots(wanted: ChosenViews, drawn: DrawnViews | null, { layout, places, loading }: Loading): PickedSlot[] {
   const slots: PickedSlot[] = [...SLOT_NAMES[layout ?? 'full'].squares.map(([slot]) => slot), 'wide']
   const source = ({ sources = {} }: ChosenViews, slot: PickedSlot) => slot === 'wide' ? undefined : sources[slot] ?? 'both'
   return slots.filter((slot) => {
     const view = wanted[slot] ?? 'off'
-    return view !== 'off' && (drawn === null || drawn[slot] !== view || source(drawn, slot) !== source(wanted, slot))
+    if (view === 'off') return false
+    if (drawn === null || drawn[slot] !== view || source(drawn, slot) !== source(wanted, slot)) return true
+    return loading && String(drawn.boxes[slot]) !== String(places[slot])
   })
+}
+
+export function hiddenBoxes(waiting: readonly PickedSlot[], drawn: VisualizerBoxes, places: VisualizerBoxes): LayerBox[] {
+  const covered = waiting.map((slot) => places[slot]).filter((place) => place !== undefined)
+  return (Object.entries(drawn) as [PickedSlot, LayerBox][]).flatMap(([slot, box]) =>
+    waiting.includes(slot) || covered.some((place) => overlaps(box, place)) ? [box] : [])
 }

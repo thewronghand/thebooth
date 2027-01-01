@@ -102,3 +102,21 @@ it('칸 자리를 모르거나 화면이 아직 앞 레이아웃이면 보이지
   await change({ slots, layout: 'collage' })
   expect(waiting()).toEqual([])
 })
+
+it('전체 배경에서 네모 칸을 켜면 그 자리에 걸친 긴 칸의 앞 그림도 감추고, 자리가 정해지면 긴 칸도 기다린다', async () => {
+  const alone: VisualizerScene['boxes'] = { square: [40, 448, 300, 708], wide: [40, 598, 1240, 708] }
+  const both: VisualizerScene['boxes'] = { ...alone, wide: [316, 598, 1240, 708] }
+  Object.assign(props, { square: 'off', split: undefined, layout: undefined, shownLayout: undefined, slots: alone })
+  await mount()
+  requests[0].resolve({ notes: [], shade: [], boxes: alone }); await settle()
+  expect(waiting()).toEqual([])
+  paintFrame.mockClear()
+  await change({ square: 'radar' })
+  expect(waiting()).toEqual(['square'])
+  expect(paintFrame).not.toHaveBeenCalled()
+  await change({ slots: both })
+  expect(waiting()).toEqual(['square', 'wide'])
+  requests.at(-1)!.resolve({ notes: [], shade: [], boxes: both }); await settle()
+  expect(waiting()).toEqual([])
+  expect(painted()).toEqual([both.square, both.wide])
+})

@@ -2,17 +2,16 @@ import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type AnyLayout, type Api, type BoxTone, type LyricWord, type ScreenTheme, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
+import { errorMessage, type AnyLayout, type Api, type BoxTone, type LayerBox, type LyricWord, type ScreenTheme, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
 import type { OutlinesOff } from '../outlines'
-import type { PickedSlot } from '../slotNames'
 import { isUpright } from '../uprightLayout'
 import { sourceQuery } from '../visualizer'
 import type { SceneArrival } from '../useSteadyPreview'
 import { SlotSkeletons } from './SlotSkeletons'
-import { waitingSlots } from './waitingSlots'
+import { hiddenBoxes, waitingSlots } from './waitingSlots'
 import { livePainters, lookOf, type SplitViews } from './live'
 import type { Look } from './look'
 import { stageSize } from './scene'
@@ -91,13 +90,12 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
   }, [shown, words, semitones, style, dots, trackers])
   const failure = loaded?.wanted === wanted ? loaded.failure : null
   const placed = failure === null && layout === shownLayout ? slots : undefined
-  const waiting = placed ? waitingSlots({ ...split, square, wide }, shown && { ...shown.views.split, square: shown.views.square, wide: shown.views.wide }, layout) : []
-  const waitingKey = waiting.join()
+  const waiting = placed ? waitingSlots({ ...split, square, wide }, shown && { ...shown.views.split, square: shown.views.square, wide: shown.views.wide, boxes: shown.data.boxes }, { layout, places: placed, loading: loaded?.wanted !== wanted }) : []
+  const hidden = JSON.stringify(placed && shown && waiting.length > 0 ? hiddenBoxes(waiting, shown.data.boxes, placed) : [])
   const settled = useMemo(() => {
-    if (waitingKey === '') return painters
-    const hidden = waitingKey.split(',').map((slot) => shown?.data.boxes[slot as PickedSlot])
-    return painters.filter(({ box }) => !hidden.some((place) => place === box))
-  }, [painters, shown, waitingKey])
+    const places = (JSON.parse(hidden) as LayerBox[]).map(String)
+    return places.length === 0 ? painters : painters.filter(({ box }) => !places.includes(String(box)))
+  }, [painters, hidden])
   const look = useMemo<Look | null>(() => shown ? lookOf(shown.data, opacity, style, outlinesOff) : null, [shown, opacity, style, outlinesOff])
 
   function layer(width: number, height: number): FadeLayer | null {
