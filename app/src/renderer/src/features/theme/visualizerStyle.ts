@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { VisualizerStyle } from '@/lib/api'
 import { currentLook, subscribeLook, type Theme } from './theme'
 
-const STYLES: Readonly<Record<Theme, VisualizerStyle>> = { default: 'smooth', terminal: 'dots', rpg: 'rpg', synth: 'smooth', dither: 'smooth', akira: 'smooth', jelly: 'smooth', riso: 'smooth' }
+const STYLES: Readonly<Record<Theme, VisualizerStyle>> = { default: 'smooth', terminal: 'dots', rpg: 'rpg', synth: 'synth', dither: 'dither', akira: 'akira', jelly: 'jelly', riso: 'riso' }
 
 export const visualizerStyle = (theme: Theme = currentLook().theme): VisualizerStyle => STYLES[theme]
 

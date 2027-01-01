@@ -12,6 +12,7 @@ import { Rhythm } from '@/features/editor/live/rhythm'
 import { paintFrame } from '@/features/editor/live/slot'
 import { Trail } from '@/features/editor/live/trail'
 import { CRASHED, RETRY_MS, watchVisualizerExports, type ExportEnding, type RunningExport } from '@/features/editor/live/visualizerExports'
+import { CANVAS } from './fixtures/canvasColors'
 
 const spec: VisualizerFrameSpec = {
   id: 'r1',
@@ -114,7 +115,7 @@ describe('내보내기용 비주얼라이저 프레임', () => {
   })
   it('세로 그림 명세는 세 칸을 그린다', () => {
     const second = [962, 346, 1252, 636] as [number, number, number, number]
-    const tall: VisualizerFrameSpec = { ...spec, wide_view: 'bars', second_view: 'graph', boxes: { ...spec.boxes, second }, layout: { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true } }
+    const tall: VisualizerFrameSpec = { ...spec, wide_view: 'bars', second_view: 'graph', boxes: { ...spec.boxes, second }, layout: { name: 'tall', picture: [28, 28, 268, 636], canvas: CANVAS, panels_stay: true } }
     expect(painters(tall).map(({ box }) => box)).toEqual([spec.boxes.square, spec.boxes.wide, second])
     expect(frameLook(tall)).not.toHaveProperty('bare')
     expect(frameLook({ ...tall, outlines_off: ['lyrics', 'second'] }).bare).toEqual([second])

@@ -4,11 +4,13 @@ import { SLOTS, drawsDots } from '@/features/editor/visualizer'
 import { ArtPainter } from './art/artPainter'
 import { PIECES, STEPPED, type ArtView } from './art/catalog'
 import { Bars } from './bars'
+import { isCraft } from './craft/craft'
+import { Crafted } from './craft/crafted'
 import { Dots } from './dots'
 import { Graph } from './graph'
 import { Heat } from './heat'
 import type { Look } from './look'
-import { RPG, TERMINAL, type Recolor } from './palette'
+import { CRAFTS, RPG, TERMINAL, type Recolor } from './palette'
 import { Radar } from './radar'
 import { Rhythm } from './rhythm'
 import { Ridge } from './ridge'
@@ -33,7 +35,7 @@ const WIDE_PAINTERS: Readonly<Record<LiveWide, Painter>> = { bars: Bars, heat: H
 
 export interface Drawing extends SplitViews { dots?: boolean; tints?: SlotTints }
 
-const RECOLORS: Readonly<Record<VisualizerStyle, Recolor | undefined>> = { smooth: undefined, dots: TERMINAL, rpg: RPG }
+const RECOLORS: Readonly<Record<VisualizerStyle, Recolor | undefined>> = { smooth: undefined, dots: TERMINAL, rpg: RPG, ...CRAFTS }
 
 export function lookOf(data: Pick<VisualizerScene, 'shade' | 'boxes' | 'layout'>, opacity: number, style: VisualizerStyle, outlinesOff: OutlinesOff = []): Look {
   const shade: readonly ShadeChange[] = data.shade.length > 0 ? data.shade : [[0, 'dark']]
@@ -57,7 +59,7 @@ export function sceneOf(notes: readonly Note[], { levels, level_rate: levelRate,
 export function slotPainters(scene: Scene, square: SquareView, wide: WideView, boxes: SlotBoxes, style: VisualizerStyle = 'smooth', { second, third, fourth, fifth, sixth, sources = {}, dots: chosen, tints = {} }: Drawing = {}): SlotPainter[] {
   if (scene.notes.length === 0) return []
   const dots = drawsDots(style, chosen)
-  const dotted = (painter: SlotPainter): SlotPainter => dots ? new Dots(painter) : painter
+  const dotted = (painter: SlotPainter): SlotPainter => dots ? new Dots(painter, style === 'dither') : isCraft(style) ? new Crafted(painter, style) : painter
   const squarePainter = (slot: SlotName, view: SquareView = 'off') => {
     const [box, source = 'both'] = [boxes[slot], sources[slot]]
     const heard = source === 'both' ? scene : { ...scene, sound: scene.alone?.[source], source }

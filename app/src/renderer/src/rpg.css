@@ -229,3 +229,13 @@
 :root[data-theme='rpg'] .taste-range {
   margin-inline: 6px;
 }
+
+:root[data-theme='rpg'] .theme-trigger {
+  border: 2px solid transparent;
+  border-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%238390cc' d='M1 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM1 2h1v1h-1z'/%3E%3C/svg%3E") 2 / 2px;
+  background: var(--color-bg-page) padding-box;
+  padding-inline: 16px;
+}
+:root[data-theme='rpg'].dark .theme-trigger {
+  border-image-source: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='6' viewBox='0 0 3 3' shape-rendering='crispEdges'%3E%3Cpath fill='%237486dc' d='M1 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM1 2h1v1h-1z'/%3E%3C/svg%3E");
+}

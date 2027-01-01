@@ -32,7 +32,9 @@ from thebooth.portrait import covered_slots, portrait_slots
 from thebooth.project import workspace
 from thebooth.screen_layout import DUO, MediaSlot
 from thebooth.song import PortraitSettings, ScreenSettings
+from thebooth.tone import Tone
 from thebooth.tracker_color import SlotBackdrop
+from thebooth.visualizer.common import VisualizerStyle
 from thebooth.visualizer.payload import PANEL_COLORS, LayerBox
 
 __all__ = ["fake_clip", "fake_encoder", "ffmpeg", "pictured", "unchecked_pictures"]
@@ -40,6 +42,17 @@ __all__ = ["fake_clip", "fake_encoder", "ffmpeg", "pictured", "unchecked_picture
 WHOLE: LayerBox = (0, 0, 100, 100)
 TRACKED = {"layout": "duo", "third_view": "tracker", "fourth_view": "tracker"}
 MEASURED: SlotBackdrop = {"rate": 2, "dark": {"veil": [0.3]}, "light": {"veil": [0.4]}}
+# 앱이 사진·영상 위에 그리는 바탕과 잉크. `artPainter.ts`와 같은지 앱 시험이 비교한다.
+TRACKER_COLORS: dict[VisualizerStyle, dict[Tone, tuple[str, str]]] = {
+    "smooth": {"dark": ("#0b0f18", "#f2f6ff"), "light": ("#e9ecf2", "#20242e")},
+    "dots": {"dark": ("#0c0a07", "#fff0cf"), "light": ("#f7f6f3", "#1c1b19")},
+    "rpg": {"dark": ("#0d1338", "#ffffff"), "light": ("#e6ecfb", "#161d4a")},
+    "synth": {"dark": ("#0d0d2e", "#f3eeff"), "light": ("#f8ecf2", "#2b1552")},
+    "dither": {"dark": ("#0d0c10", "#f5f3f8"), "light": ("#f1edf8", "#29272b")},
+    "akira": {"dark": ("#0d0a0c", "#fcd3e1"), "light": ("#f6f0f2", "#4d0c27")},
+    "jelly": {"dark": ("#0d0b0c", "#f6f3f4"), "light": ("#faf7f6", "#292829")},
+    "riso": {"dark": ("#0d1026", "#cfe3f6"), "light": ("#e9ecf2", "#182c52")},
+}
 
 
 def record_of(filename: str) -> str:
@@ -116,14 +129,46 @@ def test_colors_stand_out_from_every_backdrop(way: str) -> None:
     assert len(paint["veil"]) == len(paint["ink"]) == len(paint["strike"]) == len(order)
     for index, frame in enumerate(frames):
         average, veil = frame.mean(axis=0), paint["veil"][index]
-        for grounds in PANEL_COLORS.values():
-            ground = rgb(grounds[way])  # type: ignore[index]
+        for grounds in TRACKER_COLORS.values():
+            ground = rgb(grounds[way][0])  # type: ignore[index]
             behind = luminance(average * (1 - veil) + ground * veil)
             ink, strike = paint["ink"][index], paint["strike"][index]
             assert contrast(luminance(rgb(ink)), behind) >= 4.5, (order[index], ink)
             assert contrast(luminance(rgb(strike)), behind) >= 4.5
             assert contrast(luminance(rgb(ink)), luminance(ground)) >= 4.5
             assert ink != strike
+
+
+def test_a_new_theme_stays_inside_the_measured_grounds() -> None:
+    """재는 바탕 중 하나보다 세 값 모두 극단에 가까우면 어떤 사진에서도 더 불리하지 않다."""
+    for colors in TRACKER_COLORS.values():
+        dark, light = rgb(colors["dark"][0]), rgb(colors["light"][0])
+        measured = [PANEL_COLORS[style] for style in backdrop_color.PRESSED_ON]
+        assert any((dark <= rgb(known["dark"])).all() for known in measured)
+        assert any((light >= rgb(known["light"])).all() for known in measured)
+
+
+def test_adding_themes_does_not_move_the_measured_colors() -> None:
+    """테마가 셋일 때의 값. 테마를 더해도 저장된 곡의 누름과 색이 바뀌지 않는다."""
+    red: SlotBackdrop = {
+        "rate": 2,
+        "dark": {"veil": [0.28], "ink": ["#feb7a5"], "strike": ["#4be0ff"]},
+        "light": {"veil": [0.379], "ink": ["#581606"], "strike": ["#00313b"]},
+    }
+    assert follow(scenes("#c04020")) == red
+    pale = follow(scenes("#f4f8ff"))
+    assert (pale["dark"], pale["light"]) == ({"veil": [0.687]}, {"veil": [0.25]})
+    moving = follow(scenes("#102040", "#102040", "#e0c040", "#ffff00"))
+    assert moving["dark"] == {
+        "veil": [0.673] * 4,
+        "ink": ["#bcdcf5", "#c4daf3", "#d3dcbc", "#d3dcbc"],
+        "strike": ["#f4d0b3", "#ecd3b5", "#dcd1f5", "#dcd1f5"],
+    }
+    assert moving["light"] == {
+        "veil": [0.576] * 4,
+        "ink": ["#182e3d", "#1e2d3c", "#292e19", "#292e19"],
+        "strike": ["#462402", "#402805", "#332648", "#332648"],
+    }
 
 
 def test_ordinary_backdrops_are_pressed_lightly_and_extreme_ones_more() -> None:

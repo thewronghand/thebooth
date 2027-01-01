@@ -2,8 +2,8 @@ import { expect, it } from 'vitest'
 import { framePlace, picturePlace } from '@/features/editor/picturePlace'
 import { slotPainters } from '@/features/editor/live/live'
 import type { LayerBox, SceneLayout } from '@/lib/api'
+import { CANVAS as canvas } from './fixtures/canvasColors'
 
-const canvas = { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }
 
 it('세로 화면의 그림은 세로 크기에 맞춰 놓고, 그림 칸이 없으면 숨긴다', () => {
   const layout: SceneLayout = { name: 'panel', picture: [360, 390, 720, 780], canvas, panels_stay: true }

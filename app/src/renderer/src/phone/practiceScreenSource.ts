@@ -3,9 +3,9 @@ import type { MonitorSettings } from '@/features/editor/monitorSettings'
 import { isUpright } from '@/features/editor/uprightLayout'
 import type { PracticeFile } from '@/features/practice/file/practiceFile'
 import type { PracticeMedia } from '@/features/practice/file/practiceFields'
-import type { PracticePortrait, PracticeVisualizer } from '@/features/practice/file/practiceScreen'
+import type { PracticePortrait, PracticeVisualizer, ThemeSubtitles } from '@/features/practice/file/practiceScreen'
 import { MEDIA_SLOTS, type SlotFiles } from '@/features/editor/slotMedia'
-import type { MediaScreen, SceneLayout } from '@/lib/api'
+import type { MediaScreen, SceneLayout, VisualizerStyle } from '@/lib/api'
 import { phoneFonts } from './bundled'
 import { recolorSubtitles } from './subtitleColors'
 
@@ -40,6 +40,10 @@ function slotRecords(files: ReturnType<typeof slotUrls>): SlotFiles {
   return Object.fromEntries(files.map(({ slot, kind, filename }) => [slot, { filename, original_name: slot, kind }]))
 }
 
+function subtitlesIn(style: VisualizerStyle, own: ThemeSubtitles, plain: string | null = null): string | null {
+  return own[style] ?? (plain === null ? null : recolorSubtitles(plain, style))
+}
+
 export function practiceView({ projectId, title, artist, notes, resolution, layout, subtitles, themeSubtitles, portrait, background, visualizer, backdrops, fonts, theme, dots }: PracticeFile): PracticeView {
   const url = background.kind === 'solid' ? '' : blobUrl(background)
   const [upright, landscape] = [slotUrls('portrait', portrait?.media), slotUrls('landscape', backdrops)]
@@ -56,7 +60,7 @@ export function practiceView({ projectId, title, artist, notes, resolution, layo
   return {
     source: {
       ...phoneFonts(fonts),
-      previewSubtitles: async (_, { visualizer_style: style, layout: wanted }) => stood && isUpright(wanted) ? { ass: stood.subtitles[style] ?? null, layout: stood.layout } : { ass: themeSubtitles[style] ?? (subtitles === null ? null : recolorSubtitles(subtitles, style)), layout },
+      previewSubtitles: async (_, { visualizer_style: style, layout: wanted }) => stood && isUpright(wanted) ? { ass: subtitlesIn(style, stood.subtitles, stood.subtitles.smooth), layout: stood.layout } : { ass: subtitlesIn(style, themeSubtitles, subtitles), layout },
       previewVideoUrl: () => url,
       previewBackgroundUrl: () => url,
       slotMediaUrl: (_, _slot, filename) => files.find((file) => file.filename === filename)?.url ?? '',

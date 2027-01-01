@@ -55,3 +55,9 @@
 :root[data-theme='akira'] [data-minimap-index][data-problem-level='warning'] {
   background: repeating-linear-gradient(45deg, var(--color-amber-600) 0 2px, var(--color-slate-100) 2px 5px);
 }
+
+:root[data-theme='akira'] .theme-trigger {
+  border: 2px solid var(--color-primary-fg);
+  border-radius: 999px;
+  padding-inline-start: 18px;
+}

@@ -41,7 +41,7 @@ export interface ExportDefaults {
   fifth_source?: 'vocals' | 'mr' | 'both'
   lyric_scale?: number
   outlines_off?: ('background' | 'lyrics' | 'wide' | 'square' | 'second' | 'third' | 'fourth' | 'fifth')[]
-  screen_theme?: 'default' | 'terminal' | 'rpg'
+  screen_theme?: 'default' | 'terminal' | 'rpg' | 'synth' | 'dither' | 'akira' | 'jelly' | 'riso'
   screen_dots?: boolean
   tracker_colors?: TrackerColors
   portrait?: PortraitDefaults
@@ -58,7 +58,7 @@ export interface ExportResult { variants: ExportedVariant[] }
 export interface ExportedVariant { key?: number; gender?: Gender; label: string; paths: Record<string, string> }
 export interface FlattenedNotes { notes: VocalNote[]; picked: number[] }
 export interface FolderProbe { ok: true; executable: string }
-export interface Font { key: string; family: string; style?: 'smooth' | 'dots' | 'rpg' }
+export interface Font { key: string; family: string; style?: 'smooth' | 'dots' | 'rpg' | 'synth' | 'dither' | 'akira' | 'jelly' | 'riso' }
 export interface Fonts { default_font: string; fonts: Font[] }
 export type Gender = 'm2f' | 'f2m' | null
 export type GpuCause = 'unsupported' | 'memory' | 'other'
@@ -225,7 +225,7 @@ export interface SplitSlots {
 }
 export type SquareView = 'off' | 'graph' | 'trail' | 'radar' | 'ring' | 'spectrum' | 'ridge' | 'wave' | 'curtain' | 'kurage' | 'drift' | 'string' | 'ridge_print' | 'spectrum_ink' | 'vector' | 'glide' | 'polygraph' | 'radiant' | 'tracker' | 'plexus' | 'trace' | 'score' | 'flow' | 'starwords' | 'berries' | 'roots' | 'form' | 'constellation' | 'scatter' | 'tumbler' | 'halftone' | 'census' | 'isobar' | 'tally' | 'field_note' | 'thread' | 'unravel' | 'listening_score' | 'arcs' | 'ledger' | 'monotype' | 'keys'
 export type StageStatus = 'none' | 'ready' | 'stale'
-export interface StyleColors { smooth: string; dots: string; rpg: string }
+export interface StyleColors { smooth: string; dots: string; rpg: string; synth: string; dither: string; akira: string; jelly: string; riso: string }
 export interface Suspect {
   block: number
   reason: 'silence' | 'unstable' | 'stretched' | 'quiet'
@@ -279,7 +279,7 @@ export interface VisualizerFrameSpec extends VisualizerScene, SplitSlots {
   fifth_source: 'vocals' | 'mr' | 'both'
   square_view: SquareView
   wide_view: 'off' | 'bars' | 'heat' | 'rhythm'
-  style: 'smooth' | 'dots' | 'rpg'
+  style: 'smooth' | 'dots' | 'rpg' | 'synth' | 'dither' | 'akira' | 'jelly' | 'riso'
   dots: boolean
   opacity: number
   outlines_off: ('background' | 'lyrics' | 'wide' | 'square' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth')[]

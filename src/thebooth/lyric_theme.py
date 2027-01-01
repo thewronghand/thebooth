@@ -1,4 +1,4 @@
-"""앱 테마(기본·TUI·RPG)에 맞춘 가사 색과 글꼴.
+"""앱 테마에 맞춘 가사 색과 글꼴.
 
 색은 `subtitles`가 기본 테마로 만든 ASS의 색 값을 바꾼다. 폰 앱도 테마 자막이 없는 옛 연습 파일을
 같은 표로 바꾼다(`app/src/renderer/src/phone/subtitleColors.ts`). 글꼴은 줄마다 고른다.
@@ -29,35 +29,69 @@ _TEXT = (
 )
 _EDGE = ("#000000", "#FFFFFF")
 Colors = tuple[dict[str, str], dict[str, str]]
+
+
+def _colors(text: tuple[str, ...], edge: tuple[str, str]) -> Colors:
+    return dict(zip(_TEXT, text, strict=True)), dict(zip(_EDGE, edge, strict=True))
+
+
 COLORS: dict[VisualizerStyle, Colors] = {
     "smooth": ({}, {}),
-    "dots": (
-        dict(
-            zip(
-                _TEXT,
-                (
-                    *("#FFB000", "#FFF6E4", "#E8E0D0", "#BFB39A", "#0C0A07"),
-                    *("#8F5200", "#1C1B19", "#3D382F", "#6B5530", "#F7F6F3"),
-                    *("#C98A1A", "#A8916A"),
-                ),
-                strict=True,
-            )
+    "dots": _colors(
+        (
+            *("#FFB000", "#FFF6E4", "#E8E0D0", "#BFB39A", "#0C0A07"),
+            *("#8F5200", "#1C1B19", "#3D382F", "#6B5530", "#F7F6F3"),
+            *("#C98A1A", "#A8916A"),
         ),
-        dict(zip(_EDGE, ("#0C0A07", "#F7F6F3"), strict=True)),
+        ("#0C0A07", "#F7F6F3"),
     ),
-    "rpg": (
-        dict(
-            zip(
-                _TEXT,
-                (
-                    *("#FFD93B", "#FFFFFF", "#C9D3FF", "#B7C4FF", "#0D1338"),
-                    *("#2F49C7", "#161D4A", "#2E3350", "#454F85", "#E6ECFB"),
-                    *("#B7C4FF", "#5F6BA8"),
-                ),
-                strict=True,
-            )
+    "rpg": _colors(
+        (
+            *("#FFD93B", "#FFFFFF", "#C9D3FF", "#B7C4FF", "#0D1338"),
+            *("#2F49C7", "#161D4A", "#2E3350", "#454F85", "#E6ECFB"),
+            *("#B7C4FF", "#5F6BA8"),
         ),
-        dict(zip(_EDGE, ("#0D1338", "#E6ECFB"), strict=True)),
+        ("#0D1338", "#E6ECFB"),
+    ),
+    "synth": _colors(
+        (
+            *("#FF7A59", "#F3EEFF", "#D9CFF3", "#BFB3E8", "#120F2E"),
+            *("#B01C56", "#2B1552", "#452A6B", "#5D4480", "#F8E9EF"),
+            *("#6A5BBD", "#A98BBD"),
+        ),
+        ("#120F2E", "#F8E9EF"),
+    ),
+    "dither": _colors(
+        (
+            *("#B39DE6", "#F5F3F8", "#D3D0D8", "#B1AEB6", "#19171B"),
+            *("#7350B8", "#29272B", "#403D43", "#565359", "#F1EDF8"),
+            *("#77727C", "#A5A1A9"),
+        ),
+        ("#19171B", "#F1EDF8"),
+    ),
+    "akira": _colors(
+        (
+            *("#E0709B", "#F6DFE8", "#DDBFCB", "#C79AAC", "#1B181A"),
+            *("#B01E5C", "#4A0D27", "#6B2743", "#86405C", "#F6F0F1"),
+            *("#8D4A64", "#C97A9B"),
+        ),
+        ("#1B181A", "#F6F0F1"),
+    ),
+    "jelly": _colors(
+        (
+            *("#F093A8", "#F6F3F4", "#D4D0D2", "#B2AEB0", "#181516"),
+            *("#B23A5C", "#292829", "#3F3D3E", "#555354", "#FAF7F6"),
+            *("#7D6F74", "#CFC4C6"),
+        ),
+        ("#181516", "#FAF7F6"),
+    ),
+    "riso": _colors(
+        (
+            *("#F29AC0", "#D3E2F0", "#BCCEE1", "#A5BBD3", "#1C1B30"),
+            *("#B0306F", "#264A78", "#315180", "#3D5B84", "#E9EBEF"),
+            *("#5F769F", "#7F9CC0"),
+        ),
+        ("#1C1B30", "#E9EBEF"),
     ),
 }
 
@@ -109,6 +143,8 @@ FACES = tuple(
 
 
 _FACE = {face.key: face for face in FACES}
+# 글꼴이 따로 있는 테마. 나머지는 기본 테마의 글꼴을 쓴다.
+LETTERED = frozenset(face.style for face in FACES)
 _reported: set[str] = set()
 
 
@@ -181,7 +217,7 @@ def line_font(theme: VisualizerStyle, style: str, text: str) -> LineFont | None:
 
     테마 글꼴에 없는 글자가 하나라도 있거나, 글꼴 파일을 읽지 못한 경우다.
     """
-    if theme == "smooth":
+    if theme not in LETTERED:
         return None
     if theme == "rpg":
         face, scale = _FACE["rpg"], _RPG_SCALES[style]

@@ -20,3 +20,8 @@
   --color-waveform: color-mix(in oklab, var(--color-primary) 55%, var(--app-ground));
   --color-titlebar: #33206e;
 }
+
+:root[data-theme='synth'] .theme-trigger {
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-bg-faint);
+}

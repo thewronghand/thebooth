@@ -7,7 +7,7 @@ import json
 import wave
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import numpy as np
 import pytest
@@ -36,7 +36,7 @@ from thebooth.progress import JobCancelled, Progress
 from thebooth.song import PROJECT_ID_RE, ProjectLink
 from thebooth.song_export import Drawing
 from thebooth.song_preview import SceneChoice
-from thebooth.visualizer.common import VisualizerStyle
+from thebooth.visualizer.common import CraftStyle, VisualizerStyle
 
 
 @pytest.fixture
@@ -84,7 +84,8 @@ def out(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("style", "written"), [("smooth", "smooth"), ("dots", "dots"), ("rpg", "dots")]
+    ("style", "written"),
+    [("smooth", "smooth"), ("dots", "dots"), ("rpg", "dots"), ("akira", "smooth")],
 )
 def test_the_file_holds_everything_the_practice_screen_gets(
     tmp_path: Path, fake_encoder: None, style: VisualizerStyle, written: str
@@ -139,9 +140,11 @@ def test_the_file_holds_everything_the_practice_screen_gets(
     assert screen["background"] == {"kind": "solid"} and screen["resolution"] == "1280x720"
     ass = files[screen["subtitles"]].decode()
     assert "Noto Sans CJK JP" in ass and "Style: BOX" in ass and "Style: CARD" in ass
-    # 폰은 폰에서 고른 테마로 보이므로 만들 때의 테마와 상관없이 셋을 다 담는다.
+    # 폰은 폰에서 고른 테마로 보이므로 만들 때의 테마와 상관없이 글꼴이 다른 테마를 다 담는다.
+    # 디더는 도트가 기본이라 칸 테두리 굵기가 기본 자막과 달라 함께 담는다.
     assert r"\fn" not in ass
     themes = {theme: files[name].decode() for theme, name in screen["theme_subtitles"].items()}
+    assert set(themes) == {"dots", "rpg", "dither"}
     assert r"\fnD2Coding" in themes["dots"] and r"\fnBooth Dot" in themes["rpg"]
     with zipfile.ZipFile(path) as bundle:
         for name in screen["theme_subtitles"].values():
@@ -163,6 +166,20 @@ def test_a_theme_chosen_for_the_song_goes_to_the_phone(tmp_path: Path, fake_enco
     assert not {"theme", "dots"} & set(screen())
     chosen = screen(screen_theme="rpg", screen_dots=False)
     assert (chosen["theme"], chosen["dots"]) == ("rpg", False)
+    assert "new_theme" not in chosen
+    # 도트를 정하면 디더도 기본 자막과 색만 다르다.
+    assert set(chosen["theme_subtitles"]) == {"dots", "rpg"}
+
+
+@pytest.mark.parametrize("theme", get_args(CraftStyle))
+def test_a_theme_released_phones_do_not_know_is_written_beside_the_old_one(
+    tmp_path: Path, fake_encoder: None, theme: str
+) -> None:
+    """0.16.0까지의 폰 앱은 모르는 `theme`이 적힌 파일을 열지 않는다."""
+    lib, song = made(tmp_path)
+    settings = options(out(tmp_path), formats=["boothplay"], screen_theme=theme)
+    manifest, _ = opened(save(lib, song, settings).variants[0]["paths"]["boothplay"])
+    assert (manifest["screen"]["theme"], manifest["screen"]["new_theme"]) == ("default", theme)
 
 
 @pytest.mark.parametrize(("dots", "line"), [(None, 2), (True, 4), (False, 2)])
@@ -213,6 +230,7 @@ def test_no_path_of_this_computer_and_no_source_file(
         *("audio/mr.m4a", "audio/vocals.m4a", "background.png", "notes.json", "subtitles.ass"),
         *("subtitles-dots.ass", "subtitles-rpg.ass", "portrait-visualizer.json"),
         *("portrait-smooth.ass", "portrait-dots.ass", "portrait-rpg.ass"),
+        *("subtitles-dither.ass", "portrait-dither.ass"),
     }
     text = json.dumps(manifest, ensure_ascii=False) + "".join(
         data.decode() for name, data in files.items() if name.endswith((".json", ".ass"))

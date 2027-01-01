@@ -71,6 +71,8 @@ it('고른 색은 선과 이름에 쓰고, 번쩍이는 상자는 그와 다른 
     expect(tinted(dark, {})).toBe(dark)
     const picked = tinted(dark, { ink: '#ff9d94' })
     expect([picked.ink, new Set(picked.hues)]).toEqual(['#ff9d94', new Set([dark.ink])])
+    const ground = dark.overPicture?.ground ?? dark.ground
+    expect([picked.ground, tinted(dark, { veil: 0.3, ink: '#ff9d94' }).ground, tinted(dark, { veil: 0.3 }).ground]).toEqual([dark.ground, ground, ground])
     expect(new Set(tinted(dark, { ink: '#ff9d94', strike: '#00ffff' }).hues)).toEqual(new Set(['#00ffff']))
   }
 })

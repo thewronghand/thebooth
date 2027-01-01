@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { decodedStart, PRACTICE_FILE_MESSAGES, readPracticeFile, type PracticeFileProblem } from '@/features/practice/file/practiceFile'
+import { CANVAS } from './fixtures/canvasColors'
 
 const STORED = /^(audio|background|subtitles-)/
 interface Manifest {
@@ -189,6 +190,8 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(await readPracticeFile(themed({ theme: 'rpg', dots: false }))).toMatchObject({ theme: 'rpg', dots: false })
     expect(await readPracticeFile(saved)).not.toHaveProperty('theme')
     expect(await problemOf(themed({ theme: 'neon' }))).toBe('broken')
+    expect(await readPracticeFile(themed({ theme: 'default', new_theme: 'jelly' }))).toMatchObject({ theme: 'jelly' })
+    expect(await readPracticeFile(themed({ theme: 'default', new_theme: 'neon' }))).toMatchObject({ theme: 'default' })
     expect(await problemOf(themed({ dots: 1 }))).toBe('broken')
   })
 
@@ -301,7 +304,7 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
       files['새 자료'] = strToU8('x')
     }))).toBe('newer')
   })
-  const tallLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+  const tallLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: CANVAS, panels_stay: true }
   const second = [962, 346, 1252, 636]
   const SOUND = { both: { bands: { rate: 30, count: 1, data: 'AP8=' }, wave: { rate: 2000, data: 'gIA=' } }, vocals: { wave: { rate: 2000, data: 'gIA=' } }, beats: { at: [-0.1, 0.4], first_bar: 2 } }
   const tallFile = (layout: unknown = tallLayout) => rebuilt((manifest, files) => {
@@ -318,6 +321,8 @@ describe('PC가 저장한 폰용 연습 파일 읽기', () => {
     expect(file.layout).toEqual(tallLayout)
     expect(file.visualizer).toMatchObject({ square: 'radar', second: 'graph', wide: 'bars', scene: { layout: tallLayout, boxes: { second } } })
     expect((await readPracticeFile(tallFile({ ...tallLayout, name: 'sheet' }))).layout?.name).toBe('sheet')
+    const { smooth, dots, rpg } = CANVAS
+    expect((await readPracticeFile(tallFile({ ...tallLayout, canvas: { smooth, dots, rpg } }))).layout?.canvas).toMatchObject({ dots, rpg, synth: smooth, riso: smooth })
     const collage = { ...tallLayout, name: 'collage', closeup: { box: [28, 268, 148, 636], zoom: 1.7, focus: [0.8, 0.85] } }
     expect((await readPracticeFile(tallFile({ ...collage, bare_squares: true }))).layout).toEqual(collage)
     const strip = { ...tallLayout, name: 'strip', ruled: true, gray_contrast: 1.15 }

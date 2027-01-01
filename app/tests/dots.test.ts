@@ -18,7 +18,8 @@ const scene: VisualizerScene = {
   boxes: { square: [40, 448, 300, 708], wide: [316, 598, 1240, 708] }
 }
 const look: Look = { shade: scene.shade, opacity: 60 }
-const { RPG, TERMINAL } = palette
+const { CRAFTS, RPG, TERMINAL } = palette
+const painted = (hex: string, alpha: number) => `rgba(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(',')},${alpha})`
 const SQUARES = ['radar', 'graph', 'trail'] as const
 const WIDES = ['bars', 'heat', 'rhythm'] as const
 
@@ -117,10 +118,11 @@ describe('도트 비주얼라이저', () => {
 
   it.each([
     ['TUI', TERMINAL, 'rgba(255,176,0,0.9372549019607843)', 'rgba(143,82,0,1)'],
-    ['RPG', RPG, 'rgba(255,217,59,0.9372549019607843)', 'rgba(47,73,199,1)']
+    ['RPG', RPG, 'rgba(255,217,59,0.9372549019607843)', 'rgba(47,73,199,1)'],
+    ...Object.entries(CRAFTS).map(([name, recolor]) => [name, recolor, painted(recolor.dark['#6F97FF'], 0.9372549019607843), painted(recolor.light['#2F49D1'], 1)] as const)
   ] as const)('비주얼라이저 색은 모두 %s 색으로 바뀌고, 투명도는 그대로다', (_name, recolor, dark, light) => {
     const { SUNG } = palette
-    const colors = Object.entries(palette).flatMap(([name, value]) => name === 'TERMINAL' || name === 'RPG' || typeof value === 'function' ? [] : [value as Paints | Readonly<Record<Tone, string>>])
+    const colors = Object.entries(palette).flatMap(([name, value]) => ['TERMINAL', 'RPG', 'CRAFTS'].includes(name) || typeof value === 'function' ? [] : [value as Paints | Readonly<Record<Tone, string>>])
     for (const tone of ['dark', 'light'] as const) {
       expect(colors.map((paint) => paint[tone]).map((paint) => typeof paint === 'string' ? paint : paint[0]).filter((value) => !(value in recolor[tone]))).toEqual([])
       const at: Look = { shade: [[0, tone]], opacity: 60 }

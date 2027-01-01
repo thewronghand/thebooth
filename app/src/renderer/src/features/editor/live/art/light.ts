@@ -59,7 +59,7 @@ export class Light {
   private green = 0
   private blue = 0
 
-  constructor(readonly width: number, readonly height: number, colors: Colors, readable: boolean) {
+  constructor(readonly width: number, readonly height: number, colors: Colors, readable: boolean, private readonly craft?: (image: ImageData) => void) {
     this.light = channels(width * height)
     const [low, tall] = [Math.max(2, Math.floor(width / SHRINK)), Math.max(2, Math.floor(height / SHRINK))]
     this.small = { width: low, height: tall, glow: channels(low * tall), spare: new Float32Array(low * tall) }
@@ -128,7 +128,7 @@ export class Light {
   develop(bloom: number, exposure: number): OffscreenCanvas {
     const { width, height, light, small: { width: low, height: tall, glow }, image: { data } } = this
     const blank = this.floor.map((value) => 255 * value ** (1 / GAMMA))
-    light.forEach((channel, index) => { this.bloom(channel, glow[index]) })
+    if (bloom > 0) light.forEach((channel, index) => { this.bloom(channel, glow[index]) })
     let at = 0
     for (let y = 0; y < height; y++) {
       const down = clamp((y - 1.5) / SHRINK, 0, tall - 1.001)
@@ -144,7 +144,7 @@ export class Light {
         const grain = NOISE[(at * 7 + y * 131) & (GRAIN - 1)]
         for (let channel = 0; channel < 3; channel++) {
           const soft = glow[channel]
-          const halo = (soft[spot] * (1 - right) + soft[spot + 1] * right) * (1 - lower) + (soft[spot + low] * (1 - right) + soft[spot + low + 1] * right) * lower
+          const halo = bloom === 0 ? 0 : (soft[spot] * (1 - right) + soft[spot + 1] * right) * (1 - lower) + (soft[spot + low] * (1 - right) + soft[spot + low + 1] * right) * lower
           const power = (light[channel][at] + halo * bloom) * exposure
           data[at * 4 + channel] = this.paper
             ? blank[channel] * Math.exp(-power / GAMMA)
@@ -153,6 +153,7 @@ export class Light {
         data[at * 4 + 3] = 255
       }
     }
+    this.craft?.(this.image)
     this.context.putImageData(this.image, 0, 0)
     return this.canvas
   }
@@ -165,13 +166,13 @@ export function lit(bloom: number, exposure: number, paint: (light: Light, momen
     if (!light) {
       const [width, height] = [stage.width * stage.glow, stage.height * stage.glow]
       const shrink = Math.min(1, Math.sqrt(MOST_PIXELS / (width * height)))
-      light = new Light(Math.max(8, Math.round(width * shrink)), Math.max(8, Math.round(height * shrink)), stage.colors, stage.dotted)
+      light = new Light(Math.max(8, Math.round(width * shrink)), Math.max(8, Math.round(height * shrink)), stage.colors, stage.dotted, stage.develop)
       lights.set(stage, light)
     }
     light.clear()
     paint(light, moment)
     stage.g.imageSmoothingQuality = 'high'
-    stage.g.drawImage(light.develop(bloom, exposure), 0, 0, stage.width, stage.height)
+    stage.g.drawImage(light.develop(stage.flat ? 0 : bloom, exposure), 0, 0, stage.width, stage.height)
     stage.step()
   }
 }

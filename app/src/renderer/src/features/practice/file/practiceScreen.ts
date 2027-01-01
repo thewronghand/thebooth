@@ -3,7 +3,7 @@ import { OUTLINE_AREAS, type OutlinesOff } from '@/features/editor/outlines'
 import { MEDIA_SLOTS, takesBackdrop } from '@/features/editor/slotMedia'
 import { TRACKER_COLORS } from '@/features/editor/trackerColors'
 import { UPRIGHT_LAYOUTS, isUpright } from '@/features/editor/uprightLayout'
-import { SLOTS, SMALL_VIEWS, SQUARE_VIEWS, WIDE_VIEWS, type SlotSources } from '@/features/editor/visualizer'
+import { SLOTS, SMALL_VIEWS, SQUARE_VIEWS, WIDE_VIEWS, type CraftStyle, type SlotSources } from '@/features/editor/visualizer'
 import { box, broken, fields, flag, json, list, matched, media, number, oneOf, text, whole, type Bytes, type PracticeMedia } from './practiceFields'
 
 const MAX_BANDS = 256
@@ -39,11 +39,12 @@ export function readLayout(value: unknown, names: readonly AnyLayout[]): SceneLa
   const layout = fields(value)
   const canvas = fields(layout.canvas)
   const color = (style: VisualizerStyle): string => matched(canvas[style], /^#[0-9a-f]{6}$/i)
+  const added = (style: CraftStyle): string => canvas[style] === undefined ? color('smooth') : color(style)
   const name = oneOf(layout.name, names)
   return {
     name,
     ...(layout.picture === undefined && isUpright(name) ? {} : { picture: box(layout.picture) }),
-    canvas: { smooth: color('smooth'), dots: color('dots'), rpg: color('rpg') },
+    canvas: { smooth: color('smooth'), dots: color('dots'), rpg: color('rpg'), synth: added('synth'), dither: added('dither'), akira: added('akira'), jelly: added('jelly'), riso: added('riso') },
     panels_stay: flag(layout.panels_stay),
     ...(layout.closeup === undefined ? {} : { closeup: readCloseup(layout.closeup) }),
     ...(layout.media === undefined ? {} : { media: readSlots<LayerBox>(layout.media, box) }),

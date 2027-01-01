@@ -38,6 +38,11 @@ PANEL_COLORS: dict[VisualizerStyle, dict[Tone, str]] = {
     "smooth": {"dark": "#0B0F18", "light": "#E9ECF2"},
     "dots": {"dark": "#0C0A07", "light": "#F7F6F3"},
     "rpg": {"dark": "#0D1338", "light": "#E6ECFB"},
+    "synth": {"dark": "#120F2E", "light": "#F8E9EF"},
+    "dither": {"dark": "#19171B", "light": "#F1EDF8"},
+    "akira": {"dark": "#1B181A", "light": "#F6F0F1"},
+    "jelly": {"dark": "#181516", "light": "#FAF7F6"},
+    "riso": {"dark": "#1C1B30", "light": "#E9EBEF"},
 }
 
 
@@ -45,6 +50,11 @@ class StyleColors(TypedDict):
     smooth: str
     dots: str
     rpg: str
+    synth: str
+    dither: str
+    akira: str
+    jelly: str
+    riso: str
 
 
 class PictureCloseup(TypedDict):
@@ -184,6 +194,11 @@ def layout_payload(
             "smooth": PANEL_COLORS["smooth"][tone],
             "dots": PANEL_COLORS["dots"][tone],
             "rpg": PANEL_COLORS["rpg"][tone],
+            "synth": PANEL_COLORS["synth"][tone],
+            "dither": PANEL_COLORS["dither"][tone],
+            "akira": PANEL_COLORS["akira"][tone],
+            "jelly": PANEL_COLORS["jelly"][tone],
+            "riso": PANEL_COLORS["riso"][tone],
         },
         "panels_stay": True,
     }

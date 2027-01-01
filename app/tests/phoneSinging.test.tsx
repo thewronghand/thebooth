@@ -35,10 +35,11 @@ import { PhoneModal } from '@/phone/PhoneModal'
 import { phoneDesk } from '@/phone/recording/phoneDesk'
 import { Singing } from '@/phone/Singing'
 import { SyncPanel } from '@/phone/SyncPanel'
+import { CANVAS } from './fixtures/canvasColors'
 
 const file = { projectId: 'a'.repeat(32), notes: [[0, 1, 60]], options: { semitones: -2, vocals: false, guide: true } } as unknown as PracticeFile
 const VIEW = { settings: {}, upright: null } as PracticeView
-const UPRIGHT_VIEW = { song: { title: '종이배 놀이' }, settings: {}, upright: { settings: { layout: 'panel' }, canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' } } } as PracticeView
+const UPRIGHT_VIEW = { song: { title: '종이배 놀이' }, settings: {}, upright: { settings: { layout: 'panel' }, canvas: CANVAS } } as PracticeView
 const TALL_VIEW = { settings: { layout: 'tall' }, upright: null } as PracticeView
 const COLLAGE_VIEW = { settings: { layout: 'collage' }, upright: null } as PracticeView
 const STRIP_VIEW = { settings: { layout: 'strip' }, upright: null } as PracticeView

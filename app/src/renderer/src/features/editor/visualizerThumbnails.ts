@@ -5,7 +5,12 @@ const BY_NAME = new Map(Object.entries(IMAGES).map(([file, url]) => [file.slice(
 const SUFFIXES: Record<VisualizerStyle, { smooth: string; dots: string }> = {
   smooth: { smooth: '', dots: '-default-dots' },
   dots: { smooth: '-terminal-smooth', dots: '-dots' },
-  rpg: { smooth: '-rpg-smooth', dots: '-rpg' }
+  rpg: { smooth: '-rpg-smooth', dots: '-rpg' },
+  synth: { smooth: '-synth-smooth', dots: '-synth-dots' },
+  dither: { smooth: '-dither-smooth', dots: '-dither-dots' },
+  akira: { smooth: '-akira-smooth', dots: '-akira-dots' },
+  jelly: { smooth: '-jelly-smooth', dots: '-jelly-dots' },
+  riso: { smooth: '-riso-smooth', dots: '-riso-dots' }
 }
 export interface ThumbnailLook { style: VisualizerStyle; dots: boolean }
 

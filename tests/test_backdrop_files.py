@@ -17,7 +17,7 @@ from tests.test_image_metadata import tiff
 from tests.test_pipeline import _song
 from tests.test_slot_media import _converted, clip, fake_clip, ffmpeg, put
 from tests.test_song_library import make_library
-from tests.test_tracker_backdrop import MEASURED, WHOLE, record_of, rgb
+from tests.test_tracker_backdrop import MEASURED, TRACKER_COLORS, WHOLE, record_of, rgb
 from tests.test_video_source import run
 from thebooth import backdrop_color, failures, project, slot_backdrop, song_slot_media
 from thebooth.backdrop_color import contrast, luminance, measure
@@ -27,7 +27,7 @@ from thebooth.tone import Tone
 from thebooth.tracker_color import SlotBackdrop
 from thebooth.video_command import CLIP_SECONDS
 from thebooth.visualizer.common import Slots
-from thebooth.visualizer.payload import PANEL_COLORS, LayerBox, media_boxes
+from thebooth.visualizer.payload import LayerBox, media_boxes
 
 __all__ = ["fake_clip", "ffmpeg"]
 
@@ -35,11 +35,6 @@ FIXTURE = Path(__file__).parents[1] / "app/tests/fixtures/trackerBackdrops.json"
 LAVFI = ("-f", "lavfi", "-i")
 THIRD = Slots(None, None, None, "tracker")
 BOXES = media_boxes(DUO, ("third",))
-THEME_INKS = {
-    "smooth": {"dark": "#f2f6ff", "light": "#20242e"},
-    "dots": {"dark": "#fff0cf", "light": "#1c1b19"},
-    "rpg": {"dark": "#ffffff", "light": "#161d4a"},
-}
 
 
 @pytest.fixture
@@ -107,10 +102,11 @@ def test_a_tracker_shows_on_a_tall_picture_wrapped_in_black(
     tones: tuple[Tone, ...] = ("dark", "light")
     for tone in tones:
         paint = paints[tone]
-        for style, grounds in PANEL_COLORS.items():
-            # 배경에 색이 없으면 테마 색(`artPainter.ts`의 ink)으로 그린다.
-            ink = paint.get("ink", [THEME_INKS[style][tone]])[0]
-            ground, veil = rgb(grounds[tone]), paint["veil"][0]
+        for grounds in TRACKER_COLORS.values():
+            # 배경에 색이 없으면 테마 색으로 그린다.
+            theme_ground, theme_ink = grounds[tone]
+            ink = paint.get("ink", [theme_ink])[0]
+            ground, veil = rgb(theme_ground), paint["veil"][0]
             for part in shown:
                 behind = luminance(part * (1 - veil) + ground * veil)
                 assert contrast(luminance(rgb(ink)), behind) >= 4.5, (tone, part)

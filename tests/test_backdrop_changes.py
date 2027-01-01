@@ -8,14 +8,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests.test_backdrop_files import THEME_INKS
 from tests.test_slot_media import ffmpeg
-from tests.test_tracker_backdrop import WHOLE, rgb, scenes
+from tests.test_tracker_backdrop import TRACKER_COLORS, WHOLE, rgb, scenes
 from tests.test_video_source import run
 from thebooth.backdrop_color import RATE, Floats, contrast, follow, luminance, measure
 from thebooth.tone import Tone
 from thebooth.tracker_color import BackdropPaint, SlotBackdrop
-from thebooth.visualizer.payload import PANEL_COLORS
 
 __all__ = ["ffmpeg"]
 
@@ -47,10 +45,11 @@ def lowest(found: SlotBackdrop, seconds: Floats, pictures: Floats, tone: Tone) -
     """가장 낮은 대비. `pictures`는 시각마다 보이는 배경의 평균이다."""
     veil, colors = shown(found[tone], found["rate"], seconds)
     found_low = []
-    for style, grounds in PANEL_COLORS.items():
-        behind = luminance(pictures * (1 - veil[:, None]) + rgb(grounds[tone]) * veil[:, None])
+    for grounds in TRACKER_COLORS.values():
+        ground, ink = grounds[tone]
+        behind = luminance(pictures * (1 - veil[:, None]) + rgb(ground) * veil[:, None])
         # 색이 없는 배경에서는 테마 색으로 그린다.
-        for color in colors or [rgb(THEME_INKS[style][tone])]:
+        for color in colors or [rgb(ink)]:
             found_low.append(float(contrast(luminance(color), behind).min()))
     return min(found_low)
 

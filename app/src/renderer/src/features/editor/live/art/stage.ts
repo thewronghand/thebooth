@@ -3,10 +3,16 @@ import { FONT_FAMILY } from '../look'
 import { clamp } from './track'
 
 export type Point = readonly [x: number, y: number]
-export type Canvas = OffscreenCanvasRenderingContext2D
+export interface Canvas extends Pick<OffscreenCanvasRenderingContext2D,
+  'save' | 'restore' | 'beginPath' | 'closePath' | 'moveTo' | 'lineTo' | 'quadraticCurveTo' | 'arc' | 'ellipse' | 'clip' | 'fill' | 'stroke' | 'fillRect' | 'strokeRect' |
+  'fillText' | 'measureText' | 'translate' | 'rotate' | 'scale' | 'createLinearGradient' | 'createRadialGradient' | 'getImageData' | 'globalAlpha' | 'globalCompositeOperation' |
+  'fillStyle' | 'strokeStyle' | 'lineWidth' | 'lineCap' | 'lineJoin' | 'font' | 'textAlign' | 'textBaseline' | 'imageSmoothingQuality'> {
+  drawImage(image: CanvasImageSource, x: number, y: number, width: number, height: number): void
+  putImageData(image: ImageData, x: number, y: number): void
+}
 type Rgb = readonly [number, number, number]
 
-export interface Colors { ground: string; ink: string; hues: readonly string[] }
+export interface Colors { ground: string; ink: string; hues: readonly string[]; overPicture?: { ground: string; ink: string } }
 export interface Lettering { size?: number; align?: CanvasTextAlign; bold?: boolean; turn?: number }
 
 const DESIGN = 232
@@ -18,7 +24,7 @@ function parse(color: string): Rgb {
 
 export const isPaper = ({ ground }: Colors): boolean => parse(ground).reduce((sum, value) => sum + value) > 382
 
-export interface Grain { scale: number; glow: number; dots: boolean }
+export interface Grain { scale: number; glow: number; dots: boolean; finish?: () => void; develop?: (image: ImageData) => void }
 
 export class Stage {
   readonly unit: number
@@ -29,12 +35,18 @@ export class Stage {
   readonly glow: number
   private readonly scale: number
   private readonly steps: DotSteps | null
+  readonly finish: () => void
+  readonly develop?: (image: ImageData) => void
+  readonly flat: boolean
   private readonly ink: Rgb
   private readonly hues: readonly Rgb[]
 
-  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, { scale, glow, dots }: Grain) {
+  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, { scale, glow, dots, finish, develop }: Grain) {
     this.scale = scale
     this.glow = glow
+    this.finish = finish ?? (() => undefined)
+    this.develop = develop
+    this.flat = finish !== undefined || develop !== undefined
     this.steps = dots ? new DotSteps([colors.ground, ...colors.hues, colors.ink].map(parse)) : null
     this.side = Math.min(width, height)
     this.unit = this.side / DESIGN
@@ -46,7 +58,7 @@ export class Stage {
   }
 
   step(): void {
-    if (!this.steps) return
+    if (!this.steps || this.flat) return
     const dots = this.g.getImageData(0, 0, this.width, this.height)
     this.steps.apply(dots)
     this.g.putImageData(dots, 0, 0)

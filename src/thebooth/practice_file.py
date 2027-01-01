@@ -1,9 +1,9 @@
 """폰용 연습 파일(`.boothplay`). 폰 앱이 이 파일 하나와 앱에 든 글꼴만으로 연습 화면을 연다.
 
 zip 묶음이고 맨 뒤에 `manifest.json`이 있다. 자막은 기본 테마(`subtitles`)와 폰에서 고를 수 있는
-다른 테마(`theme_subtitles`)를 함께 담는다. 소리·배경과 칸에 넣은 사진·영상은 이미 압축돼 있어
-그대로 담고 글자 자료만 압축한다. 이 컴퓨터의 경로와 원곡 파일, 배경 사진의 위치·기기 정보는
-담지 않는다.
+다른 테마(`theme_subtitles`)를 함께 담는다. 색만 다른 테마는 담지 않고 폰 앱이 기본 자막의 색을
+바꾼다. 소리·배경과 칸에 넣은 사진·영상은 이미 압축돼 있어 그대로 담고 글자 자료만 압축한다.
+이 컴퓨터의 경로와 원곡 파일, 배경 사진의 위치·기기 정보는 담지 않는다.
 읽는 쪽: `app/src/renderer/src/features/practice/file/practiceFile.ts`.
 """
 
@@ -52,7 +52,10 @@ AUDIO_PRIMING = 1024
 _CHUNK = 1024 * 1024
 # 테마를 고를 수 있는 폰 앱은 폰의 테마로 그리고 이 값을 보지 않는다. 그 전 폰 앱(0.12.0까지)은
 # 여기 적힌 값으로 그리고, smooth·dots가 아니면 파일을 열지 않는다.
-_PHONE_STYLES: dict[VisualizerStyle, str] = {"smooth": "smooth", "dots": "dots", "rpg": "dots"}
+_PHONE_STYLES: dict[VisualizerStyle, str] = {"dots": "dots", "rpg": "dots"}
+# 0.16.0까지의 폰 앱은 `theme`이 이 셋이 아니면 파일을 열지 않는다. 그 뒤에 더한 테마는
+# `new_theme`에 적고 `theme`에는 기본 테마를 적는다.
+_KNOWN_THEMES: frozenset[ScreenTheme] = frozenset(("default", "terminal", "rpg"))
 
 
 @dataclass(frozen=True)
@@ -215,7 +218,7 @@ def _visualizer(scene: Visualizer, add: Callable[[str], str]) -> dict[str, objec
     """`add`는 그릴 자료를 파일로 담고 그 이름을 준다."""
     chosen: dict[str, object] = {
         **{slot: style or "off" for slot, style in scene.styles.items() if slot in scene.boxes},
-        "style": _PHONE_STYLES[scene.style],
+        "style": _PHONE_STYLES.get(scene.style, "smooth"),
         "opacity": scene.opacity,
     }
     if scene.bare:
@@ -237,6 +240,12 @@ def _visualizer(scene: Visualizer, add: Callable[[str], str]) -> dict[str, objec
         drawn["words"] = [list(word) for word in scene.words]
     chosen["file"] = add(_json(drawn))
     return chosen
+
+
+def _theme(theme: ScreenTheme | None) -> dict[str, str]:
+    if theme is None:
+        return {}
+    return {"theme": theme} if theme in _KNOWN_THEMES else {"theme": "default", "new_theme": theme}
 
 
 def _slot_file(name: str, media: SlotFile, archive: _Archive) -> dict[str, object]:
@@ -326,7 +335,7 @@ def write(output: Path, content: Content, mr: Track, vocals: Track, progress: Pr
                 "visualizer": visualizer,
                 **_slot_files("landscape", content.media, archive),
                 **({"layout": content.layout} if content.layout is not None else {}),
-                **({"theme": content.theme} if content.theme is not None else {}),
+                **_theme(content.theme),
                 **({"dots": content.dots} if content.dots is not None else {}),
                 **({"portrait": portrait} if portrait is not None else {}),
             },

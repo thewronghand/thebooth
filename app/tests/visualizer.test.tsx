@@ -7,8 +7,9 @@ import type { AreaPick } from '@/features/editor/useAreaPick'
 import { ViewPicker } from '@/features/editor/ViewPicker'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import { applyLook, type Theme } from '@/features/theme/theme'
-import type { LayoutChoice, ScreenTheme } from '@/lib/api'
+import type { LayoutChoice, ScreenTheme, VisualizerStyle } from '@/lib/api'
 
+const STYLES: readonly VisualizerStyle[] = ['smooth', 'dots', 'rpg', 'synth', 'dither', 'akira', 'jelly', 'riso']
 const CLOSED: AreaPick = { picked: null, opened: null, target: null, reached: () => {}, choose: () => {}, open: () => {}, close: () => {} }
 
 type Element = ReactElement<Record<string, unknown>>
@@ -118,14 +119,14 @@ describe('비주얼라이저 칸', () => {
     expect(images('terminal', false).every((source) => source.includes('-terminal-smooth'))).toBe(true)
     expect(images('default', true).every((source) => source.includes('-default-dots'))).toBe(true)
     const views = [...SQUARE_VIEWS, ...WIDE_VIEWS].flatMap((view) => view === 'off' ? [] : [view])
-    const shown = (['smooth', 'dots', 'rpg'] as const).flatMap((style) => [true, false].flatMap((dots) => views.map((view) => thumbnailOf(view, { style, dots }))))
+    const shown = STYLES.flatMap((style) => [true, false].flatMap((dots) => views.map((view) => thumbnailOf(view, { style, dots }))))
     expect(shown).not.toContain(undefined)
-    expect(new Set(shown).size).toBe(views.length * 6)
+    expect(new Set(shown).size).toBe(views.length * STYLES.length * 2)
   })
 
   it('견본 그림은 앱 테마의 그림체로 보인다', () => {
     const images = (theme: Theme) => { applyLook({ theme, mode: 'light' }, { dataset: {}, classList: { toggle: () => false } } as unknown as HTMLElement); return renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'graph', wide: 'heat' }} disabled={false} pick={CLOSED} onChange={() => {}} />).match(/src="[^"]+"/g) ?? [] }
-    for (const [theme, suffix] of [['terminal', '-dots'], ['rpg', '-rpg']] as const) {
+    for (const [theme, suffix] of [['terminal', '-dots'], ['rpg', '-rpg'], ['dither', '-dither-dots'], ['synth', '-synth-smooth']] as const) {
       expect(images(theme)).toHaveLength(2)
       expect(images(theme).every((source) => source.includes(suffix))).toBe(true)
     }

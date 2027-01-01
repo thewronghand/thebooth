@@ -19,6 +19,7 @@ import { applyLook } from '@/features/theme/theme'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { SubtitleFontCache } from '@/features/editor/subtitleRenderer'
 import { snapshot, songOf } from './fixtures'
+import { CANVAS } from './fixtures/canvasColors'
 
 const song = songOf({ id: '20261113-abcdef', title: '시험', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null, background: null, source: { filename: 'source.mp4', original_name: 'source.mp4', sha256: 'x', size: 1, video: true }, make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: null, last_job: null, preview_video: 'ready' }) as Song
 const settings = { background: 'source' as const, resolution: '1280x720' as const, box: true, boxOpacity: 60, boxTone: 'dark' as const }
@@ -758,7 +759,7 @@ it('계기 가득의 작은 세 칸을 미리보기에 넘기고 장면을 요�
   expect(getVisualizerScene).toHaveBeenCalledWith(song.id, expect.objectContaining({ layout: 'gauge', third_view: 'ring', fourth_view: 'spectrum', fifth_view: 'wave', fifth_source: 'mr' }), expect.anything())
 })
 
-const tallLayout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+const tallLayout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: CANVAS, panels_stay: true }
 it('세로 그림은 서버가 준 자리와 색으로 배경을 놓고, 응답 전에는 그림을 숨기며, 단색이면 전체 배경으로 요청한다', async () => {
   const preview = vi.fn().mockResolvedValue({ ass: null, overflow: 0, layout: tallLayout })
   const api = { previewSubtitles: preview, previewVideoUrl: () => 'video', previewBackgroundUrl: () => 'image' } as unknown as Api

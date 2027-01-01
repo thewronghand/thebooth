@@ -29,6 +29,7 @@ import { RUNTIME_PROJECT_OPEN, SettingsModal } from '@/features/prepare/Settings
 import { ErrorSharingSetting } from '@/features/errors/ErrorSharingSetting'
 import { UsageSharingSetting } from '@/features/usage/UsageSharingSetting'
 import { FolderPreferences } from '@/features/start/FolderSettings'
+import { ThemePopover } from '@/features/theme/ThemePopover'
 import { ThemeSetting } from '@/features/theme/ThemeSetting'
 import { THEME_KEY } from '@/features/theme/theme'
 import { IconAction } from '@/features/songs/IconAction'
@@ -501,7 +502,7 @@ describe('모델 목록과 환경 설정 모달', () => {
   it('테마 목록은 Esc와 Tab에서 닫히고 버튼으로 돌아가며, Esc는 설정 창까지 닫지 않는다', async () => {
     const listeners = new Set<(event: unknown) => void>()
     vi.stubGlobal('window', { thebooth: bridge, addEventListener: (_: string, listener: (event: unknown) => void) => { listeners.add(listener) }, removeEventListener: (_: string, listener: (event: unknown) => void) => { listeners.delete(listener) } })
-    harness = new HookHarness(() => ThemeSetting()); await settle()
+    harness = new HookHarness(() => ThemePopover({ label: '테마 선택', value: 'default', mode: 'light', className: '', onPick: () => {} })); await settle()
     const popover = () => findElement(harness!.tree, (item) => item.type === Popover)!
     const focus = vi.fn()
     const trigger = popover().props.trigger as ReactElement<{ ref: { current: unknown } }>
@@ -520,6 +521,10 @@ describe('모델 목록과 환경 설정 모달', () => {
       expect(await press(key)).toBe(stopped)
       expect([popover().props.open, focus.mock.calls.length, listeners.size]).toEqual([false, 1, 0])
     }
+    focus.mockClear();
+    (popover().props.onOpenChange as (open: boolean) => void)(true); await settle()
+    ;(popover().props.content as ReactElement<{ onPick: (theme: string) => void }>).props.onPick('rpg'); await settle()
+    expect([popover().props.open, focus.mock.calls.length]).toEqual([false, 1])
   })
 
   it('테마와 밝기는 따로 고르고, 한쪽을 바꿔도 다른 쪽이 남은 채 바로 적용하고 저장한다', async () => {
@@ -534,16 +539,10 @@ describe('모델 목록과 환경 설정 모달', () => {
     vi.stubGlobal('window', { thebooth: { ...bridge, setAppIcon, setWindowColors }, localStorage: { setItem }, addEventListener: () => {}, removeEventListener: () => {} })
     harness = new HookHarness(() => ThemeSetting()); await settle()
     const control = () => findElement(harness!.tree, (item) => item.type === SegmentedControl && item.props['aria-label'] === '밝기 선택')!
-    const popover = () => findElement(harness!.tree, (item) => item.type === Popover)!
-    const grid = () => popover().props.content as ReactElement<{ value: string; mode: string; onPick: (theme: string) => void }>
-    const shown = () => [grid().props.value, control().props.value]
+    const picker = () => findElement(harness!.tree, (item) => item.type === ThemePopover)!.props as unknown as { value: string; mode: string; onPick: (theme: string) => void }
+    const shown = () => [picker().value, control().props.value]
     const pickMode = async (value: string) => { (control().props.onValueChange as (value: string) => void)(value); await settle() }
-    const pickTheme = async (value: string) => {
-      (popover().props.onOpenChange as (open: boolean) => void)(true); await settle()
-      expect(popover().props.open).toBe(true)
-      grid().props.onPick(value); await settle()
-      expect(popover().props.open).toBe(false)
-    }
+    const pickTheme = async (value: string) => { picker().onPick(value); await settle() }
     expect(shown()).toEqual(['default', 'light'])
     await pickMode('dark')
     expect(shown()).toEqual(['default', 'dark'])
@@ -559,7 +558,7 @@ describe('모델 목록과 환경 설정 모달', () => {
     expect(shown()).toEqual(['terminal', 'light'])
     expect([dataset.theme, classes.has('dark')]).toEqual(['terminal', false])
     await pickTheme('synth')
-    expect([dataset.theme, grid().props.value, grid().props.mode]).toEqual(['synth', 'synth', 'light'])
+    expect([dataset.theme, picker().value, picker().mode]).toEqual(['synth', 'synth', 'light'])
     expect(setItem.mock.calls).toEqual(['default-dark', 'rpg-dark', 'rpg-light', 'terminal-light', 'synth-light'].map((name) => [THEME_KEY, name]))
     expect(setAppIcon.mock.calls).toEqual([['default'], ['rpg-dark'], ['rpg-light'], ['terminal-light'], ['default']])
   })
