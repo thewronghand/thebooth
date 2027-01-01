@@ -1,9 +1,9 @@
 import { UnstyledButton } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import { useRef, type KeyboardEvent } from 'react'
-import { ThemeThumbnail } from './thumbnails/ThemeThumbnail'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { THEMES, type Mode, type Theme } from './theme'
+import { ThemeThumbnail } from './thumbnails/ThemeThumbnail'
 
 const columnsOf = (items: readonly HTMLElement[]): number => items.filter(({ offsetTop }) => offsetTop === items[0].offsetTop).length
 

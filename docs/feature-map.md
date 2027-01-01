@@ -9,7 +9,7 @@
 
 앱 창은 맨 위 앱 헤더(아이콘·「thebooth」·부제)와 그 아래 본문으로 되어 있다. 본문에는 아래 화면 중 하나가 보인다.
 
-앱 헤더 위에는 창 제목 줄이 있다. OS 제목 줄을 숨기고 앱이 같은 자리에 테마 색·글꼴로 창 제목을 그린다. 프로젝트를 열면 「곡.booth - thebooth」, 저장 안 한 변경이 있으면 「곡.booth • - thebooth」, 그 밖에는 「thebooth」이고, 길면 말줄임한다. 창 버튼(맥은 왼쪽 신호등, 윈도우는 오른쪽 최소화·최대화·닫기)은 OS 것이고, 윈도우 버튼 색은 테마를 따라 바뀐다. 줄의 바탕과 글자 색은 `--color-titlebar`·`--color-titlebar-text`이고, 「신스」·「디더」·「리소」는 줄 바로 아래에 무늬(`--titlebar-edge`)가 붙는다. 줄을 끌면 창이 움직인다. 윈도우는 줄 왼쪽에 「메뉴」 버튼이 있다. 전체 화면에서는 줄이 없다. 코드: `features/titleBar/TitleBar.tsx`, `styles.css`의 `--titlebar-height`·`--view-height`, 메인 프로세스는 `app/src/main/titleBar.ts`, 제목 글은 `app/src/main/projectFile.ts`의 `windowTitle`
+앱 헤더 위에는 창 제목 줄이 있다. OS 제목 줄을 숨기고 앱이 같은 자리에 테마 색·글꼴로 창 제목을 그린다. 프로젝트를 열면 「곡.booth - thebooth」, 저장 안 한 변경이 있으면 「곡.booth • - thebooth」, 그 밖에는 「thebooth」이고, 길면 말줄임한다. 창 버튼(맥은 왼쪽 신호등, 윈도우는 오른쪽 최소화·최대화·닫기)은 OS 것이고, 윈도우 버튼 색은 테마를 따라 바뀐다. 줄의 바탕과 글자 색은 `--color-titlebar`·`--color-titlebar-text`이고, 「Synth」·「Dither」·「Riso」는 줄 바로 아래에 무늬(`--titlebar-edge`)가 붙는다. 줄을 끌면 창이 움직인다. 윈도우는 줄 왼쪽에 「메뉴」 버튼이 있다. 전체 화면에서는 줄이 없다. 코드: `features/titleBar/TitleBar.tsx`, `styles.css`의 `--titlebar-height`·`--view-height`, 메인 프로세스는 `app/src/main/titleBar.ts`, 제목 글은 `app/src/main/projectFile.ts`의 `windowTitle`
 
 ### 실행 환경 준비
 
