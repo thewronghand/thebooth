@@ -4,6 +4,7 @@ import re
 import sys
 import types
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -14,7 +15,7 @@ import torch
 from tests.test_export_progress import Recorder
 from thebooth import align, audio, lyric_alignment, models, paths
 from thebooth.lyric_alignment import LyricLines
-from thebooth.progress import NullProgress
+from thebooth.progress import JobCancelled, NullProgress
 
 
 class _Dimensions(Protocol):
@@ -36,6 +37,9 @@ def test_alignment_loads_explicit_path_and_uses_cpu(
     result = types.SimpleNamespace(segments=[types.SimpleNamespace(words=[word])])
 
     class Model:
+        def modules(self) -> list[torch.nn.Module]:
+            return []
+
         def set_alignment_heads(self, heads: bytes) -> None:
             captured["heads"] = heads
 
@@ -67,7 +71,9 @@ def test_alignment_loads_explicit_path_and_uses_cpu(
     assert captured["heads"] == b"v3-heads" and captured["moved_to"] == "cpu"
     assert aligned == [[align.Word("そら", 1, 1.5, 0.8)]]
     assert captured["text"] == "そら"
-    assert captured["options"] == {"language": "ja", "original_split": True, "verbose": False}
+    options = cast(dict[str, object], captured["options"])
+    assert callable(options.pop("progress_callback"))
+    assert options == {"language": "ja", "original_split": True, "verbose": False}
     waveform = captured["waveform"]
     assert waveform is mono
     assert "そら" not in capsys.readouterr().err
@@ -75,6 +81,9 @@ def test_alignment_loads_explicit_path_and_uses_cpu(
 
 def test_alignment_result_line_count(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     class Model:
+        def modules(self) -> list[torch.nn.Module]:
+            return []
+
         def set_alignment_heads(self, _heads: bytes) -> None:
             pass
 
@@ -101,6 +110,9 @@ def test_alignment_none_with_failure_warning_remains_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     class Model:
+        def modules(self) -> list[torch.nn.Module]:
+            return []
+
         def set_alignment_heads(self, _heads: bytes) -> None:
             pass
 
@@ -206,6 +218,9 @@ def _fake_model(
     messages: list[str],
 ) -> align.Aligner:
     class Model:
+        def modules(self) -> list[torch.nn.Module]:
+            return []
+
         def set_alignment_heads(self, _heads: bytes) -> None:
             pass
 
@@ -230,6 +245,91 @@ def _fake_model(
     monkeypatch.setattr(align, "require_ready", lambda _root: tmp_path / "model.pt")
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     return align.aligner_for(tmp_path)[0]
+
+
+class CancelAfter(Recorder):
+    """취소를 `checks`번 확인한 뒤 취소된 작업."""
+
+    def __init__(self, checks: int) -> None:
+        super().__init__()
+        self.checks = checks
+
+    def check_cancelled(self) -> None:
+        self.checks -= 1
+        if self.checks < 0:
+            raise JobCancelled
+
+
+def _layered_model(
+    monkeypatch: pytest.MonkeyPatch, positions: list[tuple[float, float]], ran: list[float]
+) -> None:
+    """창마다 계층 두 개를 계산하고 진행을 알리는 가짜 모델."""
+
+    class Model:
+        layers = torch.nn.Sequential(torch.nn.Linear(1, 1), torch.nn.Linear(1, 1))
+
+        def modules(self) -> list[torch.nn.Module]:
+            return list(self.layers)
+
+        def set_alignment_heads(self, _heads: bytes) -> None:
+            pass
+
+        def to(self, _device: str) -> "Model":
+            return self
+
+        def align(
+            self, *_args: object, progress_callback: Callable[[float, float], None], **_o: object
+        ) -> object:
+            for done, total in positions:
+                self.layers(torch.zeros(1))
+                ran.append(done)
+                progress_callback(done, total)
+            word = types.SimpleNamespace(word="가", start=0.1, end=0.5, probability=0.9)
+            return types.SimpleNamespace(segments=[types.SimpleNamespace(words=[word])])
+
+    stable = types.ModuleType("stable_whisper")
+    stable.load_model = lambda *_args, **_kwargs: Model()  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "stable_whisper", stable)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+
+
+def test_alignment_reports_progress(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _layered_model(monkeypatch, [(60.0, 240.0), (239.9, 240.0), (240.0, 240.0), (0.0, 0.0)], [])
+    progress = Recorder()
+    run, _ = align.aligner_for(tmp_path, progress=progress, checkpoint=tmp_path / "model.pt")
+    run(np.zeros(160, dtype=np.float32), ["가"], "ko")
+    assert progress.stages == [("align", 100)]
+    assert progress.advances == [25, 99, 100]
+
+
+@pytest.mark.parametrize(("checks", "finished"), [(2, 0), (3, 0), (4, 1)])
+def test_alignment_stops_inside_a_window(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, checks: int, finished: int
+) -> None:
+    ran: list[float] = []
+    _layered_model(monkeypatch, [(1.0, 2.0), (2.0, 2.0)], ran)
+    progress = CancelAfter(checks)
+    run, _ = align.aligner_for(tmp_path, progress=progress, checkpoint=tmp_path / "model.pt")
+    with pytest.raises(JobCancelled):
+        run(np.zeros(160, dtype=np.float32), ["가"], "ko")
+    assert len(ran) == finished
+
+
+def test_slow_median_notice_is_not_counted() -> None:
+    def noisy(*_args: object) -> align.Alignment:
+        for _ in range(3):
+            warnings.warn(
+                "Failed to launch Triton kernels, likely due to missing CUDA toolkit; "
+                "falling back to a slower median kernel implementation...",
+                stacklevel=1,
+            )
+        return []
+
+    counts = align.warning_counts([])
+    progress = Recorder()
+    sound = np.zeros(160, dtype=np.float32)
+    lyric_alignment._run_aligner(noisy, sound, ["가"], "ko", counts, progress)
+    assert not any(counts.values()) and progress.messages == []
 
 
 @pytest.mark.parametrize("kind", ["Alignment aborted", "Failed to align text"])
@@ -324,6 +424,9 @@ def test_alignment_exception_includes_class_but_not_message(
     import traceback
 
     class Model:
+        def modules(self) -> list[torch.nn.Module]:
+            return []
+
         def set_alignment_heads(self, _heads: bytes) -> None:
             pass
 
@@ -383,6 +486,9 @@ def test_model_initialization_errors_are_sanitized(
     import traceback
 
     class Model:
+        def modules(self) -> list[torch.nn.Module]:
+            return []
+
         def set_alignment_heads(self, _heads: bytes) -> None:
             if stage == "set_alignment_heads":
                 raise RuntimeError("private invented text")

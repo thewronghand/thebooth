@@ -367,7 +367,7 @@ class JobQueue:
     def shutdown(self, timeout: float = 5.0) -> None:
         """취소 요청 후 최대 5초 대기한다.
 
-        Demucs 분리, 음높이 추출, Whisper 정렬은 내부 취소 지점이 없다.
+        Demucs 분리와 음높이 추출은 내부 취소 지점이 없다.
         제한 시간이 지나면 데몬 작업자를 기다리지 않으며 임시 파일이 남을 수 있다.
         """
         self.request_shutdown()
