@@ -1,0 +1,22 @@
+@import '@thewrong/ui/themes/synth.css';
+@import '@thewrong/ui/themes/synth-fonts.css';
+
+:root[data-theme='synth'] {
+  --app-accent: #cf4526;
+  --color-waveform: color-mix(in oklab, var(--app-accent) 72%, var(--app-ground));
+  --color-playhead: var(--color-focus-primary);
+
+  --stage-accent: #ff7a59;
+  --stage-panel: #4b2a8c;
+  --stage-ground: #120f2e;
+
+  --color-titlebar: #3a1c6e;
+  --color-titlebar-text: #fff5fa;
+  --titlebar-edge: linear-gradient(#ffd75e 0 2px, transparent 2px 3px, #ff7a59 3px 5px, transparent 5px 6px, #e0366f 6px 7px);
+}
+
+:root[data-theme='synth'].dark {
+  --app-accent: var(--color-primary);
+  --color-waveform: color-mix(in oklab, var(--color-primary) 55%, var(--app-ground));
+  --color-titlebar: #33206e;
+}

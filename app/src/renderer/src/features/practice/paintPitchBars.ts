@@ -9,9 +9,8 @@ const NOW_AT = 0.3
 const PADDING_SEMITONES = 2
 const REPEAT_GAP = 2
 const MIN_REPEAT_WIDTH = 4
-const COLORS = { hit: '#86e0a8', miss: '#ffab70' }
 
-export interface PitchBarLook { coming: string; now: string; sung: string; square: boolean }
+export interface PitchBarLook { coming: string; now: string; sung: string; hit: string; miss: string; square: boolean }
 
 type Context = CanvasRenderingContext2D
 
@@ -43,7 +42,7 @@ export function paintPitchBars(context: Context, width: number, height: number, 
     const long = dividedEnd(0, Math.max(thick, right - left - 1), repeat - left, REPEAT_GAP, MIN_REPEAT_WIDTH)
     context.beginPath()
     if (result && !isHit(result)) {
-      context.strokeStyle = COLORS.miss
+      context.strokeStyle = look.miss
       context.lineWidth = 2
       context.roundRect(left + 1, middle - thick / 2 + 1, long - 2, thick - 2, corner)
       context.stroke()
@@ -51,7 +50,7 @@ export function paintPitchBars(context: Context, width: number, height: number, 
       cross(context, left + long / 2, middle, thick * 0.6)
       return
     }
-    context.fillStyle = result ? COLORS.hit : look.coming
+    context.fillStyle = result ? look.hit : look.coming
     context.roundRect(left, middle - thick / 2, long, thick, corner)
     context.fill()
   })

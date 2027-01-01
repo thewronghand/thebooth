@@ -188,7 +188,7 @@ export function Timeline({ api, songId, waveform, mutes, blocks, selected, selec
       {marquee.box && <div data-marquee className="pointer-events-none absolute z-10 border border-brand-600 bg-brand-400/20" style={marquee.box} />}
       {edit.snapLine !== null && <div data-snap-line className="pointer-events-none absolute inset-y-0 z-10 w-px bg-brand-800" style={{ left: `${percent(edit.snapLine)}%` }} />}
       </>}
-      {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-rose-600" style={{ left: `${percent(position)}%` }} />}
+      {position >= view[0] && position <= view[1] && <div className="pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-(--color-playhead)" style={{ left: `${percent(position)}%` }} />}
     </div>
     </div>
     {pitching && selectedBlock && <div data-syllable-room aria-hidden="true" className={`shrink-0 ${SYLLABLE_ROW[compact].height}`} />}

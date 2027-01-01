@@ -6,6 +6,9 @@ import type { Plugin } from 'vite'
 
 const shared = resolve('src/shared')
 
+// 외부 제약: Vite는 작은 글꼴을 data: 주소로 CSS에 넣는데, 앱의 CSP(font-src 'self')가 그것을 막는다.
+const fontStaysFile = (file: string): false | undefined => /\.woff2?$/.test(file) ? false : undefined
+
 // 외부 제약: React Fast Refresh는 개발용 preamble을 인라인 스크립트로 넣는다.
 function developmentCsp(): Plugin {
   return {
@@ -29,6 +32,7 @@ export default defineConfig({
   renderer: {
     resolve: { alias: { '@': resolve('src/renderer/src'), '@shared': shared } },
     server: { host: '127.0.0.1' },
+    build: { assetsInlineLimit: fontStaysFile },
     plugins: [developmentCsp(), react(), tailwindcss()]
   }
 })

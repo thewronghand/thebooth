@@ -1,0 +1,122 @@
+:root:is([data-theme='synth'], [data-theme='dither'], [data-theme='akira'], [data-theme='jelly'], [data-theme='riso']) {
+  font-family: var(--font-body);
+
+  --app-ground: var(--color-bg-surface);
+  --app-ink: var(--color-fg-default);
+  --app-accent: var(--color-primary);
+
+  --color-surface: var(--app-ground);
+  --color-waveform: color-mix(in oklab, var(--app-accent) 66%, var(--app-ground));
+  --color-playhead: var(--color-error-fg);
+
+  --color-slate-50: color-mix(in oklab, var(--app-ink) 4%, var(--app-ground));
+  --color-slate-100: color-mix(in oklab, var(--app-ink) 8%, var(--app-ground));
+  --color-slate-200: var(--color-border-subtle);
+  --color-slate-300: var(--color-border-default);
+  --color-slate-400: color-mix(in oklab, var(--app-ink) 52%, var(--app-ground));
+  --color-slate-500: var(--color-fg-subtle);
+  --color-slate-600: var(--color-fg-muted);
+  --color-slate-700: color-mix(in oklab, var(--app-ink) 88%, var(--app-ground));
+  --color-slate-800: color-mix(in oklab, var(--app-ink) 94%, var(--app-ground));
+  --color-slate-900: var(--app-ink);
+
+  --color-brand-50: color-mix(in oklab, var(--app-accent) 9%, var(--app-ground));
+  --color-brand-100: color-mix(in oklab, var(--app-accent) 18%, var(--app-ground));
+  --color-brand-200: color-mix(in oklab, var(--app-accent) 32%, var(--app-ground));
+  --color-brand-300: color-mix(in oklab, var(--app-accent) 50%, var(--app-ground));
+  --color-brand-400: color-mix(in oklab, var(--app-accent) 75%, var(--app-ground));
+  --color-brand-500: color-mix(in oklab, var(--app-accent) 90%, var(--app-ground));
+  --color-brand-600: var(--app-accent);
+  --color-brand-700: color-mix(in oklab, var(--app-accent) 85%, var(--app-ink));
+  --color-brand-800: color-mix(in oklab, var(--app-accent) 65%, var(--app-ink));
+  --color-brand-900: color-mix(in oklab, var(--app-accent) 40%, var(--app-ink));
+  --color-brand-950: color-mix(in oklab, var(--app-accent) 20%, var(--app-ink));
+
+  --color-rose-50: var(--color-error-subtle);
+  --color-rose-200: color-mix(in oklab, var(--color-error-fg) 35%, var(--app-ground));
+  --color-rose-300: color-mix(in oklab, var(--color-error-fg) 60%, var(--app-ground));
+  --color-rose-600: var(--color-error-fg);
+  --color-rose-700: var(--color-error-fg);
+  --color-rose-800: var(--color-error-fg);
+  --color-rose-900: var(--color-error-fg);
+
+  --color-amber-50: var(--color-warning-subtle);
+  --color-amber-100: color-mix(in oklab, var(--color-warning-fg) 22%, var(--app-ground));
+  --color-amber-200: color-mix(in oklab, var(--color-warning-fg) 45%, white);
+  --color-amber-300: color-mix(in oklab, var(--color-warning-fg) 50%, var(--app-ground));
+  --color-amber-400: var(--color-warning);
+  --color-amber-500: var(--color-warning);
+  --color-amber-600: var(--color-warning-fg);
+  --color-amber-700: var(--color-warning-fg);
+  --color-amber-900: var(--color-warning-fg);
+
+  --color-emerald-600: var(--color-success-fg);
+  --color-green-500: var(--color-success-fg);
+}
+
+:root:is([data-theme='synth'], [data-theme='dither'], [data-theme='akira'], [data-theme='jelly'], [data-theme='riso']).dark {
+  color-scheme: dark;
+
+  --color-rose-300: var(--color-error-fg);
+}
+
+:root:is([data-theme='synth'], [data-theme='dither'], [data-theme='akira'], [data-theme='jelly'], [data-theme='riso']) .stage {
+  --color-brand-50: color-mix(in oklab, var(--stage-accent) 8%, white);
+  --color-brand-100: color-mix(in oklab, var(--stage-accent) 20%, white);
+  --color-brand-200: color-mix(in oklab, var(--stage-accent) 45%, white);
+  --color-brand-300: color-mix(in oklab, var(--stage-accent) 70%, white);
+  --color-brand-400: var(--stage-accent);
+  --color-brand-500: color-mix(in oklab, var(--stage-accent) 45%, var(--stage-panel));
+  --color-brand-600: var(--stage-panel);
+  --color-brand-700: color-mix(in oklab, var(--stage-panel) 75%, var(--stage-ground));
+  --color-brand-800: color-mix(in oklab, var(--stage-panel) 52%, var(--stage-ground));
+  --color-brand-900: color-mix(in oklab, var(--stage-panel) 28%, var(--stage-ground));
+  --color-brand-950: var(--stage-ground);
+
+  --color-rose-300: color-mix(in oklab, var(--color-error-fg) 45%, white);
+}
+
+:root:is([data-theme='dither'], [data-theme='akira'], [data-theme='riso']) {
+  --radius-xs: 0;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-3xl: 0;
+}
+
+:root:is([data-theme='dither'], [data-theme='akira'], [data-theme='riso']) .rounded {
+  border-radius: 0;
+}
+
+:root:is([data-theme='dither'], [data-theme='riso']) .rounded-full:not([data-ui]) {
+  border-radius: 0;
+}
+
+:root:is([data-theme='synth'], [data-theme='dither'], [data-theme='akira'], [data-theme='jelly'], [data-theme='riso']) [data-titlebar] .icon-only[data-ui='button'] {
+  color: var(--color-titlebar-text);
+}
+:root:is([data-theme='synth'], [data-theme='dither'], [data-theme='akira'], [data-theme='jelly'], [data-theme='riso']) [data-titlebar] .icon-only[data-ui='button']:hover:not(:disabled) {
+  color: var(--color-titlebar-text);
+  background-color: color-mix(in oklab, var(--color-titlebar-text) 16%, var(--color-titlebar));
+}
+:root:is([data-theme='synth'], [data-theme='dither'], [data-theme='akira'], [data-theme='jelly'], [data-theme='riso']) [data-titlebar] .icon-only[data-ui='button']:active:not(:disabled) {
+  color: var(--color-titlebar-text);
+  background-color: color-mix(in oklab, var(--color-titlebar-text) 30%, var(--color-titlebar));
+}
+
+:root:is([data-theme='synth'], [data-theme='dither'], [data-theme='akira'], [data-theme='jelly'], [data-theme='riso']) .icon-only[data-ui='button'][type='button'][aria-pressed='true']:not(:disabled, .stage *) {
+  background: var(--color-primary);
+  color: var(--color-fg-on-primary);
+}
+
+:root:is([data-theme='synth'], [data-theme='dither'], [data-theme='akira'], [data-theme='jelly'], [data-theme='riso']) .stage [data-ui='slider'] {
+  --slider-thumb-background: var(--stage-accent);
+  --slider-track-filled: var(--stage-accent);
+  --slider-track-rest: color-mix(in oklab, white 28%, var(--stage-ground));
+  --color-bg-surface: var(--stage-ground);
+  --color-fg-default: white;
+  --color-primary: var(--stage-accent);
+  --color-primary-fg: var(--stage-accent);
+}

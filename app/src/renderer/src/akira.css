@@ -1,0 +1,57 @@
+@import '@thewrong/ui/themes/akira.css';
+@import '@thewrong/ui/themes/akira-fonts.css';
+
+:root[data-theme='akira'] {
+  --color-playhead: color-mix(in oklab, var(--app-ink) 45%, black);
+  --color-rose-200: color-mix(in oklab, var(--app-ink) 14%, var(--app-ground));
+  --color-amber-100: color-mix(in oklab, var(--app-ink) 8%, var(--app-ground));
+  --color-brand-100: color-mix(in oklab, var(--app-ink) 16%, var(--app-ground));
+  --color-slate-200: color-mix(in oklab, var(--app-ink) 24%, var(--app-ground));
+  --color-slate-300: color-mix(in oklab, var(--app-ink) 45%, var(--app-ground));
+
+  --stage-accent: #e0709b;
+  --stage-panel: #7d1742;
+  --stage-ground: #1b181a;
+
+  --color-titlebar: var(--app-ink);
+  --color-titlebar-text: var(--app-ground);
+}
+
+:root[data-theme='akira'].dark {
+  --color-playhead: color-mix(in oklab, var(--app-ink) 30%, white);
+}
+
+:root[data-theme='akira'] .stage .icon-only:not([aria-pressed='true'], .bg-white) {
+  color: white;
+}
+:root[data-theme='akira'] .stage .icon-only:not([aria-pressed='true'], .bg-white):disabled {
+  color: color-mix(in oklab, white 45%, var(--stage-ground));
+}
+:root[data-theme='akira'] .stage .icon-only.bg-white {
+  background: white;
+  color: var(--stage-panel);
+}
+
+:root[data-theme='akira'] .stage .bg-surface .icon-only:not([aria-pressed='true'], .bg-white) {
+  color: var(--app-ink);
+}
+
+:root[data-theme='akira'] [data-ui='modal-body'] {
+  padding-top: 1rem;
+}
+
+:root[data-theme='akira'] [data-mark='warn'] .status-badge {
+  border: 2px solid var(--app-ink);
+  background: var(--app-ground);
+}
+
+:root[data-theme='akira'] .grid[data-problem-level='error'] {
+  background: repeating-linear-gradient(45deg, var(--app-ink) 0 3px, var(--app-ground) 3px 7px) left bottom / 100% 8px no-repeat var(--app-ground);
+}
+:root[data-theme='akira'] .grid[data-problem-level='warning'] {
+  background: linear-gradient(var(--app-ink) 0 0) left bottom / 100% 3px no-repeat var(--app-ground);
+}
+
+:root[data-theme='akira'] [data-minimap-index][data-problem-level='warning'] {
+  background: repeating-linear-gradient(45deg, var(--color-amber-600) 0 2px, var(--color-slate-100) 2px 5px);
+}

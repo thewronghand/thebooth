@@ -7,7 +7,7 @@ import type { AreaPick } from '@/features/editor/useAreaPick'
 import { ViewPicker } from '@/features/editor/ViewPicker'
 import { VisualizerPicker } from '@/features/editor/VisualizerPicker'
 import { applyLook, type Theme } from '@/features/theme/theme'
-import type { LayoutChoice } from '@/lib/api'
+import type { LayoutChoice, ScreenTheme } from '@/lib/api'
 
 const CLOSED: AreaPick = { picked: null, opened: null, target: null, reached: () => {}, choose: () => {}, open: () => {}, close: () => {} }
 
@@ -113,7 +113,7 @@ describe('비주얼라이저 칸', () => {
   })
 
   it('곡에서 정한 테마와 도트의 견본 그림을 보이고, 어떤 조합이든 견본이 있다', () => {
-    const images = (theme: Theme, dots: boolean) => renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'graph', wide: 'heat' }} theme={theme} dots={dots} disabled={false} pick={CLOSED} onChange={() => {}} />).match(/src="[^"]+"/g) ?? []
+    const images = (theme: ScreenTheme, dots: boolean) => renderToStaticMarkup(<VisualizerPicker label="비주얼라이저" slots={{ square: 'graph', wide: 'heat' }} theme={theme} dots={dots} disabled={false} pick={CLOSED} onChange={() => {}} />).match(/src="[^"]+"/g) ?? []
     expect(images('terminal', false)).toHaveLength(2)
     expect(images('terminal', false).every((source) => source.includes('-terminal-smooth'))).toBe(true)
     expect(images('default', true).every((source) => source.includes('-default-dots'))).toBe(true)
