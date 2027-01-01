@@ -5,9 +5,9 @@ import { AlignHorizontalDistributeCenter, CircleQuestionMark, Download, External
 
 const ICONS = { check: 'check', copy: 'copy', trash: 'trash', close: 'x', export: Download, plus: 'plus', reinstall: RotateCw, link: ExternalLink, help: CircleQuestionMark, settings: 'settings', menu: 'menu', rebuild: 'wrench', save: 'save', reset: 'rotate-ccw', undo: Undo2, redo: Redo2, back: 'arrow-left', open: FolderOpen, play: 'play', stop: 'square', pause: 'pause', repeat: Repeat1, zoomIn: 'zoom-in', zoomOut: 'zoom-out', fitBlock: Focus, fitSong: UnfoldHorizontal, distribute: AlignHorizontalDistributeCenter, snap: Magnet, transpose: 'arrow-up-down', sound: Volume2, muted: VolumeX, fullscreen: Maximize, exitFullscreen: Minimize, minus: 'minus', guide: Music2, vocals: MicVocal, mic: 'mic', restart: SkipBack, info: 'info', sync: Timer, qr: QrCode, share: 'share', split: Scissors, merge: Merge, automatic: WandSparkles, flatten: FoldVertical, theme: 'paintbrush' } as const
 
-const INVERSE = 'text-white hover:bg-white/15 active:bg-white/25 focus-visible:ring-white'
-const INVERSE_PRESSED = 'bg-brand-600 text-white hover:bg-brand-500 active:bg-brand-700 focus-visible:ring-white'
-const INVERSE_PRIMARY = 'bg-white text-brand-900 hover:bg-brand-100 active:bg-brand-200 focus-visible:ring-white'
+const INVERSE = 'text-white enabled:hover:bg-white/15 enabled:active:bg-white/25 focus-visible:ring-white'
+const INVERSE_PRESSED = 'bg-brand-600 text-white enabled:hover:bg-brand-500 enabled:active:bg-brand-700 focus-visible:ring-white'
+const INVERSE_PRIMARY = 'bg-white text-brand-900 enabled:hover:bg-brand-100 enabled:active:bg-brand-200 focus-visible:ring-white'
 const LARGE = 'size-11 rounded-full p-0'
 const TOUCH = 'size-12 rounded-full p-0'
 const TOUCH_LABEL = 'h-12 shrink-0 rounded-full px-4'
