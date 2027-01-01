@@ -30,7 +30,7 @@ const stage = { getBoundingClientRect: () => ({ width: 640, height: 360 }) }
 const canvas = { dataset: {}, className: '', remove: vi.fn() }
 const host = { appendChild: vi.fn() }
 let videoListeners: Map<string, () => void>
-let video: { currentTime: number; paused: boolean; seeking: boolean; addEventListener: (name: string, fn: () => void) => void; removeEventListener: (name: string) => void; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; getAttribute: ReturnType<typeof vi.fn>; setAttribute: ReturnType<typeof vi.fn>; removeAttribute: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn> }
+let video: { currentTime: number; playbackRate: number; paused: boolean; seeking: boolean; addEventListener: (name: string, fn: () => void) => void; removeEventListener: (name: string) => void; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; getAttribute: ReturnType<typeof vi.fn>; setAttribute: ReturnType<typeof vi.fn>; removeAttribute: ReturnType<typeof vi.fn>; load: ReturnType<typeof vi.fn> }
 let audio: { current: HTMLAudioElement }
 
 function element(tree: ReactNode, predicate: (item: Element) => boolean): Element {
@@ -43,7 +43,7 @@ function setRef(entry: Element, value: unknown): void { (entry.props.ref as { cu
 beforeEach(() => {
   vi.useFakeTimers(); sequence = 0; mocks.create.mockReset()
   videoListeners = new Map()
-  video = { currentTime: 0, paused: true, seeking: false, addEventListener: (name, fn) => { videoListeners.set(name, fn) }, removeEventListener: (name) => { videoListeners.delete(name) }, play: vi.fn(async () => { video.paused = false }), pause: vi.fn(() => { video.paused = true }), getAttribute: vi.fn(() => 'video'), setAttribute: vi.fn(), removeAttribute: vi.fn(), load: vi.fn() }
+  video = { currentTime: 0, playbackRate: 1, paused: true, seeking: false, addEventListener: (name, fn) => { videoListeners.set(name, fn) }, removeEventListener: (name) => { videoListeners.delete(name) }, play: vi.fn(async () => { video.paused = false }), pause: vi.fn(() => { video.paused = true }), getAttribute: vi.fn(() => 'video'), setAttribute: vi.fn(), removeAttribute: vi.fn(), load: vi.fn() }
   audio = { current: { currentTime: 2, pause: vi.fn() } as unknown as HTMLAudioElement }
   vi.stubGlobal('window', { innerHeight: 760, innerWidth: 1200, devicePixelRatio: 2, setTimeout, clearTimeout, requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16), cancelAnimationFrame: clearTimeout, addEventListener: () => {}, removeEventListener: () => {}, matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }) })
   vi.stubGlobal('document', { hidden: false, addEventListener: () => {}, removeEventListener: () => {}, createElement: () => canvas })
@@ -346,6 +346,10 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   video.currentTime = 2.05
   await vi.advanceTimersByTimeAsync(16)
   expect(video.currentTime).toBe(2.05)
+  video.currentTime = 1.8
+  await vi.advanceTimersByTimeAsync(16)
+  expect(video.currentTime).toBe(1.8)
+  expect(video.playbackRate).toBeGreaterThan(1)
   video.seeking = true; video.currentTime = 1
   await vi.advanceTimersByTimeAsync(16)
   expect(video.currentTime).toBe(1)

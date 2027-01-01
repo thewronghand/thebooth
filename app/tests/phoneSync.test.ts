@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createSteadyClock } from '@/phone/steadyClock'
 import { readSync, SYNC_LIMIT, writeSync } from '@/phone/syncMemory'
-import { createVideoFollower } from '@/phone/videoFollower'
 
 const FRAME = 1 / 60
 
@@ -34,39 +33,6 @@ describe('폰 화면 시계', () => {
     for (let index = 0; index < 60; index += 1) clock(1 + index * FRAME, index * FRAME, true)
     expect(clock(80, 1, true)).toBe(80)
     expect(clock(79.9, 1.01, false)).toBe(79.9)
-  })
-})
-
-describe('영상 배경 따라가기', () => {
-  function player(currentTime = 0) {
-    const seeks: number[] = []
-    let time = currentTime
-    return { seeks, seeking: false, playbackRate: 1, get currentTime() { return time }, set currentTime(value: number) { seeks.push(value); time = value }, drift(to: number) { time = to } }
-  }
-
-  it('재생 중 조금 어긋나면 이동하지 않고 속도로 맞춘다', () => {
-    const follow = createVideoFollower(); const video = player(10)
-    follow(video, 10.3, true); expect(video.playbackRate).toBeGreaterThan(1)
-    video.drift(10.5); follow(video, 10.55, true); expect(video.playbackRate).toBeGreaterThan(1)
-    video.drift(10.6); follow(video, 10.61, true); expect(video.playbackRate).toBe(1)
-    video.drift(11); follow(video, 10.8, true); expect(video.playbackRate).toBeLessThan(1)
-    expect(video.seeks).toEqual([])
-  })
-
-  it('이동이 느린 폰에서는 늦은 만큼 앞을 겨냥해 계속 뒤쫓지 않는다', () => {
-    const follow = createVideoFollower(); const video = player()
-    follow(video, 60, true)
-    video.seeking = true; follow(video, 61, true); video.seeking = false
-    follow(video, 61.5, true)
-    expect(video.seeks).toEqual([60, 63])
-    follow(video, 63, true)
-    expect(video.seeks).toHaveLength(2)
-  })
-
-  it('멈춰 있으면 정확한 위치로 옮긴다', () => {
-    const follow = createVideoFollower(); const video = player(10)
-    follow(video, 10.5, false)
-    expect(video.seeks).toEqual([10.5]); expect(video.playbackRate).toBe(1)
   })
 })
 

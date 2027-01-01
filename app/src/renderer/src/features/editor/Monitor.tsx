@@ -26,11 +26,11 @@ import { useSteadyPreview, type SceneArrival } from './useSteadyPreview'
 import { isUpright } from './uprightLayout'
 import { useSubtitlePreview, type SubtitleSong, type SubtitleSource } from './useSubtitlePreview'
 import { splitViews, visualizerOn } from './visualizer'
+import { createVideoFollower } from './videoFollower'
 import { LiveVisualizer, type ShownScene } from './live/LiveVisualizer'
 import type { PlaybackClock } from './mixerEngine'
 
-const VIDEO_TOLERANCE_SECONDS = 0.08
-const seekToClock = (player: HTMLVideoElement, time: number) => { if (!player.seeking && Math.abs(player.currentTime - time) > VIDEO_TOLERANCE_SECONDS) player.currentTime = time }
+const JUMP_SECONDS = 0.25
 const STAGE_CLASS = 'relative h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm'
 const LANDSCAPE = { stage: `${STAGE_CLASS} aspect-video`, fullscreen: 'relative aspect-video w-[min(100vw,calc(100vh*16/9))] overflow-hidden text-sm', fill: 'relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden rounded text-sm' }
 const PORTRAIT = { stage: `${STAGE_CLASS} aspect-[6/13]`, fullscreen: 'relative aspect-[6/13] w-[min(100vw,calc(100vh*6/13))] overflow-hidden text-sm', fill: 'relative aspect-[6/13] w-[min(100cqw,calc(100cqh*6/13))] overflow-hidden text-sm' }
@@ -79,7 +79,9 @@ export function MonitorPlaceholder({ busy }: { busy: boolean }) {
   </div>
 }
 
-export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0, canvas, fill = false, still = false, onPick, followVideo = seekToClock }: Props) {
+export function Monitor({ api, song, settings, draft, semitones, audio, playing, position, reloadKey, proxyFailed, onRetryProxy, fontCache, backgroundRevision = 0, canvas, fill = false, still = false, onPick, followVideo: givenFollower }: Props) {
+  const [ownFollower] = useState(() => createVideoFollower({ jumpSeconds: JUMP_SECONDS }))
+  const followVideo = givenFollower ?? ownFollower
   const stage = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const renderer = useRef<JASSUB | null>(null)
