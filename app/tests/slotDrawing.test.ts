@@ -1,4 +1,3 @@
-import { CANVAS } from './fixtures/canvasColors'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SlotBackdrop, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerStyle, WideView } from '@/lib/api'
 import { livePainters, lookOf } from '@/features/editor/live/live'
@@ -8,6 +7,8 @@ import type { SlotAnswer, SlotMessage, SlotScene, Views } from '@/features/edito
 import { slotScenes } from '@/features/editor/live/slotScenes'
 import { trackerTints, type TrackerScreen } from '@/features/editor/live/trackerTint'
 import { SQUARE_VIEWS, WIDE_VIEWS } from '@/features/editor/visualizer'
+import { CANVAS } from './fixtures/canvasColors'
+import { Matrix, Trace } from './fixtures/canvasGeometry'
 import { SONG, recorder, type Call } from './fixtures/liveCalls'
 import { FakeBitmap } from './fixtures/slotWorkers'
 
@@ -15,13 +16,15 @@ let log: Call[] = []
 const named = (value: unknown): unknown => typeof value === 'object' && value !== null ? value.constructor.name : value
 const noted = (calls: readonly Call[]) => calls.map(([name, ...args]) => [name, ...args.map(named)])
 
-function shared(): CanvasRenderingContext2D {
+function shared(canvas: object = {}): CanvasRenderingContext2D {
   const { context } = recorder()
   const known = context as unknown as Record<string, unknown>
+  Object.assign(known, { canvas, globalAlpha: 1, globalCompositeOperation: 'source-over', lineWidth: 1, fillStyle: '#000000', strokeStyle: '#000000' })
   return new Proxy(known, {
     get: (object, key: string) => {
       if (key === 'getImageData') return (_x: number, _y: number, width: number, height: number) => new ImageData(width, height)
       if (key === 'createImageData') return (width: number, height: number) => new ImageData(width, height)
+      if (key === 'createPattern') return () => { log.push([key]); return { setTransform: () => {} } }
       if (key.endsWith('Gradient')) return (...args: unknown[]) => { log.push([key, ...args]); return { addColorStop: () => {} } }
       const value = object[key]
       if (key === 'measureText' || key === 'getTransform' || (value !== undefined && typeof value !== 'function')) return value
@@ -33,6 +36,8 @@ function shared(): CanvasRenderingContext2D {
 
 beforeEach(() => {
   log = []
+  vi.stubGlobal('Path2D', Trace)
+  vi.stubGlobal('DOMMatrix', Matrix)
   vi.stubGlobal('ImageData', class ImageData {
     readonly data: Uint8ClampedArray
     readonly width: number
@@ -46,7 +51,7 @@ beforeEach(() => {
   vi.stubGlobal('OffscreenCanvas', class OffscreenCanvas {
     private context: unknown
     constructor(readonly width: number, readonly height: number) {}
-    getContext(): unknown { this.context ??= shared(); return this.context }
+    getContext(): unknown { this.context ??= shared(this); return this.context }
     transferToImageBitmap(): FakeBitmap { return new FakeBitmap(this.width, this.height) }
   })
 })
@@ -112,14 +117,15 @@ function byMain(views: Views, slot: SlotScene['slot'], moments: readonly number[
 }
 
 const MOMENTS = [0, 2.6, 6.9, 7.31, 60]
-const LOOKS = [{ style: 'smooth' }, { style: 'dots' }, { style: 'rpg', dots: false }] as const
+const LOOKS = [{ style: 'smooth' }, { style: 'dots' }, { style: 'rpg', dots: false }, { style: 'synth' }, { style: 'dither' }, { style: 'dither', dots: false }, { style: 'akira' }, { style: 'jelly' }, { style: 'riso' }] as const
 const SOURCES: readonly SoundSource[] = ['both', 'vocals', 'mr']
 
 describe('칸 하나를 Worker에서 그리기', () => {
   it.each(SQUARE_VIEWS.filter((view) => view !== 'off'))('%s: 메인에서 모든 칸을 함께 그리던 것과 같은 호출을 낸다', async (view: SquareView) => {
     for (const [index, look] of LOOKS.entries()) {
-      const views: Views = { square: 'ring', wide: 'bars', split: { second: view, third: 'spectrum', sources: { second: SOURCES[index], third: 'mr' } } }
+      const views: Views = { square: 'ring', wide: 'bars', split: { second: view, third: 'spectrum', sources: { second: SOURCES[index % SOURCES.length], third: 'mr' } } }
       const scene = scenesOf(views, look).find(({ slot }) => slot === 'second')!
+      await byWorker(scene, MOMENTS, 1.37)
       const { calls } = await byWorker(scene, MOMENTS, 1.37)
       expect(calls).toEqual(byMain(views, 'second', MOMENTS, 1.37, look))
       expect(calls.flat().length).toBeGreaterThan(0)
@@ -129,7 +135,9 @@ describe('칸 하나를 Worker에서 그리기', () => {
   it.each(WIDE_VIEWS.filter((view) => view !== 'off'))('%s: 긴 칸도 같은 호출을 낸다', async (wide: WideView) => {
     for (const look of LOOKS) {
       const views: Views = { square: 'radar', wide }
-      const { calls } = await byWorker(scenesOf(views, look).find(({ slot }) => slot === 'wide')!, MOMENTS, 0.83)
+      const scene = scenesOf(views, look).find(({ slot }) => slot === 'wide')!
+      await byWorker(scene, MOMENTS, 0.83)
+      const { calls } = await byWorker(scene, MOMENTS, 0.83)
       expect(calls).toEqual(byMain(views, 'wide', MOMENTS, 0.83, look))
     }
   })
