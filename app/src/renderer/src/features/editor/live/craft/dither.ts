@@ -9,10 +9,10 @@ const BARE = 0.03
 const FINEST = 1.2
 
 export const dither: Brush = {
-  fill({ g, grid }, shape, { rgb, alpha }) {
+  fill({ g, grid, tinted }, shape, { rgb, alpha, swatch }) {
     if (alpha < BARE) return
     const fine = finest(shape) < BAYER_CELL * 2 * grid.unit
-    g.fillStyle = alpha >= SOLID || (fine && alpha > 0.4) ? css(rgb) : bayer(g, grid, rgb, Math.max(alpha, 1 / 16))
+    g.fillStyle = alpha >= SOLID || (fine && alpha > 0.4) ? css(rgb) : bayer(g, grid, tinted ? rgb : swatch, Math.max(alpha, 1 / 16))
     g.fill(shape.path)
   },
   stroke({ g, grid: { unit } }, shape, { rgb, alpha }, width) {

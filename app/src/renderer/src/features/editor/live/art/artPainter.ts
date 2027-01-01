@@ -73,7 +73,8 @@ export function trackOf({ notes, sound = {}, words = [] }: Scene, source: SoundS
   })
 }
 
-interface Sheet { image: OffscreenCanvas; context: Native; stage: Stage }
+interface Sheet { image: OffscreenCanvas; context: Native; stage: Stage; dither?: DitherCanvas }
+interface Room { width: number; height: number; grain: Grain; tinted: boolean; known?: DitherCanvas }
 type Sheets = Partial<Record<Tone, Sheet>>
 interface Laid { scale: number; alpha: number; tint: Tint }
 interface Mixture { image: OffscreenCanvas; context: Native }
@@ -200,11 +201,8 @@ export class ArtPainter implements SlotPainter {
 
   private shoot(sheet: Sheet, { moment, strength }: Shot): Sheet {
     const { context, stage } = sheet
-    context.save()
     stage.block(0, 0, stage.width, stage.height)
-    this.draw(stage, moment)
-    context.restore()
-    stage.finish()
+    this.sketch(stage, moment)
     if (strength < 1) {
       context.save()
       flood(sheet, 1 - strength)
@@ -229,20 +227,21 @@ export class ArtPainter implements SlotPainter {
     if (!context) throw new Error(SURFACE_FAILED)
     const [across, down] = spot(grid)
     const grain = { scale: grid, glow: dots ? 1 : GLOW_SCALE / scale, dots }
-    const sheet = { image, context, stage: this.stage(context, colors, { width: across, height: down, grain, tinted: tint.ink !== undefined }) }
+    const sheet = { image, context, ...this.stage(context, colors, { width: across, height: down, grain, tinted: tint.ink !== undefined, known: fits ? known.dither : undefined }) }
     sheets[tone] = sheet
     return sheet
   }
 
-  private stage(context: Native, colors: Colors, { width, height, grain, tinted }: { width: number; height: number; grain: Grain; tinted: boolean }): Stage {
+  private stage(context: Native, colors: Colors, { width, height, grain, tinted, known }: Room): Pick<Sheet, 'stage' | 'dither'> {
     const { style, dots } = this.art
-    if (!isCraft(style)) return new Stage(context, width, height, colors, grain)
-    if (dots && style !== 'dither') return new Stage(context, width, height, colors, grain)
+    if (!isCraft(style) || (dots && style !== 'dither')) return { stage: new Stage(context, width, height, colors, grain) }
     if (dots) {
-      const canvas = new DitherCanvas(context, width, height, { colors, paper: isPaper(colors) })
-      return new Stage(canvas, width, height, colors, { ...grain, finish: () => { canvas.finish() } })
+      const inks = { colors, paper: isPaper(colors) }
+      const dither = known ?? new DitherCanvas(context, width, height, inks)
+      if (known) known.recolor(inks)
+      return { dither, stage: new Stage(dither, width, height, colors, { ...grain, finish: () => { dither.finish() } }) }
     }
     const canvas = craftCanvas(context, style, artInks(colors), { width, height, unit: grain.scale, device: grain.scale, tinted })
-    return new Stage(canvas, width, height, colors, { ...grain, develop: (image) => { canvas.develop(image) } })
+    return { stage: new Stage(canvas, width, height, colors, { ...grain, develop: (image) => { canvas.develop(image) } }) }
   }
 }

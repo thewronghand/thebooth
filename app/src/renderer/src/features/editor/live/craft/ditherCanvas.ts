@@ -26,6 +26,9 @@ const FADED = { strength: 0.5, solid: '' }
 
 interface Tint { strength: number; solid: string }
 interface Layer { g: Native; used: boolean }
+export interface ScreenInks { colors: Colors; paper: boolean }
+
+const heapingOn = ({ paper }: ScreenInks): GlobalCompositeOperation => paper ? 'darken' : 'lighten'
 
 function sheet(width: number, height: number): Native {
   const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })
@@ -49,8 +52,8 @@ export class DitherCanvas implements Canvas {
   private readonly faint: Layer
   private readonly firm: Layer
   private readonly layers: readonly Layer[]
-  private readonly screen: DitherScreen
-  private readonly heaping: GlobalCompositeOperation
+  private screen: DitherScreen
+  private heaping: GlobalCompositeOperation
   private readonly held: Inks[] = []
   private readonly letters: ((target: Native) => void)[] = []
   private path = new Path2D()
@@ -60,13 +63,19 @@ export class DitherCanvas implements Canvas {
   private upright = true
   private pictured = false
 
-  constructor(private readonly target: Native, private readonly width: number, private readonly height: number, { colors, paper }: { colors: Colors; paper: boolean }) {
+  constructor(private readonly target: Native, private readonly width: number, private readonly height: number, inks: ScreenInks) {
     this.areas = sheet(width, height)
     this.faint = { g: sheet(width, height), used: false }
     this.firm = { g: sheet(width, height), used: false }
     this.layers = [this.faint, this.firm]
-    this.screen = new DitherScreen(colors)
-    this.heaping = paper ? 'darken' : 'lighten'
+    this.screen = new DitherScreen(inks.colors)
+    this.heaping = heapingOn(inks)
+  }
+
+  recolor(inks: ScreenInks): void {
+    this.screen = new DitherScreen(inks.colors)
+    this.heaping = heapingOn(inks)
+    this.known.clear()
   }
 
   private each(change: (g: Native) => void): void { change(this.areas); change(this.faint.g); change(this.firm.g) }

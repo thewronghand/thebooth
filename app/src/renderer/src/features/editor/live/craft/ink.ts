@@ -1,6 +1,6 @@
 export type Rgb = readonly [red: number, green: number, blue: number]
 type Role = 'ground' | 'quiet' | 'next' | 'accent' | 'aux' | 'ink'
-export interface Ink { role: Role; depth: number; alpha: number; rgb: Rgb }
+export interface Ink { role: Role; depth: number; alpha: number; rgb: Rgb; swatch: Rgb }
 
 interface Mark { role: Role; rgb: Rgb; depth: number }
 interface Link { from: Mark; to: Mark }
@@ -36,6 +36,7 @@ export class InkReader {
   readonly accent: Rgb
   readonly plate: Rgb
   private readonly links: readonly Link[]
+  private readonly swatches: readonly Rgb[]
   private readonly known = new Map<string, Ink>()
 
   constructor({ ground, ink, hues = [], next, accent, quiet = [], aux, plate = ink }: Inks) {
@@ -43,6 +44,7 @@ export class InkReader {
     this.ink = hex(ink)
     this.accent = hex(accent)
     this.plate = hex(plate)
+    this.swatches = [this.ink, this.accent, ...[...hues, ...quiet, ...(next ? [next] : []), ...(aux ? [aux] : [])].map(hex)]
     const spot = (role: Role, color: string, depth: number): Link => { const mark = { role, rgb: hex(color), depth }; return { from: mark, to: mark } }
     const steps = hues.map((color, index): Mark => ({ role: index >= 2 ? 'accent' : 'next', rgb: hex(color), depth: HUE_DEPTHS[index] ?? 1 }))
     const base: Mark = { role: 'ink', rgb: this.ground, depth: 0 }
@@ -62,9 +64,14 @@ export class InkReader {
     if (known) return known
     if (this.known.size >= MOST_KNOWN) this.known.clear()
     const [rgb, alpha] = parse(color)
-    const found = { ...this.place(rgb), alpha, rgb }
+    const found = { ...this.place(rgb), alpha, rgb, swatch: this.nearest(rgb) }
     this.known.set(color, found)
     return found
+  }
+
+  private nearest(rgb: Rgb): Rgb {
+    const away = (swatch: Rgb) => Math.hypot(rgb[0] - swatch[0], rgb[1] - swatch[1], rgb[2] - swatch[2])
+    return this.swatches.reduce((best, swatch) => away(swatch) < away(best) ? swatch : best)
   }
 
   private place(rgb: Rgb): Pick<Ink, 'role' | 'depth'> {

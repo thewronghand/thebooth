@@ -73,7 +73,7 @@ class Picture {
   readonly height: number
 }
 
-let sheets: { calls: Call[]; readable: boolean }[] = []
+let sheets: { calls: Call[]; readable: boolean; width: number }[] = []
 const EXTRA = ['closePath', 'ellipse', 'rotate', 'scale', 'setLineDash', 'transform', 'putImageData']
 
 function sheetContext(calls: Call[], context: object, canvas = { width: 100, height: 100 }): Native {
@@ -97,12 +97,15 @@ beforeEach(() => {
   vi.stubGlobal('ImageData', Picture)
   vi.stubGlobal('OffscreenCanvas', class {
     constructor(readonly width: number, readonly height: number) {}
+    private made: Native | null = null
     getContext(_: string, options?: CanvasRenderingContext2DSettings) {
+      if (this.made) return this.made
       const { context, calls } = recorder()
       context.globalAlpha = 1
       calls.length = 0
-      sheets.push({ calls, readable: options?.willReadFrequently ?? false })
-      return sheetContext(calls, context, this)
+      sheets.push({ calls, readable: options?.willReadFrequently ?? false, width: this.width })
+      this.made = sheetContext(calls, context, this)
+      return this.made
     }
   })
 })
@@ -163,6 +166,39 @@ describe('테마마다 다른 그림체', () => {
       painter.cover?.(recorder().context, LOOK, 7.31, 2)
       expect(sheets.length, view).toBe(made)
       expect(sheets.flatMap(({ calls }) => calls).filter(([name]) => name === 'createPattern'), view).toEqual([])
+    }
+  })
+
+  it.each(CRAFTS.flatMap((style) => [false, true].map((dots) => [style, dots] as const)))('%s(도트 %s): 밝기와 자동 색이 바뀌며 흐르는 동안 그림판과 무늬를 새로 만들지 않는다', (style, dots) => {
+    const shade: Look['shade'] = [[0, 'dark'], [10, 'light']]
+    const color = (moment: number, turn: number) => `#${[0, 1, 2].map((part) => Math.round(150 + 90 * Math.sin(moment * 5 + part + turn)).toString(16)).join('')}`
+    let now = 0
+    const auto = () => ({ veil: 0.4 + 0.1 * Math.sin(now), ink: color(now, 0), strike: color(now, 2) })
+    const tracker = slotPainters(SCENE, 'tracker', 'off', { square: BOX, wide: BOX }, style, { dots, tints: { square: auto } })[0]
+    const made = () => sheets.length + sheets.flatMap(({ calls }) => calls).filter(([name]) => name === 'createPattern').length
+    for (const [view, painter] of [...madeBy(style, dots), ['자동 색', tracker] as const]) {
+      sheets = []
+      const flow = (from: number, count: number) => { for (let frame = 0; frame < count; frame++) { now = from + frame / 15; painter.cover?.(recorder().context, { ...LOOK, shade }, now, 2) } }
+      flow(9.9, 4)
+      const before = made()
+      flow(10.17, 12)
+      expect(made() - before, view).toBe(0)
+    }
+  })
+
+  it.each(CRAFTS.flatMap((style) => [false, true].map((dots) => [style, dots] as const)))('%s(도트 %s): 쓰던 그림판과 새 그림판이 같은 시각에 같은 그림을 그린다', (style, dots) => {
+    const SKY = 2
+    const shown = () => JSON.stringify(sheets.filter(({ calls, width }) => width !== SKY && calls.length > 0).map(({ calls }) => calls.filter(([name]) => name !== 'createPattern')))
+    for (const view of [...ART, ...LIVE_SQUARES]) {
+      const drawn = (earlier: readonly number[]) => {
+        const painter = painterOf(style, view, 'off', dots)
+        sheets = []
+        for (const moment of earlier) painter.cover?.(recorder().context, LOOK, moment, 2)
+        for (const { calls } of sheets) calls.length = 0
+        painter.cover?.(recorder().context, LOOK, 7.31, 2)
+        return shown()
+      }
+      if (view !== LENS) expect(drawn([2, 7]) === drawn([]), view).toBe(true)
     }
   })
 
