@@ -33,36 +33,68 @@ describe('영상 배경 따라가기', () => {
     expect(video.seeks).toEqual([10.5]); expect(video.playbackRate).toBe(1)
   })
 
-  it('건너뛰기가 느려도 한 번 어긋난 뒤 건너뛰기를 되풀이하지 않는다', () => {
-    const follow = createVideoFollower({ jumpSeconds: 0.25 }); const video = player(10)
-    let clock = 10.15
-    for (let frame = 0; frame < 600; frame += 1) {
-      follow(video, clock, true)
-      clock += 1 / 60; video.drift(video.currentTime + video.playbackRate / 60)
+  describe('편집기에서', () => {
+    function playback({ at = 10, video = at, delay = 0 }: { at?: number; video?: number; delay?: number } = {}) {
+      let now = 0; let clock = at; let place = video; let landsAt: number | null = null
+      const seeks: number[] = []
+      const state = {
+        delay, playing: true, playbackRate: 1,
+        get seeking() { return landsAt !== null },
+        get currentTime() { return place },
+        set currentTime(value: number) { seeks.push(value); place = value; landsAt = state.delay > 0 ? now + state.delay : null }
+      }
+      const follow = createVideoFollower({ jumpSeconds: 0.08, now: () => now })
+      const sync = () => follow(state, clock, state.playing)
+      const run = (seconds: number, frame = 1 / 60) => {
+        for (let step = Math.round(seconds / frame); step > 0; step -= 1) {
+          now += frame
+          if (landsAt !== null) { if (now >= landsAt) landsAt = null } else if (state.playing) place += frame * state.playbackRate
+          if (state.playing) clock += frame
+          sync()
+        }
+      }
+      sync()
+      return { state, seeks, run, move: (by: number) => { clock += by; sync() }, gap: () => Math.abs(clock - place) }
     }
-    expect(video.seeks).toEqual([])
-    expect(Math.abs(video.currentTime - clock)).toBeLessThan(0.03)
-  })
 
-  it('재생 위치를 짧게 옮기면 속도로 따라가지 않고 바로 건너뛴다', () => {
-    const follow = createVideoFollower({ jumpSeconds: 0.25 }); const video = player(10)
-    follow(video, 10, true); follow(video, 10.5, true)
-    expect(video.seeks).toEqual([10.5])
-    follow(video, 10.1, true)
-    expect(video.seeks).toEqual([10.5, 10.1])
-  })
+    it('건너뛰기가 느려도 한 번 어긋난 뒤 건너뛰기를 되풀이하지 않는다', () => {
+      const shown = playback({ video: 9.85, delay: 0.12 })
+      shown.run(5)
+      expect(shown.seeks).toEqual([]); expect(shown.gap()).toBeLessThan(0.03)
+    })
 
-  it('건너뛰는 사이에 다시 옮긴 위치도 도착한 뒤 따라가고, 그 거리를 이동 지연으로 배우지 않는다', () => {
-    const follow = createVideoFollower({ jumpSeconds: 0.25 }); const video = player(10)
-    follow(video, 10, true); follow(video, 20, true)
-    video.seeking = true; follow(video, 20.5, true); follow(video, 20.52, true); video.seeking = false
-    follow(video, 20.54, true)
-    expect(video.seeks).toEqual([20, 20.54])
-  })
+    it.each([0.1, 0.2, 0.5, -0.2])('재생 중 %s초 옮기면 바로 그 위치로 건너뛴다', (by) => {
+      const shown = playback()
+      shown.run(1); shown.move(by)
+      expect(shown.seeks).toHaveLength(1); expect(shown.gap()).toBeLessThan(0.001)
+    })
 
-  it('화면이 잠깐 멎어 시계가 건너뛴 듯 보여도 영상이 맞으면 건너뛰지 않는다', () => {
-    const follow = createVideoFollower({ jumpSeconds: 0.25 }); const video = player(10)
-    follow(video, 10, true); video.drift(10.5); follow(video, 10.5, true)
-    expect(video.seeks).toEqual([]); expect(video.playbackRate).toBe(1)
+    it('건너뛰는 사이에 다시 옮긴 위치도 도착하자마자 따라간다', () => {
+      const shown = playback({ delay: 0.1 })
+      shown.run(1); shown.move(10); shown.move(0.5); shown.run(0.3)
+      expect(shown.seeks).toHaveLength(2); expect(shown.gap()).toBeLessThan(0.15)
+    })
+
+    it('멈춘 채 잘게 끌고 바로 재생해도 마지막 위치로 건너뛴다', () => {
+      const shown = playback({ delay: 0.1 })
+      shown.state.playing = false
+      for (let step = 0; step < 4; step += 1) shown.move(0.2)
+      shown.state.playing = true
+      shown.run(0.3)
+      expect(shown.seeks).toHaveLength(2); expect(shown.gap()).toBeLessThan(0.15)
+    })
+
+    it('영상이 어긋난 채 화면이 느리게 그려져도 사용자가 옮긴 것으로 보지 않는다', () => {
+      const shown = playback({ video: 9.85, delay: 0.3 })
+      shown.run(20, 0.27)
+      expect(shown.seeks).toEqual([])
+    })
+
+    it('앞서 느렸던 건너뛰기 때문에 옮긴 위치보다 앞으로 가지 않는다', () => {
+      const shown = playback({ delay: 0.9 })
+      shown.run(1); shown.move(30); shown.run(8)
+      shown.state.delay = 0; shown.move(0.5)
+      expect(shown.gap()).toBeLessThan(0.001)
+    })
   })
 })

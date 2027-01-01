@@ -30,7 +30,7 @@ import { createVideoFollower } from './videoFollower'
 import { LiveVisualizer, type ShownScene } from './live/LiveVisualizer'
 import type { PlaybackClock } from './mixerEngine'
 
-const JUMP_SECONDS = 0.25
+const JUMP_SECONDS = 0.08
 const STAGE_CLASS = 'relative h-full min-h-40 w-auto max-w-full overflow-hidden rounded text-sm'
 const LANDSCAPE = { stage: `${STAGE_CLASS} aspect-video`, fullscreen: 'relative aspect-video w-[min(100vw,calc(100vh*16/9))] overflow-hidden text-sm', fill: 'relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden rounded text-sm' }
 const PORTRAIT = { stage: `${STAGE_CLASS} aspect-[6/13]`, fullscreen: 'relative aspect-[6/13] w-[min(100vw,calc(100vh*6/13))] overflow-hidden text-sm', fill: 'relative aspect-[6/13] w-[min(100cqw,calc(100cqh*6/13))] overflow-hidden text-sm' }

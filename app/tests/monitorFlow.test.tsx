@@ -350,6 +350,11 @@ it('ASS를 받은 뒤 생성하고, draft 변경과 오류·재생 시계를 처
   await vi.advanceTimersByTimeAsync(16)
   expect(video.currentTime).toBe(1.8)
   expect(video.playbackRate).toBeGreaterThan(1)
+  audio.current.currentTime = 2.3
+  await vi.advanceTimersByTimeAsync(16)
+  expect(video.currentTime).toBe(2.3)
+  audio.current.currentTime = 2; video.currentTime = 2
+  await vi.advanceTimersByTimeAsync(16)
   video.seeking = true; video.currentTime = 1
   await vi.advanceTimersByTimeAsync(16)
   expect(video.currentTime).toBe(1)

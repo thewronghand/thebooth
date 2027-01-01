@@ -253,3 +253,10 @@ describe('폰에서 녹음하며 부르기', () => {
     expect(engine.pause).toHaveBeenCalledOnce()
   })
 })
+
+it('배경 영상이 짧게 어긋나도 건너뛰지 않고 속도로 맞춘다', async () => {
+  const follow = find((item) => item.type === Monitor)!.props.followVideo as (player: object, time: number, playing: boolean) => void
+  const video = { currentTime: 10, playbackRate: 1, seeking: false }
+  follow(video, 10, true); follow(video, 10.5, true)
+  expect(video).toMatchObject({ currentTime: 10 }); expect(video.playbackRate).toBeGreaterThan(1)
+})

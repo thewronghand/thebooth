@@ -8,30 +8,44 @@ const FALL_BACK = 0.85
 
 type Player = Pick<HTMLVideoElement, 'currentTime' | 'playbackRate' | 'seeking'>
 
-export function createVideoFollower({ jumpSeconds = Infinity }: { jumpSeconds?: number } = {}) {
+interface Options { jumpSeconds?: number; now?: () => number }
+
+export function createVideoFollower({ jumpSeconds = Infinity, now = () => performance.now() / 1000 }: Options = {}) {
   let lead = 0
   let landing = false
-  let jumped = false
-  let last: number | null = null
+  let moved = false
+  let last: { time: number; at: number } | null = null
+
+  function noticeMove(time: number, playing: boolean): void {
+    if (jumpSeconds === Infinity) return
+    const at = now()
+    if (!playing || (last && Math.abs(time - last.time - (at - last.at)) > jumpSeconds)) moved = true
+    last = { time, at }
+  }
 
   return (player: Player, time: number, playing: boolean): void => {
-    if (last !== null && Math.abs(time - last) > jumpSeconds) jumped = true
-    last = time
+    noticeMove(time, playing)
     if (player.seeking) return
-    const moved = jumped
-    jumped = false
     const behind = time - player.currentTime
+    const exact = moved
+    moved = false
     if (!playing) {
       landing = false
       player.playbackRate = 1
       if (Math.abs(behind) > PAUSED_TOLERANCE_SECONDS) player.currentTime = time
       return
     }
+    if (exact && Math.abs(behind) > DRIFT_SECONDS) {
+      landing = false
+      player.playbackRate = 1
+      player.currentTime = time
+      return
+    }
     if (landing) {
       landing = false
-      if (!moved) lead = Math.max(0, Math.min(LONGEST_LEAD_SECONDS, lead + behind))
+      lead = Math.max(0, Math.min(LONGEST_LEAD_SECONDS, lead + behind))
     }
-    if (Math.abs(behind) > (moved ? DRIFT_SECONDS : SEEK_SECONDS)) {
+    if (Math.abs(behind) > SEEK_SECONDS) {
       landing = true
       player.playbackRate = 1
       player.currentTime = time + lead
