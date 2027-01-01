@@ -1,3 +1,4 @@
+import { CANVAS } from './fixtures/canvasColors'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SlotBackdrop, SoundSource, SourceSound, SquareView, VisualizerScene, VisualizerStyle, WideView } from '@/lib/api'
 import { livePainters, lookOf } from '@/features/editor/live/live'
@@ -219,7 +220,7 @@ describe('칸마다 보내는 자료', () => {
       slotScenes({ ...DATA, ...patch }, { square: view, wide: 'off', split: { sources: { square: source } } }, { songId, semitones, style: 'smooth' })[0].key
     const key = keyOf()
     expect([keyOf({ notes: [] }), keyOf({}, 'wave', 'both', 'song', 3)]).toEqual([key, key])
-    const moved = [keyOf({}, 'ring'), keyOf({}, 'wave', 'mr'), keyOf({}, 'wave', 'both', 'other'), keyOf({ boxes: { ...DATA.boxes, square: [0, 0, 9, 9] } }), keyOf({ layout: { name: 'tall', canvas: { smooth: '', dots: '', rpg: '' }, panels_stay: true } })]
+    const moved = [keyOf({}, 'ring'), keyOf({}, 'wave', 'mr'), keyOf({}, 'wave', 'both', 'other'), keyOf({ boxes: { ...DATA.boxes, square: [0, 0, 9, 9] } }), keyOf({ layout: { name: 'tall', canvas: CANVAS, panels_stay: true } })]
     expect(new Set([key, ...moved]).size).toBe(6)
   })
 })
