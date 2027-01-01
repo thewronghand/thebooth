@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { THEMES, type Mode } from '@/features/theme/theme'
 import config from '../electron.vite.config'
+import phoneConfig from '../vite.phone.config'
 
 const APP = 'src/renderer/src'
 const LIBRARY = 'node_modules/@thewrong/ui/dist'
@@ -119,8 +120,9 @@ describe('색이 하나뿐인 아키라', () => {
 })
 
 describe('묶은 글꼴', () => {
-  it('앱의 CSP가 막는 data: 글꼴이 되지 않게 크기와 상관없이 파일로 남긴다', () => {
-    const limit = (config as { renderer: { build: { assetsInlineLimit: (file: string, content: Buffer) => boolean | undefined } } }).renderer.build.assetsInlineLimit
+  interface Inline { build: { assetsInlineLimit: (file: string, content: Buffer) => boolean | undefined } }
+  it.each([['PC', (config as { renderer: Inline }).renderer], ['폰', phoneConfig as Inline]])('%s 앱의 CSP가 막는 data: 글꼴이 되지 않게 크기와 상관없이 파일로 남긴다', (_, { build }) => {
+    const limit = build.assetsInlineLimit
     const font = readdirSync(`${LIBRARY}/themes/akira`, { recursive: true }).map(String).find((file) => file.endsWith('.woff2'))!
     expect([limit(font, Buffer.alloc(1)), limit('old.woff', Buffer.alloc(1)), limit('picture.webp', Buffer.alloc(1))]).toEqual([false, false, undefined])
   })

@@ -5,14 +5,14 @@ export const THEME_KEY = 'thebooth.theme.v1'
 export type Theme = ScreenTheme
 export type Mode = 'light' | 'dark'
 export const THEMES: readonly { value: Theme; label: string }[] = [
-  { value: 'default', label: '기본' },
+  { value: 'default', label: 'Default' },
   { value: 'terminal', label: 'TUI' },
   { value: 'rpg', label: 'RPG' },
-  { value: 'synth', label: '신스' },
-  { value: 'dither', label: '디더' },
-  { value: 'akira', label: '아키라' },
-  { value: 'jelly', label: '젤리' },
-  { value: 'riso', label: '리소' }
+  { value: 'synth', label: 'Synth' },
+  { value: 'dither', label: 'Dither' },
+  { value: 'akira', label: 'Akira' },
+  { value: 'jelly', label: 'Jelly' },
+  { value: 'riso', label: 'Riso' }
 ]
 export interface Look { theme: Theme; mode: Mode }
 export type LookName = 'default' | Exclude<`${Theme}-${Mode}`, 'default-light'>

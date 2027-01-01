@@ -100,10 +100,10 @@
 [data-tile-theme='synth'] .theme-logo {
   padding-bottom: 5cqi;
   background: linear-gradient(transparent 32cqi, #ff8a5c 32cqi 33.5cqi, transparent 33.5cqi 35.5cqi, #e0366f 35.5cqi 37cqi, transparent 37cqi);
-  font: 400 27cqi/1 'Synth Display', sans-serif;
+  font: italic 400 25cqi/1 'Synth Display', sans-serif;
 }
 [data-tile-theme='synth'] .theme-logo > span {
-  padding: 1px 2px;
+  padding: 1px 5cqi 1px 3cqi;
   background: linear-gradient(#ffe27a 15%, #ff8a5c 50%, #f0468a 85%);
   background-clip: text;
   color: transparent;
@@ -138,7 +138,9 @@
   --logo-ink: #1b181a;
 }
 [data-tile-theme='akira'] .theme-logo {
-  font: 900 25cqi/1 'Akira Wide', 'Pretendard Variable', sans-serif;
+  font: 900 20cqi/1 'Archivo Variable', 'Pretendard Variable', sans-serif;
+  font-stretch: 125%;
+  text-transform: uppercase;
 }
 
 [data-tile-theme='jelly'] {
