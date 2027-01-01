@@ -206,6 +206,7 @@ class _MemoryFallback:
         from thebooth.devices import release_memory
 
         release_memory()
+        self._reporter.stage("align")
         self._reporter.message("그래픽카드 메모리가 부족해 CPU로 가사 정렬 중...")
         self._aligner, self.device = self._load("cpu")
 

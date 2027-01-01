@@ -37,7 +37,7 @@ from thebooth import (
     song_make,
 )
 from thebooth.jobs import JobQueue
-from thebooth.progress import Progress
+from thebooth.progress import JobCancelled, Progress
 
 PRIVATE = "비공개 내용"
 CONVOLUTION = "FIND was unable to find an engine to execute this computation"
@@ -268,8 +268,16 @@ class FakeWhisperModel:
             raise self.record.load.pop(0)
         return self
 
-    def align(self, _mono: object, text: str, **_options: object) -> object:
+    def align(
+        self,
+        _mono: object,
+        text: str,
+        *,
+        progress_callback: Callable[[float, float], None],
+        **_options: object,
+    ) -> object:
         self.record.ran.append(self.device)
+        progress_callback(40.0, 100.0)
         if self.device == "cuda" and self.record.run:
             raise self.record.run.pop(0)
         words = [
@@ -436,6 +444,67 @@ def test_alignment_moves_to_the_cpu_when_gpu_memory_runs_out(
     assert whisper.ran == (["cpu"] if stage == "load" else ["cuda", "cpu"])
     assert "기기: cpu" in log
     assert reporter.messages == ["그래픽카드 메모리가 부족해 CPU로 가사 정렬 중..."]
+
+
+def test_progress_starts_over_on_the_cpu_and_keeps_the_message(
+    card: list[list[str]], whisper: FakeWhisper, tmp_path: Path
+) -> None:
+    whisper.run.append(torch.OutOfMemoryError(PRIVATE))
+    queue = JobQueue()
+
+    def work(progress: Progress) -> None:
+        progress.stage("align")
+        lyric_alignment.align_lyrics(
+            np.full((2, 3 * audio.SAMPLE_RATE), 0.5, np.float32),
+            _lyric(tmp_path, ["가", "나"]),
+            tmp_path,
+            progress,
+            checkpoint=tmp_path / "model.pt",
+        )
+
+    try:
+        job = queue.submit("make", work)
+        wait_job(queue, job, "done")
+        events = queue.events_after(job, 0)
+    finally:
+        queue.shutdown()
+    seen = [(event.data["progress"], event.data["message"]) for event in events or []]
+    notice = "그래픽카드 메모리가 부족해 CPU로 가사 정렬 중..."
+    steps = [step for i, step in enumerate(seen) if i == 0 or step != seen[i - 1]]
+    assert [step for step in steps if step[1] == notice] == [
+        (None, notice),
+        (0.0, notice),
+        (0.4, notice),
+    ]
+
+
+def test_cancelling_while_moving_to_the_cpu_stops_the_alignment(
+    card: list[list[str]], whisper: FakeWhisper, tmp_path: Path
+) -> None:
+    class CancelOnMessage(Recorder):
+        def message(self, text: str) -> None:
+            self.cancel = True
+
+    whisper.run.append(torch.OutOfMemoryError(PRIVATE))
+    with pytest.raises(JobCancelled):
+        _align(tmp_path, CancelOnMessage())
+    assert whisper.loaded == ["cuda"]
+
+
+def test_cancelling_a_restart_does_not_keep_the_first_result(tmp_path: Path) -> None:
+    with pytest.raises(JobCancelled):
+        align_with(tmp_path, [collapse(good(LONG_LINES), 5, 7), JobCancelled()])
+
+
+@pytest.mark.parametrize("results", [[JobCancelled()], [rows(LINES, 1), JobCancelled()]])
+def test_cancelling_does_not_go_on_to_other_vocals(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, results: list[align.Alignment | Exception]
+) -> None:
+    monkeypatch.setattr(lyric_alignment, "MAX_RESTARTS", 0)
+    run = Run(tmp_path, song_make.KARAOKE_MODEL, results)
+    with pytest.raises(JobCancelled):
+        run.make()
+    assert len(run.sounds) == len(results)
 
 
 def test_restart_after_a_usable_result_moves_to_the_cpu(

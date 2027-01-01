@@ -138,6 +138,7 @@ def _align(
         # 실패한 정렬의 모델은 예외가 사라진 지금에야 풀린다. 다음 모델을 올리기 전에 놓는다.
         release_memory()
         try:
+            reporter.stage("align")
             reporter.message("가사가 크게 어긋나 다른 모델의 보컬로 다시 정렬 중...")
             again, new_report = attempt(_other_vocals(work, mix))
         except models.ModelNotInstalledError:
