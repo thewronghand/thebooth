@@ -37,14 +37,15 @@ body {
   color: var(--color-bg-surface);
 }
 
-@media (hover: none) {
-  :root[data-theme='akira'] .icon-only[data-appearance='transparent']:not([aria-pressed='true'], .bg-white):hover:not(:active) {
-    background: none;
-  }
-  :root[data-theme='akira'] [data-ui='button'][data-appearance='link']:not(:disabled):hover:not(:active) {
-    background: none;
-    color: var(--color-primary-fg);
-  }
+:root[data-theme='akira'] .stage .icon-only.bg-white:disabled {
+  background: color-mix(in oklab, white 45%, var(--stage-ground));
+}
+
+.phone-theme-grid {
+  --modal-height: 90vh;
+  --modal-title-height: 63px;
+  --grid-width-per-height: calc(10 / 7);
+  max-width: calc((var(--modal-height) - var(--modal-title-height)) * var(--grid-width-per-height));
 }
 
 @media (width < 40rem) {

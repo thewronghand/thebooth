@@ -15,7 +15,7 @@ export function ThemePicker() {
   return <>
     <IconAction label="테마" icon="theme" inverse touch onClick={() => setOpen(true)} />
     <PhoneModal open={open} onClose={close} title="테마">
-      <div className="mx-auto w-full max-w-[calc(129vh-90px)] px-5 pt-1 pb-5">
+      <div className="phone-theme-grid mx-auto w-full px-5 pt-1 pb-5">
         <ThemeGrid value={shown} mode={PHONE_MODES} onPick={(theme) => chooseLook({ theme, mode: PHONE_MODES[theme] })} />
       </div>
     </PhoneModal>

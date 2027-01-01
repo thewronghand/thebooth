@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { ReactNode } from 'react'
+import { preprocessCSS, resolveConfig } from 'vite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ThemeGrid } from '@/features/theme/ThemeGrid'
 import { applyLook, currentLook, readLook, THEMES, type Mode, type Theme } from '@/features/theme/theme'
@@ -95,4 +96,16 @@ it('폰 앱은 화면을 그리기 전에 저장된 테마를 적용한다', () 
   expect(main).toContain("import '@/themes.css'")
   expect(main.indexOf('applyLook(readLook())')).toBeGreaterThan(0)
   expect(main.indexOf('applyLook(readLook())')).toBeLessThan(main.indexOf('createRoot(root,'))
+})
+
+const phoneCss = async (css: string) => (await preprocessCSS(css, 'sample.css', await resolveConfig({ configFile: 'vite.phone.config.ts', logLevel: 'silent' }, 'build'))).code
+
+it('폰에서는 새 다섯 테마에서만 hover 모양을 모두 꺼, 누르고 뗀 버튼에 남지 않게 한다', async () => {
+  const off = `:hover:not(:where(${['synth', 'dither', 'akira', 'jelly', 'riso'].map((theme) => `[data-theme="${theme}"] *`).join(', ')}))`
+  const source = (hover: string) => `.a:is(${hover}, :active) { color: red } @media (hover: hover) { .b${hover} { color: red } } .sm\\:hover\\:c { color: red } .d::-webkit-scrollbar-thumb:hover { color: red }`
+  expect((await phoneCss(source(':hover'))).replace(/\s+/g, ' ')).toBe(source(off))
+})
+
+it('아키라의 꺼진 흰 주 버튼은 켜진 것과 다른 색이다', () => {
+  expect(readFileSync('src/renderer/src/phone/phone.css', 'utf8')).toMatch(/\[data-theme='akira'\] \.stage \.icon-only\.bg-white:disabled \{\s*background: color-mix/)
 })
