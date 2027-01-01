@@ -42,11 +42,3 @@ export function DotCalibrationArt<Tone extends string>({ art, mode, scene, beep,
     {done && draw(art.badge())}
   </svg>
 }
-
-export function DotThumbnail<Tone extends string>({ art, mode, className }: { art: DotArt<Tone>; mode: Mode; className: string }) {
-  const colors = art.colors[mode]
-  const layers = [art.backdrop(false), art.mic(true)]
-  return <svg aria-hidden="true" viewBox="31 2 58 58" shapeRendering="crispEdges" className={className} style={{ backgroundColor: colors[art.paper] }}>
-    {layers.map((grid, layer) => <g key={layer}>{grid.paths().map(([tone, path]) => <path key={tone} fill={colors[tone]} d={path} />)}</g>)}
-  </svg>
-}

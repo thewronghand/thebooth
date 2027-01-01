@@ -116,12 +116,3 @@ export function SmoothCalibrationArt({ art, mode, scene, beep, phone, className 
     {style.plates.map((plate, index) => <PlateScene key={index} plate={plate} style={style} scene={scene} beep={beep} phone={phone} />)}
   </svg>
 }
-
-export function SmoothThumbnail({ art, mode, className }: Props) {
-  const style = art(mode, useId())
-  return <svg aria-hidden="true" viewBox="132 20 208 208" className={`isolate ${className}`} style={{ background: style.paper }}>
-    {style.defs}
-    {style.backdrop?.({ phone: false, done: false })}
-    {style.plates.map(({ paint, group, backdrop }, index) => <g key={index} {...group}>{backdrop?.({ phone: false, done: false })}<DeskMic paint={paint} live /></g>)}
-  </svg>
-}

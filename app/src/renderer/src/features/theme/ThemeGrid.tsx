@@ -1,7 +1,7 @@
 import { UnstyledButton } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import { useRef, type KeyboardEvent } from 'react'
-import { ThemeThumbnail } from '@/features/practice/calibration/ThemeThumbnail'
+import { ThemeThumbnail } from './thumbnails/ThemeThumbnail'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { THEMES, type Mode, type Theme } from './theme'
 

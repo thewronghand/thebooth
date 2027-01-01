@@ -41,7 +41,7 @@ describe('테마 고르기 격자', () => {
     const names = (found: string[]) => found.map((option) => /aria-label="([^"]+)"/.exec(option)?.[1])
     expect(names(html())).toEqual(['앱 테마대로', ...THEMES.map(({ label }) => label)])
     const picked = (value?: Theme) => names(html(value).filter((option) => option.includes('aria-selected="true"') && option.includes('tabindex="0"')))
-    expect([picked(), picked('riso')]).toEqual([['앱 테마대로'], ['리소']])
+    expect([picked(), picked('riso')]).toEqual([['앱 테마대로'], ['Riso']])
   })
 
   it('앱 테마를 따르는 항목과 격자 사이도 화살표로 오간다', () => {
