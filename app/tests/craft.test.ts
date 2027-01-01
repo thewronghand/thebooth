@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LayerBox, SquareView, WideView } from '@/lib/api'
+import type { LayerBox, SquareView, VisualizerStyle, WideView } from '@/lib/api'
+import { THEME_COLORS, tinted } from '@/features/editor/live/art/artPainter'
 import { PIECES, type ArtView } from '@/features/editor/live/art/catalog'
 import { craftCanvas, paletteInks } from '@/features/editor/live/craft/craft'
 import { Crafted } from '@/features/editor/live/craft/crafted'
 import type { Native } from '@/features/editor/live/craft/craftCanvas'
+import { DitherCanvas } from '@/features/editor/live/craft/ditherCanvas'
+import { DitherScreen } from '@/features/editor/live/craft/ditherScreen'
 import { DotCanvas } from '@/features/editor/live/dotCanvas'
 import { Dots } from '@/features/editor/live/dots'
+import { css } from '@/features/editor/live/craft/ink'
 import { slotPainters } from '@/features/editor/live/live'
 import type { Look } from '@/features/editor/live/look'
 import type { Scene } from '@/features/editor/live/scene'
-import type { CraftStyle, PaintStyle } from '@/features/editor/visualizer'
+import type { CraftStyle } from '@/features/editor/visualizer'
 import { LOOK, SONG, recorder, type Call } from './fixtures/liveCalls'
 
 const CRAFTS: readonly CraftStyle[] = ['synth', 'dither', 'akira', 'jelly', 'riso']
@@ -72,10 +76,11 @@ class Picture {
 let sheets: { calls: Call[]; readable: boolean }[] = []
 const EXTRA = ['closePath', 'ellipse', 'rotate', 'scale', 'setLineDash', 'transform', 'putImageData']
 
-function sheetContext(calls: Call[], context: object): Native {
+function sheetContext(calls: Call[], context: object, canvas = { width: 100, height: 100 }): Native {
   const note = (name: string) => (...args: unknown[]) => { calls.push([name, ...args]) }
   const gradient = (...args: unknown[]) => { calls.push(['gradient', ...args]); return { addColorStop: note('stop') } }
   const extra: Record<string, unknown> = {
+    canvas,
     ...Object.fromEntries(EXTRA.map((name) => [name, note(name)])),
     createLinearGradient: gradient, createRadialGradient: gradient,
     createPattern: () => { calls.push(['createPattern']); return { setTransform: () => undefined } },
@@ -97,14 +102,14 @@ beforeEach(() => {
       context.globalAlpha = 1
       calls.length = 0
       sheets.push({ calls, readable: options?.willReadFrequently ?? false })
-      return sheetContext(calls, context)
+      return sheetContext(calls, context, this)
     }
   })
 })
 afterEach(() => { vi.unstubAllGlobals() })
 
-const painterOf = (style: PaintStyle, square: SquareView, wide: WideView = 'off', dots?: boolean) => slotPainters(SCENE, square, wide, { square: BOX, wide: BOX }, style, { dots })[0]
-const madeBy = (style: PaintStyle, dots?: boolean) => [
+const painterOf = (style: VisualizerStyle, square: SquareView, wide: WideView = 'off', dots?: boolean) => slotPainters(SCENE, square, wide, { square: BOX, wide: BOX }, style, { dots })[0]
+const madeBy = (style: VisualizerStyle, dots?: boolean) => [
   ...[...LIVE_SQUARES, ...ART].map((view) => [view, painterOf(style, view, 'off', dots)] as const),
   ...LIVE_WIDES.map((view) => [view, painterOf(style, 'off', view, dots)] as const)
 ]
@@ -225,5 +230,108 @@ describe('디더 도트', () => {
     canvas.fillStyle = 'rgba(200,180,255,0.5)'
     canvas.fillRect(0, 0, 32, 2)
     expect(Array.from({ length: 16 }, (_, cell) => canvas.pixels[cell * 4 + 3]).every((alpha) => alpha > 0)).toBe(true)
+  })
+})
+
+describe('디더 도트의 그림 판', () => {
+  const COLORS = THEME_COLORS.dither.dark
+  const SIDE = 24
+  const filledWith = (paint: (column: number, row: number) => readonly [number, number, number, number]) => {
+    const image = new Picture(SIDE, SIDE)
+    for (let row = 0; row < SIDE; row++) for (let column = 0; column < SIDE; column++) image.data.set(paint(column, row), (row * SIDE + column) * 4)
+    return image
+  }
+  const CLEAR = [0, 0, 0, 0] as const
+  const printed = (area: Picture, faint: Picture | null = null, firm: Picture | null = null) => {
+    new DitherScreen(COLORS).print(area as unknown as ImageData, { faint: faint?.data ?? null, firm: firm?.data ?? null }, 1)
+    return (column: number, row: number) => `#${[0, 1, 2].map((part) => area.data[(row * SIDE + column) * 4 + part].toString(16).padStart(2, '0')).join('')}`
+  }
+  const shades = (at: (column: number, row: number) => string) => new Set(Array.from({ length: 64 }, (_, index) => at(8 + index % 8, 8 + Math.floor(index / 8))))
+  const LINE = [179, 157, 230, 255] as const
+
+  it('면은 두 색의 점무늬가 되고, 성긴 선은 끊기지 않는 한 가지 색이다', () => {
+    expect(shades(printed(filledWith(() => [100, 88, 135, 255]))).size).toBe(2)
+    const at = printed(filledWith(() => CLEAR), filledWith((_, row) => row === 12 ? LINE : CLEAR))
+    expect(new Set(Array.from({ length: SIDE }, (_, column) => at(column, 12)))).toEqual(new Set(['#b39de6']))
+  })
+
+  it('빽빽하게 모인 선은 면처럼 점무늬로 나타내고, 진한 선은 모여 있어도 이어 그린다', () => {
+    const packed = () => filledWith((_, row) => row % 4 === 3 ? CLEAR : LINE)
+    const crowded = printed(filledWith(() => CLEAR), packed())
+    expect(new Set(Array.from({ length: 8 }, (_, column) => crowded(column + 8, 12))).size).toBe(2)
+    const firm = printed(filledWith(() => CLEAR), null, packed())
+    expect(new Set(Array.from({ length: SIDE }, (_, column) => firm(column, 12)))).toEqual(new Set(['#b39de6']))
+  })
+
+  it('가는 선이 넓게 모이면 가장 밝은 색 대신 강조색으로 낮추고, 홀로 선 선은 그대로 둔다', () => {
+    const bright = [245, 243, 248, 255] as const
+    const rows = (every: number) => printed(filledWith(() => CLEAR), filledWith((_, row) => row % every === 0 ? bright : CLEAR))
+    expect([rows(4)(12, 12), rows(SIDE)(12, 0)]).toEqual(['#b39de6', '#f5f3f8'])
+    const firm = printed(filledWith(() => CLEAR), null, filledWith((_, row) => row % 4 === 0 ? bright : CLEAR))
+    expect(firm(12, 12)).toBe('#f5f3f8')
+  })
+
+  it('트래커 색을 고르면 옅은 것은 그 색을 흐리게, 번쩍이는 상자만 다른 색으로 찍는다', () => {
+    const picked = tinted(COLORS, { ink: '#ffe14a', strike: '#ff4a4a' })
+    const colors = (faint: readonly [number, number, number, number]) => {
+      const area = filledWith(() => CLEAR)
+      new DitherScreen(picked).print(area as unknown as ImageData, { faint: filledWith((_, row) => row === 12 ? faint : CLEAR).data, firm: null }, 1)
+      return [...area.data.slice(12 * SIDE * 4, 12 * SIDE * 4 + 3)]
+    }
+    const screen = new DitherScreen(picked)
+    const solid = (rgb: readonly [number, number, number], alpha: number) => colors([...screen.solid(rgb, alpha).match(/\d+/g)!.slice(0, 3).map(Number), 255] as unknown as readonly [number, number, number, number])
+    expect([solid([255, 225, 74], 1), solid([255, 74, 74], 1), solid([255, 74, 74], 0.2)]).toEqual([[255, 225, 74], [255, 74, 74], [255, 74, 74]])
+    const [red, green, blue] = solid([255, 225, 74], 0.2)
+    expect(red).toBeLessThan(160)
+    expect(green / red).toBeGreaterThan(0.8)
+    expect(blue).toBeLessThan(green)
+  })
+
+  function drawing() {
+    sheets = []
+    const { context, calls } = recorder()
+    const canvas = new DitherCanvas(sheetContext(calls, context, { width: 200, height: 200 }), 100, 100, { colors: COLORS, paper: false })
+    const [areas, faint, firm] = sheets.map((sheet) => sheet.calls)
+    return { canvas, target: calls, areas, faint, firm }
+  }
+  const named = (calls: readonly Call[], name: string) => calls.filter(([called]) => called === name)
+
+  it('작은 글자는 점으로 찍지 않고 한 가지 색으로 화면 해상도에 쓰고, 큰 글자는 도트로 찍는다', () => {
+    const { canvas, target, areas, faint, firm } = drawing()
+    canvas.fillStyle = 'rgba(245,243,248,0.9)'
+    canvas.font = '500 5px Pretendard'
+    canvas.fillText('KICK 73 Hz', 10, 10)
+    expect([areas, faint, firm].flatMap((calls) => named(calls, 'fillText'))).toEqual([])
+    canvas.font = '700 30px Pretendard'
+    canvas.fillText('노을', 10, 40)
+    expect(named(firm, 'fillText')).toHaveLength(1)
+    canvas.finish()
+    expect(named(target, 'fillText')).toEqual([['fillText', 'KICK 73 Hz', 10, 10]])
+    const order = target.map(([name]) => name)
+    expect(order.indexOf('drawImage')).toBeLessThan(order.indexOf('fillText'))
+    expect(target.filter(([name, key]) => name === 'set' && key === 'fillStyle')).toEqual([['set', 'fillStyle', css([245, 243, 248])]])
+    expect(target).toContainEqual(['scale', 2, 2])
+  })
+
+  it('나중에 칠한 면은 앞서 그은 선을 가린다', () => {
+    const { canvas, faint } = drawing()
+    canvas.strokeStyle = 'rgba(179,157,230,0.6)'
+    canvas.beginPath(); canvas.moveTo(0, 50); canvas.lineTo(100, 50); canvas.stroke()
+    expect(named(faint, 'stroke')).toHaveLength(1)
+    canvas.fillStyle = '#19171b'
+    canvas.fillRect(20, 20, 60, 60)
+    expect(faint.slice(-3).map(([name, key, value]) => name === 'set' && key === 'fillStyle' ? 'ink' : value ?? name)).toContain('fill')
+    expect(faint).toContainEqual(['set', 'globalCompositeOperation', 'destination-out'])
+  })
+
+  it('아주 흐린 선은 면에만 그려, 또렷한 선으로 부풀리지 않는다', () => {
+    const { canvas, areas, faint, firm } = drawing()
+    const line = (alpha: number) => { canvas.strokeStyle = `rgba(179,157,230,${alpha})`; canvas.beginPath(); canvas.moveTo(0, 50); canvas.lineTo(90, 70); canvas.stroke() }
+    line(0.05)
+    expect([areas, faint, firm].map((calls) => named(calls, 'stroke').length)).toEqual([1, 0, 0])
+    line(0.5)
+    expect([areas, faint, firm].map((calls) => named(calls, 'stroke').length)).toEqual([2, 1, 0])
+    line(1)
+    expect([areas, faint, firm].map((calls) => named(calls, 'stroke').length)).toEqual([2, 1, 1])
   })
 })

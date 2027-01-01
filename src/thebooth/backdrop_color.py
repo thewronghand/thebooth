@@ -23,11 +23,15 @@ from thebooth.tone import Tone
 from thebooth.tracker_color import BackdropPaint, SlotBackdrop
 from thebooth.video_command import CLIP_SECONDS
 from thebooth.video_options import VIDEO_FORMAT_WHITELIST
+from thebooth.visualizer.common import VisualizerStyle
 from thebooth.visualizer.payload import PANEL_COLORS, LayerBox
 
 type Floats = NDArray[np.float64]
 
 UNREADABLE = "칸에 넣은 사진이나 영상의 색을 읽을 수 없습니다."
+# 배경을 누를 때 재는 바탕. 다른 테마는 앱이 사진 위에서만 이 범위 안의 바탕을 쓴다
+# (`artPainter.ts`의 overPicture). 그래서 테마를 더해도 이미 쓰던 테마의 색은 그대로다.
+PRESSED_ON: tuple[VisualizerStyle, ...] = ("smooth", "dots", "rpg")
 RATE = 2  # 영상에서 1초에 읽는 장면 수(한 바퀴를 고르게 나누려고 조금 늘어난다)
 TIMEOUT = 2 * 60
 GRID = 48
@@ -175,7 +179,7 @@ def _worst(light: Floats, tone: Tone, axis: int | tuple[int, ...]) -> Floats:
 
 def _pressed(averages: Floats, veils: Floats, tone: Tone) -> Floats:
     """부분마다의 평균(…, 부분, RGB)을 누른 뒤, 트래커와 가장 가까운 테마와 부분의 밝기."""
-    grounds = np.array([_rgb(colors[tone]) for colors in PANEL_COLORS.values()])
+    grounds = np.array([_rgb(PANEL_COLORS[style][tone]) for style in PRESSED_ON])
     amount = veils[..., None, None, None]
     light = luminance(averages[..., None, :] * (1 - amount) + grounds * amount)
     return _worst(light, tone, (-2, -1))

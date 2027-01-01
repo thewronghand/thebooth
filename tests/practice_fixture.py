@@ -13,7 +13,7 @@ from pathlib import Path
 
 from tests.flat_options import subtitle_look
 from tests.test_phone_subtitles import UNITS, aligned
-from thebooth import lyric_theme, phone_fonts, practice_file, subtitles
+from thebooth import phone_fonts, practice_file, subtitles
 from thebooth.melody import Note
 from thebooth.portrait import portrait_slots
 from thebooth.progress import NullProgress
@@ -27,6 +27,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "app" / "tests" / "fixtures"
 FIXTURE = FIXTURES / "practice.boothplay"  # 세로 화면이 없던 때의 파일
 PORTRAIT_FIXTURE = FIXTURES / "practice-portrait.boothplay"
 MEDIA_FIXTURE = FIXTURES / "practice-media.boothplay"  # 세로 화면의 칸에 사진과 영상을 넣은 파일
+THEMES: tuple[VisualizerStyle, ...] = ("smooth", "dots", "rpg")
 
 
 def png(*extra: tuple[bytes, bytes]) -> bytes:
@@ -61,7 +62,7 @@ def _portrait(
             theme: subtitles.generate_with_warnings(
                 UNITS[:2], aligned()[:2], replace(look, theme=theme), faces=phone_fonts.faces()
             )[0]
-            for theme in lyric_theme.COLORS
+            for theme in THEMES
         },
         visualizer=practice_file.Visualizer(
             square=chosen.square,
@@ -100,7 +101,7 @@ def build(output: Path, work: Path, *, portrait: bool = False, media: bool = Fal
             subtitle_look(box=True, ruby=True, theme=theme),
             faces=phone_fonts.faces(),
         )[0]
-        for theme in lyric_theme.COLORS
+        for theme in THEMES
     }
     content = practice_file.Content(
         project_id="0123456789abcdef" * 2,

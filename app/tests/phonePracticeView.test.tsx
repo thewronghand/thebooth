@@ -7,6 +7,7 @@ import { practiceView } from '@/phone/practiceScreenSource'
 import { recolorSubtitles, SUBTITLE_COLORS } from '@/phone/subtitleColors'
 import type { Api, SceneLayout, VisualizerStyle } from '@/lib/api'
 import kept from './fixtures/subtitleThemes.json'
+import { CANVAS } from './fixtures/canvasColors'
 
 it('폰 연습 화면은 연습 파일에서 비주얼라이저 칸을 받고, 그림체는 곡에서 정했을 때만 받는다', async () => {
   const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice.boothplay')))
@@ -18,7 +19,7 @@ it('폰 연습 화면은 연습 파일에서 비주얼라이저 칸을 받고, �
 
 it('세로 그림 연습 파일은 레이아웃과 세 번째 칸을 미리보기에 넘긴다', async () => {
   const file = await readPracticeFile(new Uint8Array(readFileSync('tests/fixtures/practice.boothplay')))
-  const layout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+  const layout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: CANVAS, panels_stay: true }
   const view = practiceView({ ...file, layout, visualizer: { ...file.visualizer!, second: 'graph', sources: { square: 'mr', second: 'vocals' } } })
   expect(view.settings).toMatchObject({ layout: 'tall', secondView: 'graph', sources: { square: 'mr', second: 'vocals' } })
   expect(await view.source.previewSubtitles('', request('smooth'))).toMatchObject({ layout })
@@ -40,7 +41,7 @@ it('세로 화면이 있는 파일은 세웠을 때의 자막과 비주얼라이
   for (const style of STYLES) {
     expect(await source.previewSubtitles('', request(style))).toMatchObject({ ass: (await practiceView(old).source.previewSubtitles('', request(style))).ass })
     const standing = await source.previewSubtitles('', { ...request(style), layout: 'panel' })
-    expect(standing).toEqual({ ass: file.portrait!.subtitles[style], layout: file.portrait!.layout })
+    expect(standing).toEqual({ ass: file.portrait!.subtitles[style] ?? recolorSubtitles(file.portrait!.subtitles.smooth!, style), layout: file.portrait!.layout })
     expect(standing.ass).toContain('PlayResX: 720\n')
   }
   const query = { square_view: 'radar', wide_view: 'bars' } as const
@@ -108,7 +109,7 @@ it('화면이 열려 있어도 칸에 넣은 파일의 원본 바이트는 메�
   expect(view.upright).not.toBeNull()
 })
 
-const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg']
+const STYLES: VisualizerStyle[] = ['smooth', 'dots', 'rpg', 'synth', 'dither', 'akira', 'jelly', 'riso']
 const request = (style: VisualizerStyle): Parameters<Api['previewSubtitles']>[1] => ({ resolution: '1280x720', box: false, box_opacity: 60, draft: [], visualizer_style: style })
 
 it('가사 색 표와 바꾼 결과가 PC(파이썬)와 같다', () => {

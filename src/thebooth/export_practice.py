@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Literal, get_args
 from thebooth import (
     export_files,
     keys,
+    lyric_theme,
     phone_fonts,
     practice_file,
     preview_video,
@@ -57,12 +58,17 @@ def _background(folder: Path, prepared: PreparedJob) -> practice_file.Background
 def _subtitles(
     screen: Screen, scene: Scene | None, look: Callable[[VisualizerStyle], SubtitleLook]
 ) -> dict[VisualizerStyle, str]:
+    """기본 테마와, 기본 자막의 색만 바꿔서는 나오지 않는 테마의 자막. 나머지는 폰 앱이 바꾼다."""
+    plain = look("smooth")
     texts: dict[VisualizerStyle, str] = {}
     for theme in get_args(VisualizerStyle):
+        drawn = look(theme)
+        if theme not in lyric_theme.LETTERED | {"smooth"} and drawn.dots == plain.dots:
+            continue
         texts[theme], _ = subtitles.generate_with_warnings(
             screen.units,
             screen.aligned,
-            look(theme),
+            drawn,
             overrides=screen.overrides,
             visualizer=scene,
             faces=phone_fonts.faces(),

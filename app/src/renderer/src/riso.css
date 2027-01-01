@@ -25,3 +25,7 @@
 :root[data-theme='riso'] .icon-only[data-ui='button'][data-appearance='filled'][aria-pressed='true']:not(:disabled, .stage *)::before {
   background: var(--color-primary);
 }
+
+:root[data-theme='riso'] .theme-trigger {
+  border: 1.5px solid var(--riso-blue);
+}

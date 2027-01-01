@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -16,10 +16,11 @@ from tests.test_phone_subtitles import UNITS, aligned, unit
 from thebooth import fonts, lyric_theme, phone_fonts, subtitles, video
 from thebooth.align import Word
 from thebooth.tone import DARK, Shade
-from thebooth.visualizer.common import VisualizerStyle
+from thebooth.visualizer.common import CraftStyle, VisualizerStyle
 
 LIGHT = Shade(((0.0, "light"),))
 THEMES: tuple[VisualizerStyle, ...] = ("dots", "rpg")
+CRAFTS: tuple[VisualizerStyle, ...] = get_args(CraftStyle)
 
 
 def made(text: str, theme: VisualizerStyle, **options: Any) -> str:
@@ -50,7 +51,7 @@ def contrast(left: str, right: str) -> float:
     return (high + 0.05) / (low + 0.05)
 
 
-@pytest.mark.parametrize("theme", THEMES)
+@pytest.mark.parametrize("theme", THEMES + CRAFTS)
 def test_every_text_color_reads_on_its_box(theme: VisualizerStyle) -> None:
     text = list(lyric_theme.COLORS[theme][0].values())
     for tone in (text[:5], text[5:10]):
@@ -193,6 +194,21 @@ def test_theme_font_files_are_handed_to_ffmpeg(
         ("ass=subtitle.ass:fontsdir=fonts", ["D2Coding-Bold.ttf", "D2Coding.ttf"]),
         ("ass=subtitle.ass:fontsdir=fonts", ["BoothDot.ttf"]),
     ]
+
+
+@pytest.mark.parametrize("theme", CRAFTS)
+def test_a_theme_without_its_own_font_only_changes_the_colors(theme: VisualizerStyle) -> None:
+    """폰 앱은 이 테마의 자막을 받지 않고 기본 자막의 색을 바꿔 쓴다."""
+
+    def text(style: VisualizerStyle) -> str:
+        look = subtitle_look(
+            theme=style, ruby=True, box=True, title="종이배", title_card=3, countdown=3
+        )
+        return subtitles.generate_with_warnings(UNITS, aligned(), look, faces=phone_fonts.faces())[
+            0
+        ]
+
+    assert text(theme) == lyric_theme.recolor(text("smooth"), theme) != text("smooth")
 
 
 def test_preview_lists_theme_fonts_and_serves_the_same_files(tmp_path: Path) -> None:

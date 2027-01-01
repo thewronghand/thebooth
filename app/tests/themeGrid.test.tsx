@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { nextIndex, ThemeGrid } from '@/features/theme/ThemeGrid'
+import { nextBelow, nextIndex, ThemeGrid } from '@/features/theme/ThemeGrid'
 import { THEMES, type Mode, type Theme } from '@/features/theme/theme'
 
 const grid = (value: Theme, mode: Mode) => renderToStaticMarkup(<ThemeGrid value={value} mode={mode} onPick={() => {}} />)
@@ -27,5 +27,19 @@ describe('테마 고르기 격자', () => {
     expect([move('ArrowRight', 0), move('ArrowLeft', 5), move('ArrowDown', 1), move('ArrowUp', 6), move('Home', 6), move('End', 1)]).toEqual([1, 4, 5, 2, 0, 7])
     expect([move('ArrowLeft', 0), move('ArrowRight', 7), move('ArrowDown', 6), move('ArrowUp', 2)]).toEqual([0, 7, 6, 2])
     expect(move('Enter', 3)).toBeNull()
+  })
+
+  it('앱 테마를 따르는 항목은 맨 앞에 한 줄로 놓고, 고른 테마가 없으면 그것을 표시한다', () => {
+    const html = (value?: Theme) => options(renderToStaticMarkup(<ThemeGrid value={value} mode="light" follow="앱 테마대로" onPick={() => {}} />))
+    const names = (found: string[]) => found.map((option) => /aria-label="([^"]+)"/.exec(option)?.[1])
+    expect(names(html())).toEqual(['앱 테마대로', ...THEMES.map(({ label }) => label)])
+    const picked = (value?: Theme) => names(html(value).filter((option) => option.includes('aria-selected="true"') && option.includes('tabindex="0"')))
+    expect([picked(), picked('riso')]).toEqual([['앱 테마대로'], ['리소']])
+  })
+
+  it('앱 테마를 따르는 항목과 격자 사이도 화살표로 오간다', () => {
+    const move = (key: string, index: number) => nextBelow(key, index, 9, 4)
+    expect([move('ArrowDown', 0), move('ArrowRight', 0), move('End', 0), move('ArrowUp', 4), move('ArrowLeft', 1), move('Home', 7)]).toEqual([1, 1, 8, 0, 0, 0])
+    expect([move('ArrowDown', 2), move('ArrowUp', 6), move('ArrowRight', 8), move('ArrowLeft', 5), move('Enter', 0), move('ArrowLeft', 0)]).toEqual([6, 2, 8, 4, null, 0])
   })
 })

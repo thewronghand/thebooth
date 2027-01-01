@@ -2,11 +2,12 @@ import { layoutStorage } from '@/features/editor/panelLayout'
 import type { ScreenTheme } from '@/lib/api'
 
 export const THEME_KEY = 'thebooth.theme.v1'
-export type Theme = ScreenTheme | 'synth' | 'dither' | 'akira' | 'jelly' | 'riso'
+export type Theme = ScreenTheme
 export type Mode = 'light' | 'dark'
-export const SCREEN_THEMES: readonly { value: ScreenTheme; label: string }[] = [{ value: 'default', label: '기본' }, { value: 'terminal', label: 'TUI' }, { value: 'rpg', label: 'RPG' }]
 export const THEMES: readonly { value: Theme; label: string }[] = [
-  ...SCREEN_THEMES,
+  { value: 'default', label: '기본' },
+  { value: 'terminal', label: 'TUI' },
+  { value: 'rpg', label: 'RPG' },
   { value: 'synth', label: '신스' },
   { value: 'dither', label: '디더' },
   { value: 'akira', label: '아키라' },

@@ -33,6 +33,7 @@ import type { ProjectHandle, ProjectStatus } from '@/features/editor/projectSave
 import { EditorStatus } from '@/features/editor/EditorStatus'
 import { LayoutPicker, UprightLayoutPicker } from '@/features/editor/LayoutPicker'
 import { ScreenThemePicker } from '@/features/editor/ScreenThemePicker'
+import { ThemePopover } from '@/features/theme/ThemePopover'
 import { LyricScaleInput } from '@/features/editor/LyricScaleInput'
 import { PickSection } from '@/features/editor/PickSection'
 import { ViewPicker } from '@/features/editor/ViewPicker'
@@ -1810,12 +1811,17 @@ describe('편집기 상단과 화면 설정', () => {
     await mount(viewed('radar'))
     const picker = () => element(parent!.tree, (item) => item.type === ScreenThemePicker).props as unknown as Parameters<typeof ScreenThemePicker>[0]
     const part = async (type: unknown) => { const drawn = new HookHarness(() => ScreenThemePicker(picker())); await drawn.flush(); const found = element(drawn.tree, (item) => item.type === type).props; drawn.unmount(); return found }
-    const theme = async (value: string) => { ((await part(Select)).onValueChange as (value: string) => void)(value); await parent!.flush() }
+    const theme = async (value?: string) => { ((await part(ThemePopover)).onPick as (value?: string) => void)(value); await parent!.flush() }
     const dots = async (checked: boolean) => { ((await part(Checkbox.Line)).onChange as (event: object) => void)({ target: { checked } }); await parent!.flush() }
-    expect([(await part(Select)).value, (await part(Checkbox.Line)).checked, (await part(Checkbox.Line)).disabled]).toEqual(['app', true, false])
-    expect(((await part(Select)).options as { label: string }[]).map(({ label }) => label)).toEqual(['앱 테마대로', '기본', 'TUI', 'RPG'])
+    expect([(await part(ThemePopover)).value, (await part(ThemePopover)).follow, (await part(Checkbox.Line)).checked, (await part(Checkbox.Line)).disabled]).toEqual([undefined, '앱 테마대로', true, false])
+    await theme('dither')
+    expect((await part(Checkbox.Line)).checked).toBe(true)
+    await theme('akira')
+    expect([(await part(ThemePopover)).value, (await part(Checkbox.Line)).checked]).toEqual(['akira', false])
+    await theme(undefined)
+    expect(picker()).toMatchObject({ theme: undefined, dots: undefined })
     await theme('default')
-    expect([(await part(Select)).value, (await part(Checkbox.Line)).checked]).toEqual(['default', false])
+    expect([(await part(ThemePopover)).value, (await part(Checkbox.Line)).checked]).toEqual(['default', false])
     await theme('rpg')
     expect((await part(Checkbox.Line)).checked).toBe(true)
     await dots(false); expect(picker()).toMatchObject({ theme: 'rpg', dots: false })
@@ -1826,7 +1832,7 @@ describe('편집기 상단과 화면 설정', () => {
     expect(picker().dotsLock).toBe('비주얼라이저를 켜면 바꿀 수 있습니다.')
     parent!.unmount(); await mount({ ...viewed('off'), note_count: 0 })
     expect(picker().dotsLock).toBe('이 곡에 음표가 없습니다.')
-    expect([(await part(Checkbox.Line)).disabled, (await part(Select)).disabled]).toEqual([true, false])
+    expect([(await part(Checkbox.Line)).disabled, (await part(ThemePopover)).disabled]).toEqual([true, false])
   })
   it('되돌리기는 누를 때마다 직전 변경을 하나씩 취소하고 저장하며, 되돌릴 것이 없으면 이유를 달고 잠근다', async () => {
     const updateSong = vi.fn().mockResolvedValue(song)

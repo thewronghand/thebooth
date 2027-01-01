@@ -1,4 +1,3 @@
-import type { DitherScreen } from '../craft/ditherScreen'
 import { DotSteps } from './dotSteps'
 import { FONT_FAMILY } from '../look'
 import { clamp } from './track'
@@ -13,7 +12,7 @@ export interface Canvas extends Pick<OffscreenCanvasRenderingContext2D,
 }
 type Rgb = readonly [number, number, number]
 
-export interface Colors { ground: string; ink: string; hues: readonly string[] }
+export interface Colors { ground: string; ink: string; hues: readonly string[]; overPicture?: { ground: string; ink: string } }
 export interface Lettering { size?: number; align?: CanvasTextAlign; bold?: boolean; turn?: number }
 
 const DESIGN = 232
@@ -25,7 +24,7 @@ function parse(color: string): Rgb {
 
 export const isPaper = ({ ground }: Colors): boolean => parse(ground).reduce((sum, value) => sum + value) > 382
 
-export interface Grain { scale: number; glow: number; dots: boolean; screen?: DitherScreen; develop?: (image: ImageData) => void }
+export interface Grain { scale: number; glow: number; dots: boolean; finish?: () => void; develop?: (image: ImageData) => void }
 
 export class Stage {
   readonly unit: number
@@ -36,19 +35,18 @@ export class Stage {
   readonly glow: number
   private readonly scale: number
   private readonly steps: DotSteps | null
-  private readonly screen?: DitherScreen
-  private readonly late: (() => void)[] = []
+  readonly finish: () => void
   readonly develop?: (image: ImageData) => void
   readonly flat: boolean
   private readonly ink: Rgb
   private readonly hues: readonly Rgb[]
 
-  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, { scale, glow, dots, screen, develop }: Grain) {
+  constructor(readonly g: Canvas, readonly width: number, readonly height: number, readonly colors: Colors, { scale, glow, dots, finish, develop }: Grain) {
     this.scale = scale
     this.glow = glow
-    this.screen = screen
+    this.finish = finish ?? (() => undefined)
     this.develop = develop
-    this.flat = screen !== undefined || develop !== undefined
+    this.flat = finish !== undefined || develop !== undefined
     this.steps = dots ? new DotSteps([colors.ground, ...colors.hues, colors.ink].map(parse)) : null
     this.side = Math.min(width, height)
     this.unit = this.side / DESIGN
@@ -60,21 +58,9 @@ export class Stage {
   }
 
   step(): void {
-    if (this.steps && !this.screen) this.redraw(this.steps)
-  }
-
-  finish(): void {
-    if (!this.screen) return
-    const { screen, late } = this
-    this.redraw(screen)
-    if (late.length === 0) return
-    for (const write of late.splice(0)) write()
-    this.redraw({ apply: (dots) => { screen.snap(dots) } })
-  }
-
-  private redraw(steps: Pick<DotSteps, 'apply'>): void {
+    if (!this.steps || this.flat) return
     const dots = this.g.getImageData(0, 0, this.width, this.height)
-    steps.apply(dots)
+    this.steps.apply(dots)
     this.g.putImageData(dots, 0, 0)
   }
 
@@ -181,12 +167,7 @@ export class Stage {
     this.g.fillRect(x, y, width, height)
   }
 
-  text(x: number, y: number, body: string, place: number, alpha = 1, lettering: Lettering = {}): void {
-    if (this.screen) this.late.push(() => { this.write(x, y, body, place, alpha, lettering) })
-    else this.write(x, y, body, place, alpha, lettering)
-  }
-
-  private write(x: number, y: number, body: string, place: number, alpha: number, { size = 9, align = 'left', bold = false, turn = 0 }: Lettering): void {
+  text(x: number, y: number, body: string, place: number, alpha = 1, { size = 9, align = 'left', bold = false, turn = 0 }: Lettering = {}): void {
     const { g } = this
     g.font = `${bold ? 700 : 400} ${size * this.unit}px "${FONT_FAMILY}", monospace`
     g.textAlign = align

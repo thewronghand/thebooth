@@ -188,7 +188,7 @@ def test_the_whole_screen_payload_has_no_new_keys_and_tall_adds_the_layout() -> 
     assert tall["layout"] == {
         "name": "tall",
         "picture": (28.0, 28.0, 268.0, 636.0),
-        "canvas": {"smooth": "#E9ECF2", "dots": "#F7F6F3", "rpg": "#E6ECFB"},
+        "canvas": {style: colors["light"] for style, colors in PANEL_COLORS.items()},
         "panels_stay": True,
     }
 

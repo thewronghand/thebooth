@@ -1,6 +1,7 @@
 import { unzipSync, type UnzipFileInfo } from 'fflate'
 import type { ExportSettings, SceneLayout, ScreenTheme, VocalNote } from '@/lib/api'
 import type { PracticeOptions } from '@/features/practice/engine/practiceEngine'
+import { THEMES } from '@/features/theme/theme'
 import { broken, fields, flag, json, list, matched, media, note, number, oneOf, PracticeFileError, text, whole, type Bytes, type Fields, type PracticeMedia } from './practiceFields'
 import { LAYOUTS, readBackdropFiles, readLayout, readPortrait, readThemeSubtitles, readVisualizer, type PracticePortrait, type PracticeVisualizer, type ThemeSubtitles } from './practiceScreen'
 
@@ -14,7 +15,6 @@ const MAX_TEXT_BYTES = 8 * 1024 * 1024
 const MAX_SCENE_BYTES = 32 * 1024 * 1024
 const SAFE_NAME = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/
 const RESOLUTIONS = ['1280x720', '1920x1080'] as const
-const SCREEN_THEMES = ['default', 'terminal', 'rpg'] as const satisfies readonly ScreenTheme[]
 
 export interface PracticeSound { data: Bytes; gain: number }
 export interface PracticeAudio { sampleRate: number; frames: number; priming: number; mr: PracticeSound; vocals: PracticeSound }
@@ -135,6 +135,12 @@ function readFont(value: unknown): PracticeFont {
   return { key: text(font.key), family: text(font.family), weight: whole(font.weight, 1, 1000), version: text(font.version), sha256: matched(font.sha256, /^[0-9a-f]{64}$/) }
 }
 
+function readTheme({ theme, new_theme: added }: Fields): Pick<PracticeFile, 'theme'> {
+  const known = THEMES.map(({ value }) => value)
+  const shown = known.find((value) => value === added)
+  return shown === undefined && theme === undefined ? {} : { theme: shown ?? oneOf(theme, known) }
+}
+
 export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
   checkEnds(data)
   const manifest = readManifest(data)
@@ -160,7 +166,7 @@ export async function readPracticeFile(data: Bytes): Promise<PracticeFile> {
     notes,
     resolution: oneOf(screen.resolution, RESOLUTIONS),
     layout,
-    ...(screen.theme === undefined ? {} : { theme: oneOf(screen.theme, SCREEN_THEMES) }),
+    ...readTheme(screen),
     ...(screen.dots === undefined ? {} : { dots: flag(screen.dots) }),
     subtitles: screen.subtitles === null ? null : new TextDecoder().decode(file(screen.subtitles)),
     themeSubtitles: readThemeSubtitles(screen.theme_subtitles, file),

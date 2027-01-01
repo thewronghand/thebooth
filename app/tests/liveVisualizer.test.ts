@@ -13,6 +13,7 @@ import { Radar } from '@/features/editor/live/radar'
 import { FPS, LINGER_SECONDS, held, type Held } from '@/features/editor/live/scene'
 import { FREEZE_LEAD, RESUME_SECONDS, REST_STRENGTH, paintFrame, shotsAt, type FadeLayer, type SlotPainter } from '@/features/editor/live/slot'
 import { Trail } from '@/features/editor/live/trail'
+import { CANVAS } from './fixtures/canvasColors'
 
 type Call = readonly [string, ...unknown[]]
 
@@ -61,7 +62,7 @@ describe('실시간 비주얼라이저', () => {
   })
 
   it.each(['smooth', 'dots', 'rpg'] as const)('%s 세로 그림은 켠 칸 셋을 제자리에 그리고, 쉬는 구간에도 판과 그림을 남긴다', (style) => {
-    const layout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+    const layout: SceneLayout = { name: 'tall', picture: [28, 28, 268, 636], canvas: CANVAS, panels_stay: true }
     const boxes = { square: [962, 28, 1252, 318], wide: [296, 420, 934, 636], second: [962, 346, 1252, 636] } as VisualizerScene['boxes']
     const tall: VisualizerScene = { ...scene, layout, boxes }
     const painters = livePainters(tall, 'radar', 'bars', 0, style, { second: 'graph' })
@@ -81,7 +82,7 @@ describe('실시간 비주얼라이저', () => {
 
   it.each(['smooth', 'dots', 'rpg'] as const)('%s 비주얼라이저 칸은 모두 테두리가 있고, 끈 칸과 띠에는 그리지 않는다', (style) => {
     const boxes = { square: [988, 28, 1252, 260], wide: [176, 420, 960, 636], second: [988, 288, 1252, 636] } as VisualizerScene['boxes']
-    const layout: SceneLayout = { name: 'collage', picture: [28, 28, 268, 240], canvas: { smooth: '#E9ECF2', dots: '#0C0A07', rpg: '#F3E3BE' }, panels_stay: true }
+    const layout: SceneLayout = { name: 'collage', picture: [28, 28, 268, 240], canvas: CANVAS, panels_stay: true }
     for (const [name, value] of Object.entries(DOT_GLOBALS)) vi.stubGlobal(name, value)
     const art = skipArt()
     const framed = (borders: Partial<SceneLayout>, off: OutlinesOff = [], square: SquareView = 'radar') => {

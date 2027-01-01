@@ -1,4 +1,5 @@
-import type { CraftStyle, PaintStyle } from '../../visualizer'
+import type { VisualizerStyle } from '@/lib/api'
+import type { CraftStyle } from '../../visualizer'
 import type { Colors } from '../art/stage'
 import { CRAFTS, type Tone } from '../palette'
 import { akira } from './akira'
@@ -11,7 +12,7 @@ import { synth } from './synth'
 
 const BRUSHES: Readonly<Record<CraftStyle, Brush>> = { synth, dither, akira, jelly, riso }
 
-export const isCraft = (style: PaintStyle): style is CraftStyle => style in BRUSHES
+export const isCraft = (style: VisualizerStyle): style is CraftStyle => style in BRUSHES
 
 interface Place { width: number; height: number; unit: number; device: number; origin?: readonly [x: number, y: number]; tinted?: boolean }
 

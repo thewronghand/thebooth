@@ -190,13 +190,15 @@ def transpose(notes: list[Note], semitones: int) -> list[Note]:
 type SmallView = Literal["off", SmallStyle]
 type SquareView = Literal["off", SquareStyle]
 WideView = Literal["off", "bars", "heat", "rhythm"]
-VisualizerStyle = Literal["smooth", "dots", "rpg"]
-ScreenTheme = Literal["default", "terminal", "rpg"]
+CraftStyle = Literal["synth", "dither", "akira", "jelly", "riso"]
+VisualizerStyle = Literal["smooth", "dots", "rpg", CraftStyle]
+ScreenTheme = Literal["default", "terminal", "rpg", CraftStyle]
+_DOTTED: frozenset[VisualizerStyle] = frozenset(("dots", "rpg", "dither"))
 
 
 def drawn_in_dots(style: VisualizerStyle, dots: bool | None) -> bool:
-    """도트로 그리는지. 정하지 않으면 테마를 따라 기본 테마만 부드럽게 그린다."""
-    return style != "smooth" if dots is None else dots
+    """도트로 그리는지. 정하지 않으면 테마를 따른다."""
+    return style in _DOTTED if dots is None else dots
 
 
 BOTH_SOUNDS = SlotSources()

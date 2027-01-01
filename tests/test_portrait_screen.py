@@ -259,7 +259,7 @@ def test_every_new_phone_file_carries_the_upright_screen(
     assert set(drawn["boxes"]) == set(names) and drawn["levels"]
     assert "both" in drawn["sound"]
     texts = {theme: files[name].decode() for theme, name in upright["subtitles"].items()}
-    assert set(texts) == {"smooth", "dots", "rpg"}
+    assert set(texts) == {"smooth", "dots", "rpg", "dither"}
     assert all("PlayResX: 720\n" in text and "Style: FOOT" in text for text in texts.values())
     assert {"mono", "jp"} <= {face["key"] for face in manifest["fonts"]}
 
