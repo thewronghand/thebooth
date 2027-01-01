@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react'
+import { subscribeLook } from '@/features/theme/theme'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import type { VocalNote } from '@/lib/api'
 import { noteBars, noteRange, sharpRows, type Box } from './noteLogic'
@@ -28,7 +29,8 @@ export function NoteCanvas({ notes, view }: { notes: VocalNote[]; view: [number,
     draw()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw)
     observer?.observe(element)
-    signal.addEventListener('abort', () => observer?.disconnect())
+    const unsubscribe = subscribeLook(draw)
+    signal.addEventListener('abort', () => { observer?.disconnect(); unsubscribe() })
   }, [notes, view, range])
   return <canvas ref={canvas} data-vocal-notes className="pointer-events-none absolute inset-x-0 top-5 h-[calc(100%-24px)] w-full" aria-hidden="true" />
 }

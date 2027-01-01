@@ -22,15 +22,15 @@ describe('메인 프로세스의 제목 줄', () => {
   it('테마 색으로 창 배경을 칠하고, 창 버튼 색은 맥이 아닐 때만 바꾼다', () => {
     for (const platform of ['darwin', 'win32'] as const) {
       const target = { setBackgroundColor: vi.fn(), setTitleBarOverlay: vi.fn() }
-      paintWindow(target, platform, { surface: '#0c0a07', text: '#ffd58a' })
+      paintWindow(target, platform, { surface: '#0c0a07', titleBar: '#3a1c6e', titleBarText: '#ffd58a' })
       expect(target.setBackgroundColor).toHaveBeenCalledWith('#0c0a07')
-      expect(target.setTitleBarOverlay.mock.calls).toEqual(platform === 'darwin' ? [] : [[{ color: '#0c0a07', symbolColor: '#ffd58a' }]])
+      expect(target.setTitleBarOverlay.mock.calls).toEqual(platform === 'darwin' ? [] : [[{ color: '#3a1c6e', symbolColor: '#ffd58a' }]])
     }
   })
 
   it('색은 여섯 자리 16진수만 받는다', () => {
-    expect(isWindowColors({ surface: '#0c0a07', text: '#ffd58a' })).toBe(true)
-    for (const wrong of [null, 'x', {}, { surface: '#0c0a07' }, { surface: 'red', text: '#ffd58a' }, { surface: '#0c0a07', text: 'oklch(1 0 0)' }]) expect(isWindowColors(wrong)).toBe(false)
+    expect(isWindowColors({ surface: '#0c0a07', titleBar: '#3a1c6e', titleBarText: '#ffd58a' })).toBe(true)
+    for (const wrong of [null, 'x', {}, { surface: '#0c0a07' }, { surface: '#0c0a07', titleBarText: '#ffd58a' }, { surface: 'red', titleBar: '#3a1c6e', titleBarText: '#ffd58a' }, { surface: '#0c0a07', titleBar: 'red', titleBarText: '#ffd58a' }, { surface: '#0c0a07', titleBar: '#3a1c6e', titleBarText: 'oklch(1 0 0)' }]) expect(isWindowColors(wrong)).toBe(false)
     expect(hexColor([12, 10, 7, 255])).toBe('#0c0a07')
   })
 

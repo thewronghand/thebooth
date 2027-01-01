@@ -1,36 +1,42 @@
 import { layoutStorage } from '@/features/editor/panelLayout'
+import type { ScreenTheme } from '@/lib/api'
 
 export const THEME_KEY = 'thebooth.theme.v1'
-export type Theme = 'default' | 'terminal' | 'rpg'
+export type Theme = ScreenTheme | 'synth' | 'dither' | 'akira' | 'jelly' | 'riso'
 export type Mode = 'light' | 'dark'
-export const THEMES: readonly { value: Theme; label: string }[] = [{ value: 'default', label: '기본' }, { value: 'terminal', label: 'TUI' }, { value: 'rpg', label: 'RPG' }]
+export const SCREEN_THEMES: readonly { value: ScreenTheme; label: string }[] = [{ value: 'default', label: '기본' }, { value: 'terminal', label: 'TUI' }, { value: 'rpg', label: 'RPG' }]
+export const THEMES: readonly { value: Theme; label: string }[] = [
+  ...SCREEN_THEMES,
+  { value: 'synth', label: '신스' },
+  { value: 'dither', label: '디더' },
+  { value: 'akira', label: '아키라' },
+  { value: 'jelly', label: '젤리' },
+  { value: 'riso', label: '리소' }
+]
 export interface Look { theme: Theme; mode: Mode }
+export type LookName = 'default' | Exclude<`${Theme}-${Mode}`, 'default-light'>
 
-const LOOKS = {
-  default: { theme: 'default', mode: 'light' },
-  'default-dark': { theme: 'default', mode: 'dark' },
-  'terminal-light': { theme: 'terminal', mode: 'light' },
-  'terminal-dark': { theme: 'terminal', mode: 'dark' },
-  'rpg-light': { theme: 'rpg', mode: 'light' },
-  'rpg-dark': { theme: 'rpg', mode: 'dark' }
-} as const satisfies Record<string, Look>
-export type LookName = keyof typeof LOOKS
+const MODES: readonly Mode[] = ['light', 'dark']
+const DEFAULT_LOOK: Look = { theme: 'default', mode: 'light' }
+const ROUND_THEMES: ReadonlySet<Theme> = new Set(['default', 'synth', 'jelly'])
 
 type StorageLike = ReturnType<typeof layoutStorage>
 type ThemeRoot = Pick<HTMLElement, 'dataset' | 'classList'>
 
 const listeners = new Set<() => void>()
-let shown: Look = LOOKS.default
-
-const isLookName = (value: unknown): value is LookName => typeof value === 'string' && Object.hasOwn(LOOKS, value)
+let shown: Look = DEFAULT_LOOK
 
 export function lookName({ theme, mode }: Look): LookName {
-  return theme === 'default' && mode === 'light' ? 'default' : `${theme}-${mode}` as Exclude<`${Theme}-${Mode}`, 'default-light'>
+  return theme === 'default' && mode === 'light' ? 'default' : `${theme}-${mode}` as LookName
 }
 
+const LOOKS: ReadonlyMap<string, Look> = new Map(THEMES.flatMap(({ value: theme }) => MODES.map((mode) => [lookName({ theme, mode }), { theme, mode }])))
+
 export function readLook(storage: StorageLike = layoutStorage()): Look {
-  try { const saved = storage?.getItem(THEME_KEY); return LOOKS[isLookName(saved) ? saved : 'default'] } catch { return LOOKS.default }
+  try { return LOOKS.get(storage?.getItem(THEME_KEY) ?? '') ?? DEFAULT_LOOK } catch { return DEFAULT_LOOK }
 }
+
+export const isSquare = (theme: Theme): boolean => !ROUND_THEMES.has(theme)
 
 export function currentLook(): Look { return shown }
 

@@ -1,5 +1,5 @@
-import { Modal, SegmentedControl, Select, Tabs } from '@thewrong/ui'
-import type { ReactNode } from 'react'
+import { Modal, Popover, SegmentedControl, Select, Tabs } from '@thewrong/ui'
+import type { ReactElement, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Api, JobSnapshot, Model } from '@/lib/api'
 import { ApiError } from '@/lib/api'
@@ -498,6 +498,30 @@ describe('모델 목록과 환경 설정 모달', () => {
     expect(waiting.map(({ content }) => text(content))).toEqual([expect.stringContaining('폴더를 확인할'), expect.stringContaining('모델을 확인할')])
   })
 
+  it('테마 목록은 Esc와 Tab에서 닫히고 버튼으로 돌아가며, Esc는 설정 창까지 닫지 않는다', async () => {
+    const listeners = new Set<(event: unknown) => void>()
+    vi.stubGlobal('window', { thebooth: bridge, addEventListener: (_: string, listener: (event: unknown) => void) => { listeners.add(listener) }, removeEventListener: (_: string, listener: (event: unknown) => void) => { listeners.delete(listener) } })
+    harness = new HookHarness(() => ThemeSetting()); await settle()
+    const popover = () => findElement(harness!.tree, (item) => item.type === Popover)!
+    const focus = vi.fn()
+    const trigger = popover().props.trigger as ReactElement<{ ref: { current: unknown } }>
+    trigger.props.ref.current = { focus }
+    const press = async (key: string) => {
+      const stopPropagation = vi.fn()
+      for (const listener of listeners) listener({ key, isComposing: false, stopPropagation })
+      await settle()
+      return stopPropagation.mock.calls.length
+    }
+    for (const [key, stopped] of [['Escape', 1], ['Tab', 0]] as const) {
+      focus.mockClear();
+      (popover().props.onOpenChange as (open: boolean) => void)(true); await settle()
+      expect(await press('ArrowRight')).toBe(0)
+      expect(popover().props.open).toBe(true)
+      expect(await press(key)).toBe(stopped)
+      expect([popover().props.open, focus.mock.calls.length, listeners.size]).toEqual([false, 1, 0])
+    }
+  })
+
   it('테마와 밝기는 따로 고르고, 한쪽을 바꿔도 다른 쪽이 남은 채 바로 적용하고 저장한다', async () => {
     const dataset: Record<string, string> = {}
     const classes = new Set<string>()
@@ -505,29 +529,39 @@ describe('모델 목록과 환경 설정 모달', () => {
     const setAppIcon = vi.fn(async () => {})
     const setWindowColors = vi.fn(async () => {})
     const context = { fillStyle: '', fillRect: () => {}, getImageData: () => ({ data: context.fillStyle.split(' ').map(Number) }) }
-    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: (name: string) => name === '--color-surface' ? (classes.has('dark') ? '1 2 3 255' : '255 255 255 255') : '16 32 48 255' }))
+    vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: (name: string) => ({ '--color-surface': classes.has('dark') ? '1 2 3 255' : '255 255 255 255', '--color-titlebar': '58 28 110 255' })[name] ?? '16 32 48 255' }))
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => context }), documentElement: { dataset, classList: { toggle: (name: string, on: boolean) => { if (on) classes.add(name); else classes.delete(name) }, contains: (name: string) => classes.has(name) } } })
-    vi.stubGlobal('window', { thebooth: { ...bridge, setAppIcon, setWindowColors }, localStorage: { setItem } })
+    vi.stubGlobal('window', { thebooth: { ...bridge, setAppIcon, setWindowColors }, localStorage: { setItem }, addEventListener: () => {}, removeEventListener: () => {} })
     harness = new HookHarness(() => ThemeSetting()); await settle()
-    const control = (label: string) => findElement(harness!.tree, (item) => item.type === SegmentedControl && item.props['aria-label'] === label)!
-    const shown = () => [control('테마 선택').props.value, control('밝기 선택').props.value]
-    const pick = async (label: string, value: string) => { (control(label).props.onValueChange as (value: string) => void)(value); await settle() }
+    const control = () => findElement(harness!.tree, (item) => item.type === SegmentedControl && item.props['aria-label'] === '밝기 선택')!
+    const popover = () => findElement(harness!.tree, (item) => item.type === Popover)!
+    const grid = () => popover().props.content as ReactElement<{ value: string; mode: string; onPick: (theme: string) => void }>
+    const shown = () => [grid().props.value, control().props.value]
+    const pickMode = async (value: string) => { (control().props.onValueChange as (value: string) => void)(value); await settle() }
+    const pickTheme = async (value: string) => {
+      (popover().props.onOpenChange as (open: boolean) => void)(true); await settle()
+      expect(popover().props.open).toBe(true)
+      grid().props.onPick(value); await settle()
+      expect(popover().props.open).toBe(false)
+    }
     expect(shown()).toEqual(['default', 'light'])
-    await pick('밝기 선택', 'dark')
+    await pickMode('dark')
     expect(shown()).toEqual(['default', 'dark'])
     expect([dataset.theme, classes.has('dark')]).toEqual([undefined, true])
-    expect(setWindowColors).toHaveBeenLastCalledWith({ surface: '#010203', text: '#102030' })
-    await pick('테마 선택', 'rpg')
+    expect(setWindowColors).toHaveBeenLastCalledWith({ surface: '#010203', titleBar: '#3a1c6e', titleBarText: '#102030' })
+    await pickTheme('rpg')
     expect(shown()).toEqual(['rpg', 'dark'])
     expect([dataset.theme, classes.has('dark')]).toEqual(['rpg', true])
-    await pick('밝기 선택', 'light')
+    await pickMode('light')
     expect(shown()).toEqual(['rpg', 'light'])
-    expect(setWindowColors).toHaveBeenLastCalledWith({ surface: '#ffffff', text: '#102030' })
-    await pick('테마 선택', 'terminal')
+    expect(setWindowColors).toHaveBeenLastCalledWith({ surface: '#ffffff', titleBar: '#3a1c6e', titleBarText: '#102030' })
+    await pickTheme('terminal')
     expect(shown()).toEqual(['terminal', 'light'])
     expect([dataset.theme, classes.has('dark')]).toEqual(['terminal', false])
-    expect(setItem.mock.calls).toEqual(['default-dark', 'rpg-dark', 'rpg-light', 'terminal-light'].map((name) => [THEME_KEY, name]))
-    expect(setAppIcon.mock.calls).toEqual([['default'], ['rpg-dark'], ['rpg-light'], ['terminal-light']])
+    await pickTheme('synth')
+    expect([dataset.theme, grid().props.value, grid().props.mode]).toEqual(['synth', 'synth', 'light'])
+    expect(setItem.mock.calls).toEqual(['default-dark', 'rpg-dark', 'rpg-light', 'terminal-light', 'synth-light'].map((name) => [THEME_KEY, name]))
+    expect(setAppIcon.mock.calls).toEqual([['default'], ['rpg-dark'], ['rpg-light'], ['terminal-light'], ['default']])
   })
 
   it('모델 받기 작업 id는 모델 목록 컨텍스트의 표를 쓴다(모달을 닫아도·만들기 창에서 시작해도 이어 보인다)', async () => {

@@ -1,0 +1,26 @@
+@import '@thewrong/ui/themes/jelly.css';
+@import '@thewrong/ui/themes/jelly-fonts.css';
+
+:root[data-theme='jelly'] {
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 22px;
+
+  --app-accent: #b54a67;
+  --color-playhead: var(--app-ink);
+
+  --stage-accent: #e3a0ae;
+  --stage-panel: #8a3f54;
+  --stage-ground: #181516;
+
+  --color-titlebar: #fbdfe5;
+  --color-titlebar-text: #4b1c29;
+}
+
+:root[data-theme='jelly'].dark {
+  --app-accent: var(--color-primary);
+  --color-titlebar: #4a2933;
+  --color-titlebar-text: #f9dfe5;
+}

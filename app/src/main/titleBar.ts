@@ -13,10 +13,10 @@ interface ColorTarget {
   setTitleBarOverlay(options: { color: string; symbolColor: string }): void
 }
 
-export function paintWindow(target: ColorTarget, platform: NodeJS.Platform, { surface, text }: WindowColors): void {
+export function paintWindow(target: ColorTarget, platform: NodeJS.Platform, { surface, titleBar, titleBarText }: WindowColors): void {
   target.setBackgroundColor(surface)
   // 외부 제약: Electron의 setTitleBarOverlay는 macOS에 없다.
-  if (platform !== 'darwin') target.setTitleBarOverlay({ color: surface, symbolColor: text })
+  if (platform !== 'darwin') target.setTitleBarOverlay({ color: titleBar, symbolColor: titleBarText })
 }
 
 interface TitledWindow {

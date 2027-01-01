@@ -1,0 +1,19 @@
+@import '@thewrong/ui/themes/dither.css';
+@import '@thewrong/ui/themes/dither-fonts.css';
+
+:root[data-theme='dither'] {
+  --stage-accent: #b7a1de;
+  --stage-panel: #5a4480;
+  --stage-ground: #19171b;
+
+  --color-titlebar: #e4dcf2;
+  --color-titlebar-text: #311f4a;
+  --titlebar-edge:
+    repeating-conic-gradient(var(--color-titlebar) 0 25%, transparent 0 50%) 0 0 / 4px 4px repeat-x,
+    linear-gradient(90deg, var(--color-titlebar) 2px, transparent 2px) 0 4px / 8px 2px repeat-x;
+}
+
+:root[data-theme='dither'].dark {
+  --color-titlebar: #3f3454;
+  --color-titlebar-text: #f5f3f8;
+}

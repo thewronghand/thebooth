@@ -27,6 +27,9 @@ export const around = (mask: Mask): Mask => (x, y) => !mask(x, y) && touches(mas
 export const edgeOf = (mask: Mask): Mask => (x, y) => mask(x, y) && !surrounded(mask, x, y)
 export const checker: Mask = (x, y) => (x + y) % 2 === 0
 
+const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+export const bayer = (x: number, y: number, level: number): boolean => level > (BAYER[y & 3][x & 3] + 0.5) / 16
+
 export class DotGrid<Tone extends string> {
   private readonly cells = new Map<number, Tone>()
 

@@ -1,0 +1,27 @@
+@import '@thewrong/ui/themes/riso.css';
+@import '@thewrong/ui/themes/riso-fonts.css';
+
+:root[data-theme='riso'] {
+  --color-playhead: #d1337c;
+
+  --stage-accent: #8db5de;
+  --stage-panel: #34508c;
+  --stage-ground: #1c1b30;
+
+  --color-titlebar: #3b3678;
+  --color-titlebar-text: #fafafc;
+  --titlebar-edge: linear-gradient(#ee78ac 0 3px, transparent 3px);
+}
+
+:root[data-theme='riso'].dark {
+  --color-playhead: #ff9cc6;
+}
+
+:root[data-theme='riso'] .stage [data-ui='slider'] {
+  --riso-blue: var(--stage-accent);
+  --riso-pink: var(--stage-accent);
+}
+
+:root[data-theme='riso'] .icon-only[data-ui='button'][data-appearance='filled'][aria-pressed='true']:not(:disabled, .stage *)::before {
+  background: var(--color-primary);
+}

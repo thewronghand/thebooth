@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { applyLook, chooseLook, currentLook, readLook, subscribeLook, THEME_KEY, type Look } from '@/features/theme/theme'
+import { applyLook, chooseLook, currentLook, readLook, SCREEN_THEMES, subscribeLook, THEME_KEY, THEMES, type Look } from '@/features/theme/theme'
 import { visualizerStyle } from '@/features/theme/visualizerStyle'
 
 function fakeRoot() {
@@ -18,7 +18,8 @@ const LOOKS: [string, Look][] = [
   ['terminal-light', { theme: 'terminal', mode: 'light' }],
   ['terminal-dark', { theme: 'terminal', mode: 'dark' }],
   ['rpg-light', { theme: 'rpg', mode: 'light' }],
-  ['rpg-dark', { theme: 'rpg', mode: 'dark' }]
+  ['rpg-dark', { theme: 'rpg', mode: 'dark' }],
+  ...(['synth', 'dither', 'akira', 'jelly', 'riso'] as const).flatMap((theme) => (['light', 'dark'] as const).map((mode): [string, Look] => [`${theme}-${mode}`, { theme, mode }]))
 ]
 
 describe('화면 테마', () => {
@@ -62,10 +63,15 @@ describe('화면 테마', () => {
     expect(heard).toHaveBeenCalledOnce()
   })
 
-  it.each([['default', 'smooth'], ['terminal', 'dots'], ['rpg', 'rpg']] as const)('%s 테마의 비주얼라이저 그림체는 %s다', (theme, style) => {
+  it.each([['default', 'smooth'], ['terminal', 'dots'], ['rpg', 'rpg'], ['synth', 'smooth'], ['dither', 'smooth'], ['akira', 'smooth'], ['jelly', 'smooth'], ['riso', 'smooth']] as const)('%s 테마의 비주얼라이저 그림체는 %s다', (theme, style) => {
     applyLook({ theme, mode: 'light' }, fakeRoot().root)
     expect(visualizerStyle()).toBe(style)
     applyLook({ theme: 'default', mode: 'light' }, fakeRoot().root)
     expect(visualizerStyle(theme)).toBe(style)
+  })
+
+  it('새 테마는 앱 테마에만 있고, 곡에서 고르는 테마에는 없다', () => {
+    expect(THEMES.map(({ value }) => value)).toEqual(['default', 'terminal', 'rpg', 'synth', 'dither', 'akira', 'jelly', 'riso'])
+    expect(SCREEN_THEMES.map(({ value }) => value)).toEqual(['default', 'terminal', 'rpg'])
   })
 })

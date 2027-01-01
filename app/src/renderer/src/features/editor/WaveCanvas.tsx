@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { subscribeLook } from '@/features/theme/theme'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import type { Waveform } from '@/lib/api'
 
@@ -27,7 +28,8 @@ export function WaveCanvas({ wave, height }: { wave: Waveform | null; height: nu
     draw()
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw)
     observer?.observe(element)
-    signal.addEventListener('abort', () => observer?.disconnect())
+    const unsubscribe = subscribeLook(draw)
+    signal.addEventListener('abort', () => { observer?.disconnect(); unsubscribe() })
   }, [wave, height])
   return <canvas ref={canvas} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true" />
 }

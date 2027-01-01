@@ -16,6 +16,6 @@ export function syncWindowColors(): void {
   if (!context) return
   const style = getComputedStyle(document.documentElement)
   const color = (name: string) => paintedColor(context, style.getPropertyValue(name).trim())
-  bridge().setWindowColors({ surface: color('--color-surface'), text: color('--color-slate-800') })
+  bridge().setWindowColors({ surface: color('--color-surface'), titleBar: color('--color-titlebar'), titleBarText: color('--color-titlebar-text') })
     .catch((error: unknown) => reportFailure('[app] 창 색을 바꾸지 못했습니다.', error))
 }

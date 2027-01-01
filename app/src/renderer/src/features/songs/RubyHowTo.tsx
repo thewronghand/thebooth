@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react'
-import { currentLook, subscribeLook } from '@/features/theme/theme'
+import { currentLook, subscribeLook, type Theme } from '@/features/theme/theme'
 import { IconAction } from './IconAction'
 
 export const RUBY_HOWTO_LABEL = '사용법: 본문의 가나를 누르면 루비로 올라가고, 루비를 누르면 다시 본문으로 내려옵니다.'
@@ -23,9 +23,11 @@ const MOTION = {
 const DOT_CURSOR = ['#', '##', '#o#', '#oo#', '#ooo#', '#oooo#', '#ooo##', '#o#o#', '##.#o#', '....##']
 const cursorPath = (cell: string) => DOT_CURSOR.flatMap((row, y) => [...row].flatMap((found, x) => found === cell ? [`M${x} ${y}h1v1h-1z`] : [])).join('')
 
+const DOT_THEMES: readonly Theme[] = ['terminal', 'rpg', 'dither']
+
 function Cursor() {
   const { theme } = useSyncExternalStore(subscribeLook, currentLook, currentLook)
-  if (theme === 'default') return <path d="M0 0 L0 17 L4.5 13 L7.5 20 L10 19 L7 12 L13 12 Z" className="fill-white stroke-slate-900" strokeWidth={1.2} strokeLinejoin="round" />
+  if (!DOT_THEMES.includes(theme)) return <path d="M0 0 L0 17 L4.5 13 L7.5 20 L10 19 L7 12 L13 12 Z" className="fill-white stroke-slate-900" strokeWidth={1.2} strokeLinejoin="round" />
   return <g transform="scale(2)" shapeRendering="crispEdges"><path d={cursorPath('#')} className="fill-slate-900" /><path d={cursorPath('o')} className="fill-surface" /></g>
 }
 
