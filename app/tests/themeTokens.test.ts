@@ -100,11 +100,21 @@ describe('라이브러리 토큰으로 만든 테마의 색', () => {
     expect(weak(tokensOf(theme, mode, true), ['white brand-950', 'white brand-900', 'white brand-800', 'white brand-700', 'brand-200 brand-950', 'brand-300 brand-950'], 4.5)).toEqual([])
   })
 
+  it.each(LOOKS)('%s %s의 파형은 기본 테마만큼 바탕과 구별된다', (theme, mode) => {
+    expect(weak(tokensOf(theme, mode), ['waveform surface'], 2.5)).toEqual([])
+  })
+
   it.each(LOOKS)('%s %s의 재생선은 바탕·선택 틀과 구별된다', (theme, mode) => {
     const tokens = tokensOf(theme, mode)
     expect(weak(tokens, ['playhead surface'], 3)).toEqual([])
     const [line, frame] = ['playhead', 'brand-600'].map((name) => colorOf(tokens, `var(--color-${name})`))
     expect(Math.hypot(...line.map((channel, index) => channel - frame[index]))).toBeGreaterThan(0.08)
+  })
+})
+
+describe('색이 하나뿐인 아키라', () => {
+  it('곡 전체 미니맵의 경고 블록은 오류와 다른 무늬로 구별한다', () => {
+    expect(read(`${APP}/akira.css`)).toMatch(/\[data-minimap-index\]\[data-problem-level='warning'\] \{\s*background: repeating-linear-gradient/)
   })
 })
 

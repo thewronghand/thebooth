@@ -6,7 +6,7 @@
   --app-accent: var(--color-primary);
 
   --color-surface: var(--app-ground);
-  --color-waveform: color-mix(in oklab, var(--app-accent) 60%, var(--app-ground));
+  --color-waveform: color-mix(in oklab, var(--app-accent) 66%, var(--app-ground));
   --color-playhead: var(--color-error-fg);
 
   --color-slate-50: color-mix(in oklab, var(--app-ink) 4%, var(--app-ground));

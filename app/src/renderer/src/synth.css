@@ -3,7 +3,7 @@
 
 :root[data-theme='synth'] {
   --app-accent: #cf4526;
-  --color-waveform: color-mix(in oklab, var(--color-primary) 80%, var(--app-ground));
+  --color-waveform: color-mix(in oklab, var(--app-accent) 72%, var(--app-ground));
   --color-playhead: var(--color-focus-primary);
 
   --stage-accent: #ff7a59;
