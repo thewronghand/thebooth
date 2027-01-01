@@ -78,7 +78,7 @@ describe('영상 배경 따라가기', () => {
     it('멈춘 채 잘게 끌고 바로 재생해도 마지막 위치로 건너뛴다', () => {
       const shown = playback({ delay: 0.1 })
       shown.state.playing = false
-      for (let step = 0; step < 4; step += 1) shown.move(0.2)
+      for (let step = 0; step < 16; step += 1) shown.move(0.05)
       shown.state.playing = true
       shown.run(0.3)
       expect(shown.seeks).toHaveLength(2); expect(shown.gap()).toBeLessThan(0.15)
