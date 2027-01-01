@@ -2,7 +2,7 @@ import type { LayerBox, SlotName, SmallView, SoundSource, SquareView, Visualizer
 import type { OutlinesOff } from '@/features/editor/outlines'
 import { SLOTS, drawsDots } from '@/features/editor/visualizer'
 import { ArtPainter } from './art/artPainter'
-import { PIECES, type ArtView } from './art/catalog'
+import { PIECES, STEPPED, type ArtView } from './art/catalog'
 import { Bars } from './bars'
 import { Dots } from './dots'
 import { Graph } from './graph'
@@ -62,7 +62,7 @@ export function slotPainters(scene: Scene, square: SquareView, wide: WideView, b
     const [box, source = 'both'] = [boxes[slot], sources[slot]]
     const heard = source === 'both' ? scene : { ...scene, sound: scene.alone?.[source], source }
     if (view === 'off' || !box) return []
-    if (isArt(view)) return [new ArtPainter(heard, box, PIECES[view], { style, dots, ...(view === 'tracker' && { tint: tints[slot] }) }, source)]
+    if (isArt(view)) return [new ArtPainter(heard, box, PIECES[view], { style, dots, stepped: dots && STEPPED.has(view), ...(view === 'tracker' && { tint: tints[slot] }) }, source)]
     return [dotted(new SQUARE_PAINTERS[view](heard, box, dots))]
   }
   return [
