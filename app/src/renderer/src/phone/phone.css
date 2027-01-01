@@ -28,8 +28,30 @@ body {
   background: #0d1338;
 }
 
+:root:is([data-theme='synth'], [data-theme='dither'], [data-theme='akira'], [data-theme='jelly'], [data-theme='riso']) body {
+  background: var(--stage-ground);
+}
+
+:root[data-theme='akira'] .stage .icon-only[aria-pressed='true']:not(:disabled) {
+  background: var(--color-primary-fg);
+  color: var(--color-bg-surface);
+}
+
+@media (hover: none) {
+  :root[data-theme='akira'] .icon-only[data-appearance='transparent']:not([aria-pressed='true'], .bg-white):hover:not(:active) {
+    background: none;
+  }
+  :root[data-theme='akira'] [data-ui='button'][data-appearance='link']:not(:disabled):hover:not(:active) {
+    background: none;
+    color: var(--color-primary-fg);
+  }
+}
+
 @media (width < 40rem) {
-  :root:is([data-theme='terminal'], [data-theme='rpg']) .phone-sheet {
+  :root[data-theme] .phone-sheet {
     padding-bottom: calc(2rem + env(safe-area-inset-bottom));
+  }
+  :root:is([data-theme='dither'], [data-theme='jelly']) .phone-sheet {
+    border-bottom-width: 0;
   }
 }

@@ -22,6 +22,13 @@ describe('테마 고르기 격자', () => {
     for (const drawing of drawings) expect(drawing).not.toContain('<text')
   })
 
+  it('테마마다 밝기를 따로 주면 썸네일과 이름도 그 밝기로 그린다', () => {
+    const modes: Record<Theme, Mode> = { default: 'light', terminal: 'dark', rpg: 'dark', synth: 'dark', dither: 'light', akira: 'dark', jelly: 'dark', riso: 'dark' }
+    const tiles = (mode: Mode | Record<Theme, Mode>) => renderToStaticMarkup(<ThemeGrid value="default" mode={mode} onPick={() => {}} />).match(/<button[^>]*role="option".*?<\/button>/g) ?? []
+    const [light, dark] = [tiles('light'), tiles('dark')]
+    expect(tiles(modes)).toEqual(THEMES.map(({ value }, index) => (modes[value] === 'light' ? light : dark)[index]))
+  })
+
   it('화살표는 격자대로 옮기고 끝에서 멈춘다', () => {
     const move = (key: string, index: number) => nextIndex(key, index, 8, 4)
     expect([move('ArrowRight', 0), move('ArrowLeft', 5), move('ArrowDown', 1), move('ArrowUp', 6), move('Home', 6), move('End', 1)]).toEqual([1, 4, 5, 2, 0, 7])

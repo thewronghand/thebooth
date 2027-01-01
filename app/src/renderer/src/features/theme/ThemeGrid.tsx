@@ -20,10 +20,11 @@ export function nextBelow(key: string, index: number, count: number, columns: nu
   return next === null ? null : next + 1
 }
 
-interface Props<Value extends Theme | undefined> { value: Value; mode: Mode; follow?: string; onPick: (theme: Value | Theme) => void }
+interface Props<Value extends Theme | undefined> { value: Value; mode: Mode | Readonly<Record<Theme, Mode>>; follow?: string; onPick: (theme: Value | Theme) => void }
 
 export function ThemeGrid<Value extends Theme | undefined>({ value, mode, follow, onPick }: Props<Value>) {
   const list = useRef<HTMLDivElement>(null)
+  const modeOf = (theme: Theme): Mode => typeof mode === 'string' ? mode : mode[theme]
   useApplyEffect(() => { list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus() }, [])
   function move(event: KeyboardEvent<HTMLDivElement>): void {
     const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="option"]'))
@@ -40,8 +41,8 @@ export function ThemeGrid<Value extends Theme | undefined>({ value, mode, follow
       {follow}
       {value === undefined && <Icon name="check" size={14} aria-hidden="true" />}
     </UnstyledButton>}
-    {THEMES.map(({ value: theme, label }) => <UnstyledButton key={theme} {...option(theme, label)} className="theme-tile" data-tile-theme={theme} data-tile-mode={mode}>
-      <ThemeThumbnail theme={theme} mode={mode} className="block aspect-square w-full" />
+    {THEMES.map(({ value: theme, label }) => <UnstyledButton key={theme} {...option(theme, label)} className="theme-tile" data-tile-theme={theme} data-tile-mode={modeOf(theme)}>
+      <ThemeThumbnail theme={theme} mode={modeOf(theme)} className="block aspect-square w-full" />
       <span aria-hidden="true" className="theme-logo"><span data-name={label}>{label}</span></span>
       {theme === value && <span aria-hidden="true" className="theme-tile-mark rounded-full"><Icon name="check" size={14} /></span>}
     </UnstyledButton>)}

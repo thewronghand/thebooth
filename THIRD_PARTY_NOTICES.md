@@ -21,10 +21,10 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 | D2Coding (© 2015 NAVER Corporation) — TUI 테마 글꼴. `@fontsource/d2coding` 5.2.1의 파일 | SIL Open Font License 1.1 | `app/licenses/d2coding/LICENSE` — 설치 파일의 `resources/licenses/d2coding/`에 들어간다 |
 | Neo둥근모 (© 2017-2021 Eunbin Jeong (Dalgona.)) — RPG 테마 글꼴. `@kfonts/neodgm` 0.5.0의 파일 | SIL Open Font License 1.1 | `app/licenses/neodgm/LICENSE` — 설치 파일의 `resources/licenses/neodgm/`에 들어간다 |
 | DotGothic16 (© 2020 The DotGothic16 Project Authors) — RPG 테마의 가나·한자 글꼴. `@fontsource/dotgothic16` 5.3.2의 파일 | SIL Open Font License 1.1 | `app/licenses/dotgothic16/LICENSE` — 설치 파일의 `resources/licenses/dotgothic16/`에 들어간다 |
-| Pretendard (© 2021 Kil Hyung-jin) — 신스·디더·아키라·젤리·리소 테마 글꼴. `pretendard` 1.3.9의 파일. PC 앱에만 들어간다 | SIL Open Font License 1.1 | `app/licenses/pretendard/LICENSE` — 설치 파일의 `resources/licenses/pretendard/`에 들어간다 |
-| Archivo (© 2020 The Archivo Project Authors) — 아키라 테마의 영문·숫자 글꼴. `@fontsource-variable/archivo` 6.0.3의 파일. PC 앱에만 들어간다 | SIL Open Font License 1.1 | `app/licenses/archivo/LICENSE` — 설치 파일의 `resources/licenses/archivo/`에 들어간다 |
-| Synth Display — 신스 테마의 제목 글꼴. Black Han Sans(© 2015 The Black Han Sans Project Authors)를 고친 것으로 `@thewrong/ui` 0.23.0에 들어 있다. PC 앱에만 들어간다 | SIL Open Font License 1.1 | `app/licenses/synth-display/LICENSE` — 설치 파일의 `resources/licenses/synth-display/`에 들어간다 |
-| Akira Wide — 아키라 테마의 제목·버튼 한글 글꼴. Pretendard(© 2021 Kil Hyung-jin)를 고친 것으로 `@thewrong/ui` 0.23.0에 들어 있다. PC 앱에만 들어간다 | SIL Open Font License 1.1 | `app/licenses/akira-wide/LICENSE` — 설치 파일의 `resources/licenses/akira-wide/`에 들어간다 |
+| Pretendard (© 2021 Kil Hyung-jin) — 신스·디더·아키라·젤리·리소 테마 글꼴. `pretendard` 1.3.9의 파일 | SIL Open Font License 1.1 | `app/licenses/pretendard/LICENSE` — 설치 파일의 `resources/licenses/pretendard/`에 들어간다 |
+| Archivo (© 2020 The Archivo Project Authors) — 아키라 테마의 영문·숫자 글꼴. `@fontsource-variable/archivo` 6.0.3의 파일 | SIL Open Font License 1.1 | `app/licenses/archivo/LICENSE` — 설치 파일의 `resources/licenses/archivo/`에 들어간다 |
+| Synth Display — 신스 테마의 제목 글꼴. Black Han Sans(© 2015 The Black Han Sans Project Authors)를 고친 것으로 `@thewrong/ui` 0.23.0에 들어 있다 | SIL Open Font License 1.1 | `app/licenses/synth-display/LICENSE` — 설치 파일의 `resources/licenses/synth-display/`에 들어간다 |
+| Akira Wide — 아키라 테마의 제목·버튼 한글 글꼴. Pretendard(© 2021 Kil Hyung-jin)를 고친 것으로 `@thewrong/ui` 0.23.0에 들어 있다 | SIL Open Font License 1.1 | `app/licenses/akira-wide/LICENSE` — 설치 파일의 `resources/licenses/akira-wide/`에 들어간다 |
 | fflate 0.8.4 (Arjun Barrett) — 폰용 연습 파일 읽기. 폰 앱에만 들어간다 | MIT | npm 배포본의 LICENSE |
 | qr 0.7.2 (Paul Miller) — QR 그리기(PC)와 읽기(폰 앱) | MIT OR Apache-2.0 중 MIT를 고름 | npm 배포본의 LICENSE-MIT |
 | @sentry/core 11.28.0 (Functional Software, Inc.) — 동의한 오류 정보 보내기 | MIT | npm 배포본의 LICENSE |
@@ -32,7 +32,7 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 
 ## 폰 앱에 함께 넣는 것
 
-폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, wasm-media-encoders, D2Coding, Neo둥근모, DotGothic16, 가사용 D2Coding·Booth Dot, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
+폰 앱(APK)에는 렌더러 번들과 같은 npm 패키지, signalsmith-stretch, fflate, qr, wasm-media-encoders, D2Coding, Neo둥근모, DotGothic16, Pretendard, Archivo, Synth Display, Akira Wide, 가사용 D2Coding·Booth Dot, 아래 글꼴과 다음이 들어간다. 전문은 앱의 「오픈소스 라이선스」에서 볼 수 있다.
 
 | 대상 | 라이선스 | 고지 |
 |---|---|---|
