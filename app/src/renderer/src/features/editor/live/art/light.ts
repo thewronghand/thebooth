@@ -165,7 +165,7 @@ export function lit(bloom: number, exposure: number, paint: (light: Light, momen
     if (!light) {
       const [width, height] = [stage.width * stage.glow, stage.height * stage.glow]
       const shrink = Math.min(1, Math.sqrt(MOST_PIXELS / (width * height)))
-      light = new Light(Math.max(8, Math.round(width * shrink)), Math.max(8, Math.round(height * shrink)), stage.colors, stage.stepped)
+      light = new Light(Math.max(8, Math.round(width * shrink)), Math.max(8, Math.round(height * shrink)), stage.colors, stage.dotted)
       lights.set(stage, light)
     }
     light.clear()

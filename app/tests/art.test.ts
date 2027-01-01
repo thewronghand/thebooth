@@ -108,6 +108,14 @@ const written = (calls: readonly Call[]) => calls.filter(([name]) => name === 'f
 const MOMENTS = [0, 2.6, 7.31, 15, SECONDS - 0.01, SECONDS + 20]
 
 describe('새 비주얼라이저 그림', () => {
+  it.each(['curtain', 'kurage', 'drift'] as const)('%s: 도트에서는 되읽는 그림판에 옮겨 그리는 빛 그림판도 되읽기용이다', (view) => {
+    const before = sheets.length
+    painted(view, [7.31], { style: 'dots' })
+    const made = sheets.slice(before)
+    const reads = made.filter(({ calls }) => calls.some(([name]) => name === 'getImageData'))
+    expect(reads.length).toBeGreaterThan(0)
+    expect(made.filter(({ readable }) => readable)).toHaveLength(reads.length * 2)
+  })
   it.each(VIEWS)('%s: 도트에서 픽셀을 되읽는 그림판만 되읽기용으로 만든다', (view) => {
     for (const style of STYLES) {
       const before = sheets.length
