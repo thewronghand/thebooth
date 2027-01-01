@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
-import { errorMessage, type AnyLayout, type Api, type BoxTone, type LyricWord, type ScreenTheme, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
+import { errorMessage, type AnyLayout, type Api, type BoxTone, type LayerBox, type LyricWord, type ScreenTheme, type SquareView, type VideoBackground, type VisualizerScene, type WideView } from '@/lib/api'
 import type { PlaybackClock } from '@/features/editor/mixerEngine'
 import { useVisualizerStyle } from '@/features/theme/visualizerStyle'
 import { loadVisualizerFonts } from './fonts'
@@ -11,6 +11,7 @@ import { isUpright } from '../uprightLayout'
 import { sourceQuery } from '../visualizer'
 import type { SceneArrival } from '../useSteadyPreview'
 import { SlotSkeletons } from './SlotSkeletons'
+import { hiddenBoxes, waitingSlots } from './waitingSlots'
 import { livePainters, lookOf, type SplitViews } from './live'
 import type { Look } from './look'
 import { stageSize } from './scene'
@@ -87,8 +88,15 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
     const { data, views } = shown
     return livePainters(words === undefined ? data : { ...data, words: JSON.parse(words) as LyricWord[] }, views.square, views.wide, semitones, style, { ...views.split, dots, tints: trackers && trackerTints(data, trackers) })
   }, [shown, words, semitones, style, dots, trackers])
-  const look = useMemo<Look | null>(() => shown ? lookOf(shown.data, opacity, style, outlinesOff) : null, [shown, opacity, style, outlinesOff])
   const failure = loaded?.wanted === wanted ? loaded.failure : null
+  const placed = failure === null && layout === shownLayout ? slots : undefined
+  const waiting = placed ? waitingSlots({ ...split, square, wide }, shown && { ...shown.views.split, square: shown.views.square, wide: shown.views.wide, boxes: shown.data.boxes }, { layout, places: placed, loading: loaded?.wanted !== wanted }) : []
+  const hidden = JSON.stringify(placed && shown && waiting.length > 0 ? hiddenBoxes(waiting, shown.data.boxes, placed) : [])
+  const settled = useMemo(() => {
+    const places = (JSON.parse(hidden) as LayerBox[]).map(String)
+    return places.length === 0 ? painters : painters.filter(({ box }) => !places.includes(String(box)))
+  }, [painters, hidden])
+  const look = useMemo<Look | null>(() => shown ? lookOf(shown.data, opacity, style, outlinesOff) : null, [shown, opacity, style, outlinesOff])
 
   function layer(width: number, height: number): FadeLayer | null {
     const existing = fade.current
@@ -106,10 +114,10 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
     if (!context) return
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.clearRect(0, 0, element.width, element.height)
-    if (!look || painters.length === 0) return
+    if (!look || settled.length === 0) return
     const scale = element.width / stageSize(shownLayout)[0]
     context.setTransform(scale, 0, 0, scale, 0, 0)
-    paintFrame(context, painters, look, clock.currentTime, scale, layer)
+    paintFrame(context, settled, look, clock.currentTime, scale, layer)
   }
 
   const latestDraw = useLatestRef(draw)
@@ -117,7 +125,7 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
     drawRef.current = () => latestDraw.current()
     signal.addEventListener('abort', () => { drawRef.current = null })
   }, [drawRef, latestDraw])
-  useApplyEffect(() => { latestDraw.current() }, [latestDraw, painters, look])
+  useApplyEffect(() => { latestDraw.current() }, [latestDraw, settled, look])
   useAbortableEffect((signal) => {
     const element = canvas.current
     if (!element) return
@@ -141,9 +149,8 @@ export function LiveVisualizer({ api, songId, square, wide, split, layout, shown
     signal.addEventListener('abort', () => { observer.disconnect(); ratio?.removeEventListener('change', ratioChanged) })
   }, [latestDraw])
 
-  const placed = failure === null && layout === shownLayout ? slots : undefined
   return <>
-    {placed && <SlotSkeletons slots={placed} layout={layout} wanted={{ ...split, square, wide }} drawn={shown && { ...shown.views.split, square: shown.views.square, wide: shown.views.wide }} />}
+    {placed && <SlotSkeletons slots={placed} layout={layout} waiting={waiting} />}
     <canvas ref={canvas} data-testid="editor-monitor-visualizer" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />
     {failure && <p role="status" className="ui-scrollbar absolute left-1 right-1 top-1 z-10 max-h-[40%] overflow-y-auto break-words rounded bg-black/80 p-1 text-xs">{failure}</p>}
   </>
