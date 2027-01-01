@@ -59,13 +59,13 @@ export class Light {
   private green = 0
   private blue = 0
 
-  constructor(readonly width: number, readonly height: number, colors: Colors) {
+  constructor(readonly width: number, readonly height: number, colors: Colors, readable: boolean) {
     this.light = channels(width * height)
     const [low, tall] = [Math.max(2, Math.floor(width / SHRINK)), Math.max(2, Math.floor(height / SHRINK))]
     this.small = { width: low, height: tall, glow: channels(low * tall), spare: new Float32Array(low * tall) }
     this.image = new ImageData(width, height)
     this.canvas = new OffscreenCanvas(width, height)
-    const context = this.canvas.getContext('2d')
+    const context = this.canvas.getContext('2d', { willReadFrequently: readable })
     if (!context) throw new Error(SURFACE_FAILED)
     this.context = context
     this.floor = linear(colors.ground)
@@ -165,7 +165,7 @@ export function lit(bloom: number, exposure: number, paint: (light: Light, momen
     if (!light) {
       const [width, height] = [stage.width * stage.glow, stage.height * stage.glow]
       const shrink = Math.min(1, Math.sqrt(MOST_PIXELS / (width * height)))
-      light = new Light(Math.max(8, Math.round(width * shrink)), Math.max(8, Math.round(height * shrink)), stage.colors)
+      light = new Light(Math.max(8, Math.round(width * shrink)), Math.max(8, Math.round(height * shrink)), stage.colors, stage.stepped)
       lights.set(stage, light)
     }
     light.clear()

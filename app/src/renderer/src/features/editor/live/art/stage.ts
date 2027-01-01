@@ -60,6 +60,8 @@ export class Stage {
     this.g.fillRect(x, y, width, height)
   }
 
+  get stepped(): boolean { return this.steps !== null }
+
   get white(): readonly number[] { return this.ink }
 
   shade(key: 'black' | 'white' | 'gleam'): string {

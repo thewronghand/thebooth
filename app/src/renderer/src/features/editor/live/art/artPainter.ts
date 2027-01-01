@@ -11,7 +11,7 @@ import { Track, type Tone as Sounding } from './track'
 
 const SURFACE_FAILED = '그림판을 만들지 못했습니다.'
 export interface Tint { veil?: number; ink?: string; strike?: string }
-export interface ArtLook { style: VisualizerStyle; dots: boolean; tint?: (tone: Tone) => Tint }
+export interface ArtLook { style: VisualizerStyle; dots: boolean; stepped?: boolean; tint?: (tone: Tone) => Tint }
 
 const LEVEL_COUNT = 48
 const GLOW_SCALE = 1.5
@@ -188,12 +188,12 @@ export class ArtPainter implements SlotPainter {
     const [left, top, right, bottom] = this.box
     const [width, height] = [Math.max(1, Math.round((right - left) * scale)), Math.max(1, Math.round((bottom - top) * scale))]
     const known = sheets[tone]
-    const { style, dots } = this.art
+    const { style, dots, stepped = false } = this.art
     const colors = tinted(THEME_COLORS[style][tone], tint)
     const fits = known?.image.width === width && known.image.height === height
     if (fits && known.stage.colors.ink === colors.ink && known.stage.colors.hues[0] === colors.hues[0]) return known
     const image = fits ? known.image : new OffscreenCanvas(width, height)
-    const context = fits ? known.context : image.getContext('2d')
+    const context = fits ? known.context : image.getContext('2d', { willReadFrequently: stepped })
     if (!context) throw new Error(SURFACE_FAILED)
     const grain = { scale, glow: dots ? 1 : GLOW_SCALE / scale, dots }
     const sheet = { image, context, stage: new Stage(context, width, height, colors, grain) }

@@ -48,7 +48,7 @@ const DRUMS: Scene = { ...FULL, sound: { ...heard(0), tones: [] }, alone: { mr: 
 const SILENT: Scene = { ...FULL, sound: { levels: { rate: 30, count: 48, values: new Uint8Array(48 * 30 * 3) }, hits: [], tones: [] }, words: [] }
 
 const pixels = (data: Uint8ClampedArray) => createHash('sha256').update(data).digest('hex')
-let sheets: { width: number; height: number; calls: Call[] }[] = []
+let sheets: { width: number; height: number; calls: Call[]; readable: boolean }[] = []
 let developed: Uint8ClampedArray[] = []
 let returned: Uint8ClampedArray[] = []
 const read = new WeakSet<Uint8ClampedArray>()
@@ -69,10 +69,10 @@ beforeEach(() => {
   })
   vi.stubGlobal('OffscreenCanvas', class {
     constructor(readonly width: number, readonly height: number) {}
-    getContext() {
+    getContext(_kind: string, options?: CanvasRenderingContext2DSettings) {
       const { context, calls } = recorder()
       const known = context as unknown as Record<string, unknown>
-      sheets.push({ width: this.width, height: this.height, calls })
+      sheets.push({ width: this.width, height: this.height, calls, readable: options?.willReadFrequently ?? false })
       const extra = Object.fromEntries<(...args: unknown[]) => unknown>(EXTRA_METHODS.map((name) => [name, (...args) => { calls.push([name, ...args]) }]))
       const gradient = (...args: unknown[]) => { calls.push(['gradient', ...args]); return { addColorStop: (...stop: unknown[]) => { calls.push(['stop', ...stop]) } } }
       extra.arc = (...args) => { if (Number(args[2]) < 0) throw new Error(`음수 반지름 ${String(args[2])}`); calls.push(['arc', ...args]) }
@@ -108,6 +108,17 @@ const written = (calls: readonly Call[]) => calls.filter(([name]) => name === 'f
 const MOMENTS = [0, 2.6, 7.31, 15, SECONDS - 0.01, SECONDS + 20]
 
 describe('새 비주얼라이저 그림', () => {
+  it.each(VIEWS)('%s: 도트에서 픽셀을 되읽는 그림판만 되읽기용으로 만든다', (view) => {
+    for (const style of STYLES) {
+      const before = sheets.length
+      painted(view, [7.31], { style })
+      const made = sheets.slice(before)
+      const reads = made.filter(({ calls }) => calls.some(([name]) => name === 'getImageData'))
+      expect(reads.every(({ readable }) => readable)).toBe(true)
+      expect(made.some(({ readable }) => readable)).toBe(reads.length > 0)
+    }
+  })
+
   it('고르는 목록에 하나씩 빠짐없이 있고, 모두 따라갈 소리를 고를 수 있다', () => {
     expect([...ART_GROUPS.flatMap(({ views }) => views)].sort()).toEqual([...VIEWS].sort())
     expect(VIEWS.every(drawsSound)).toBe(true)

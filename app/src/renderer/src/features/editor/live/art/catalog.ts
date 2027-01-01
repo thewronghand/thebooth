@@ -9,10 +9,12 @@ import { flow, plexus, rhythmScore, starChart, trace, tracker } from './scenes'
 import type { Drawing } from './stage'
 import type { Track } from './track'
 import { scatter, tumbler } from './type'
-import type { SmallView } from '@/lib/api'
+import type { SmallView, SquareView } from '@/lib/api'
 
 export type ArtView = Exclude<SmallView, 'off' | 'ring' | 'spectrum' | 'ridge' | 'wave'>
 export type Piece = (track: Track) => Drawing
+
+export const STEPPED: ReadonlySet<SquareView> = new Set<ArtView>(['curtain', 'kurage', 'drift', 'starwords', 'berries'])
 
 export const PIECES: Readonly<Record<ArtView, Piece>> = {
   curtain,
