@@ -4,25 +4,26 @@ const COLORS = {
   light: { paper: '#eceef3', blue: '#3f72b2', pink: '#ee78ac', blend: 'multiply' },
   dark: { paper: '#1c1b30', blue: '#7fa9d6', pink: '#d0608f', blend: 'screen' }
 } as const
-const PETALS = [0, 45, 90, 135, 180, 225, 270, 315]
-const LEAVES = 'M50 96 C50 84 50 76 49 64 M49.5 88 C36 90 26 84 20 72 C34 70 46 76 49.5 88 Z M50 82 C60 82 71 77 76 65 C63 64 53 70 50 82 Z'
+const CHERRIES = [[32, 66], [66, 61]] as const
+
+const shade = (x: number, y: number) => `M${x + 16.45} ${y - 9.5} A19 19 0 0 1 ${x - 9.5} ${y + 16.45} A44 44 0 0 0 ${x + 16.45} ${y - 9.5} Z`
+const shines = (shift: number) => CHERRIES.map(([x, y]) => <ellipse key={x} cx={x - 7 - shift} cy={y - 9 - shift / 2} rx="5" ry="3" transform={`rotate(-38 ${x - 7 - shift} ${y - 9 - shift / 2})`} />)
 
 export const risoThumbnail: Thumbnail = (mode, id) => {
   const { paper, blue, pink, blend } = COLORS[mode]
-  const screen = (name: string, ink: string, radius: number, turn: number) => <pattern id={`${id}${name}`} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform={`rotate(${turn})`}><circle cx="2" cy="2" r={radius} fill={ink} /></pattern>
-  const petals = PETALS.map((turn) => <ellipse key={turn} cx="48" cy="21" rx="8.6" ry="14" transform={`rotate(${turn} 48 41)`} />)
   return <>
-    <defs>{screen('pale', pink, 1.1, 20)}{screen('tint', blue, 1.25, 45)}</defs>
+    <defs><pattern id={`${id}dots`} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(20)"><circle cx="2" cy="2" r="1.25" fill={pink} /></pattern></defs>
     <rect width="96" height="96" fill={paper} />
     <g style={{ mixBlendMode: blend }}>
-      <circle cx="66" cy="30" r="34" fill={`url(#${id}pale)`} />
-      <g fill={pink}>{petals}</g>
-      <path d={LEAVES} fill={`url(#${id}pale)`} />
+      <rect x="8" y="8" width="80" height="80" fill={`url(#${id}dots)`} opacity="0.55" />
+      <g fill={pink}>{CHERRIES.map(([x, y]) => <circle key={x} cx={x} cy={y} r="19" />)}</g>
+      {mode === 'light' && <g fill="#ffffff">{shines(0)}</g>}
     </g>
-    <g transform="translate(3 2.5)" style={{ mixBlendMode: blend }}>
-      <g fill={`url(#${id}tint)`} stroke={blue} strokeWidth="1.6">{petals}</g>
-      <circle cx="48" cy="41" r="9.5" fill={blue} />
-      <path d={LEAVES} fill={blue} stroke={blue} strokeWidth="3" strokeLinejoin="round" />
+    <g transform="translate(2.5 2)" style={{ mixBlendMode: blend }}>
+      <path d="M32 50 C34 34 44 20 58 12 C60 26 64 36 66 44" stroke={blue} strokeWidth="3.6" strokeLinecap="round" fill="none" />
+      <path d="M57 13 C66 4 82 6 90 18 C78 26 64 24 57 13 Z" fill={blue} />
+      <g stroke={blue} strokeWidth="2.4" fill="none">{CHERRIES.map(([x, y]) => <circle key={x} cx={x} cy={y} r="19" />)}</g>
+      <g fill={blue}>{CHERRIES.map(([x, y]) => <path key={x} d={shade(x, y)} />)}{mode === 'dark' && shines(2)}</g>
     </g>
   </>
 }

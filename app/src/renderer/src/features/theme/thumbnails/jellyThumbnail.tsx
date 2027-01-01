@@ -1,33 +1,54 @@
 import type { Thumbnail } from './dots'
 
 const COLORS = {
-  light: { ground: '#fdecef', drop: '#f9d3db', top: '#f9b9c6', bottom: '#e2748d', rim: '#cf5f7b', deep: '#b94a69', shadow: '#f3bcc8' },
-  dark: { ground: '#3a242b', drop: '#523039', top: '#f5bac7', bottom: '#cf6c86', rim: '#a34a62', deep: '#7c2c42', shadow: '#291920' }
+  light: { far: '#fff8f9', near: '#fbdbe1', shadow: '#eeaebc' },
+  dark: { far: '#2b1a20', near: '#4a2f38', shadow: '#24151a' }
 } as const
+const TINTS = {
+  pink: ['#f48fa8', '#cf5f7b'],
+  yellow: ['#ffd27a', '#dd9a35'],
+  green: ['#9fdcc0', '#55a884'],
+  violet: ['#b9b4f2', '#7b73cc'],
+  orange: ['#ffb38a', '#dd7848']
+} as const
+const BEAN = 'M-17 1 C-17 -9 -10 -12 -4 -10 C-1 -9 1 -9 4 -10 C10 -12 17 -9 17 1 C17 10 9 12 0 12 C-9 12 -17 10 -17 1 Z'
 
-const Bear = ({ grow }: { grow: number }) => <>
-  {[[30, 22, 8], [66, 22, 8], [48, 33, 21], [25, 58, 8.5], [71, 58, 8.5], [35, 80, 10.5], [61, 80, 10.5]].map(([x, y, r]) => <circle key={`${x},${y}`} cx={x} cy={y} r={r + grow} />)}
-  <ellipse cx="48" cy="64" rx={21 + grow} ry={20 + grow} />
-</>
+interface Bean { x: number; y: number; turn: number; scale: number; haze: number; tint: keyof typeof TINTS }
+
+const BEANS: readonly Bean[] = [
+  { x: 12, y: 14, turn: -20, scale: 0.3, haze: 0.55, tint: 'violet' },
+  { x: 31, y: 11, turn: 25, scale: 0.28, haze: 0.58, tint: 'orange' },
+  { x: 50, y: 14, turn: -8, scale: 0.31, haze: 0.55, tint: 'green' },
+  { x: 70, y: 11, turn: 30, scale: 0.28, haze: 0.58, tint: 'pink' },
+  { x: 88, y: 15, turn: -25, scale: 0.32, haze: 0.53, tint: 'yellow' },
+  { x: 22, y: 26, turn: 18, scale: 0.52, haze: 0.3, tint: 'yellow' },
+  { x: 47, y: 29, turn: -28, scale: 0.55, haze: 0.27, tint: 'pink' },
+  { x: 74, y: 27, turn: 12, scale: 0.54, haze: 0.29, tint: 'violet' },
+  { x: 6, y: 44, turn: -35, scale: 0.9, haze: 0.08, tint: 'green' },
+  { x: 80, y: 49, turn: -22, scale: 1, haze: 0, tint: 'orange' },
+  { x: 38, y: 64, turn: -16, scale: 1.75, haze: 0, tint: 'pink' },
+  { x: 86, y: 90, turn: 24, scale: 1.7, haze: 0, tint: 'violet' },
+  { x: 8, y: 97, turn: 16, scale: 1.3, haze: 0, tint: 'yellow' }
+]
 
 export const jellyThumbnail: Thumbnail = (mode, id) => {
-  const { ground, drop, top, bottom, rim, deep, shadow } = COLORS[mode]
+  const { far, near, shadow } = COLORS[mode]
   return <>
-    <defs><linearGradient id={`${id}body`} gradientUnits="userSpaceOnUse" x1="0" y1="12" x2="0" y2="92"><stop offset="0" stopColor={top} /><stop offset="1" stopColor={bottom} /></linearGradient></defs>
-    <rect width="96" height="96" fill={ground} />
-    <g fill={drop}><circle cx="10" cy="34" r="6" /><circle cx="86" cy="36" r="4" /><circle cx="88" cy="12" r="8" /><circle cx="9" cy="78" r="3.5" /><circle cx="14" cy="10" r="3" /></g>
-    <ellipse cx="48" cy="90" rx="34" ry="4.5" fill={shadow} />
-    <g fill={rim}><Bear grow={2} /></g>
-    <g fill={`url(#${id}body)`}><Bear grow={0} /></g>
-    <g fill={deep} opacity="0.3"><circle cx="30" cy="22" r="4" /><circle cx="66" cy="22" r="4" /><ellipse cx="48" cy="66" rx="12.5" ry="12" /><circle cx="35" cy="82" r="5" /><circle cx="61" cy="82" r="5" /></g>
-    <ellipse cx="48" cy="40" rx="9.5" ry="7.5" fill="#ffffff" opacity="0.45" />
-    <g fill={deep}><circle cx="39" cy="31" r="2.8" /><circle cx="57" cy="31" r="2.8" /><ellipse cx="48" cy="37" rx="3.2" ry="2.3" /></g>
-    <path d="M44 42 Q46.5 44.5 48 42 Q49.5 44.5 52 42" stroke={deep} strokeWidth="1.8" strokeLinecap="round" fill="none" />
-    <g fill="#ffffff" opacity="0.85">
-      <ellipse cx="37" cy="20" rx="6.5" ry="3" transform="rotate(-28 37 20)" /><circle cx="29" cy="26.5" r="1.7" />
-      <ellipse cx="33" cy="55" rx="2.8" ry="6" transform="rotate(18 33 55)" /><circle cx="31.5" cy="65" r="1.6" />
-      <ellipse cx="22.5" cy="54.5" rx="2.6" ry="1.6" transform="rotate(-35 22.5 54.5)" /><ellipse cx="68.5" cy="54.5" rx="2.6" ry="1.6" transform="rotate(-35 68.5 54.5)" />
-      <ellipse cx="30.5" cy="75.5" rx="3" ry="1.7" transform="rotate(-35 30.5 75.5)" /><ellipse cx="57" cy="75.5" rx="3" ry="1.7" transform="rotate(-35 57 75.5)" />
-    </g>
+    <defs><linearGradient id={`${id}floor`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={far} /><stop offset="0.75" stopColor={near} /></linearGradient></defs>
+    <rect width="96" height="96" fill={`url(#${id}floor)`} />
+    {BEANS.map(({ x, y, turn, scale, haze, tint: name }) => {
+      const [fill, rim] = TINTS[name]
+      return <g key={`${x},${y}`} transform={`translate(${x} ${y}) scale(${scale})`}>
+        <ellipse cx="2" cy="12.5" rx="16" ry="4" fill={shadow} opacity={1 - haze} />
+        <g transform={`rotate(${turn})`}>
+          <path d={BEAN} fill={fill} stroke={rim} strokeWidth="2" />
+          <path d="M-15 2 C-10 9 8 10 15 2 C14 9 8 10.6 0 10.6 C-8 10.6 -14 9 -15 2 Z" fill={rim} opacity="0.4" />
+          <path d="M-14.6 0 C-14.6 -7.4 -9.6 -9.8 -4.6 -8.2 C-1 -7 1 -7 4.6 -8.2 C9.6 -9.8 14.6 -7.4 14.6 0 C8 4 -8 4 -14.6 0 Z" fill="#ffffff" opacity="0.28" />
+          <path d="M-11 -2.5 Q-10 -6.2 -5.6 -6" stroke="#ffffff" strokeWidth="2.8" strokeLinecap="round" fill="none" opacity="0.95" />
+          <circle cx="-0.6" cy="-4.4" r="1.3" fill="#ffffff" opacity="0.95" />
+          {haze > 0 && <path d={BEAN} fill={far} stroke={far} strokeWidth="2.4" opacity={haze} />}
+        </g>
+      </g>
+    })}
   </>
 }
