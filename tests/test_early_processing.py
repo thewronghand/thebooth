@@ -196,7 +196,7 @@ def test_make_joins_a_waiting_prepare(
 ) -> None:
     queue: JobQueue = early.client.app.state.jobs  # type: ignore[attr-defined]
     gate = threading.Event()
-    queue.submit("pull", lambda _progress: gate.wait(5))
+    queue.submit("make", lambda _progress: gate.wait(5))
     job = early.start("prepare")
     early.lyrics("가사")
     assert early.start("make") == job
@@ -312,7 +312,7 @@ def test_waiting_prepare_with_old_settings_does_nothing(
 ) -> None:
     queue: JobQueue = early.client.app.state.jobs  # type: ignore[attr-defined]
     gate = threading.Event()
-    queue.submit("pull", lambda _progress: gate.wait(5))
+    queue.submit("make", lambda _progress: gate.wait(5))
     job = early.start("prepare")
     early.settings(pitch_extractor="rmvpe")
     gate.set()
@@ -351,7 +351,7 @@ def test_what_a_running_prepare_allows(
 def test_prepare_cancels_waiting_tastes(early: Early) -> None:
     queue: JobQueue = early.client.app.state.jobs  # type: ignore[attr-defined]
     gate = threading.Event()
-    queue.submit("pull", lambda _progress: gate.wait(5))
+    queue.submit("make", lambda _progress: gate.wait(5))
     taste = early.request("POST", f"{early.base}/taste", 202, model_id="htdemucs", start=0)
     job = early.start("prepare")
     assert early.job(taste["job_id"])["status"] == "cancelled"
