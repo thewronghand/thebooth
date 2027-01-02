@@ -68,4 +68,6 @@ def report_failure(exc: BaseException, level: Level, *, gpu: GpuFailure | None =
             "driver": gpu["driver"],
             "code": gpu["code"],
         }
-    print(ERROR_PREFIX + json.dumps(report), file=sys.stderr, flush=True)
+    # 동시에 도는 정렬의 진행 막대는 줄을 바꾸지 않고 쓴다. 앱은 줄 첫머리의 접두어로만 알아본다.
+    sys.stderr.write(f"\n{ERROR_PREFIX}{json.dumps(report)}\n")
+    sys.stderr.flush()

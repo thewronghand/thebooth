@@ -488,7 +488,7 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 | `GET /songs/{id}/recordings/{rec}/sound` | 다시 듣기용 16비트 PCM 한 구간 (`kind`, `frame`, `frames`) |
 | `POST /songs/{id}/recordings/{rec}/export` | 반주와 목소리를 합친 MP3 저장 작업 생성 (202, `job_id`) |
 | `DELETE /songs/{id}` | 곡을 삭제 보관함으로 이동 (`deleted_path`) |
-| `GET /jobs` | 최근 작업 최대 50개, 최신순 |
+| `GET /jobs` | 최근 작업 50개와 그보다 먼저 만든 끝나지 않은 작업, 최신순 |
 | `GET /jobs/{id}` | 작업 상태 스냅샷 |
 | `GET /jobs/{id}/events` | 작업 이벤트 SSE |
 | `POST /jobs/{id}/cancel` | 대기·실행 중 작업 취소 (202, 종료된 작업은 409) |
@@ -623,7 +623,8 @@ MP4에는 ffmpeg가 필요하다. `lyrics`가 `null`(기본값)이거나 `true`�
 곡 정보의 `alignment_issues`에서 제공하며 `resolved_blocks`로 수동 수정 여부를 나타낸다. 상태는 `queued → running → done | failed | cancelled`이며
 대기 중에도 취소할 수 있다. 완료된 작업 기록은 완료 순서 기준 최근 100개만 유지하며, 삭제된 작업 조회와
 SSE 연결은 404다. 단계 식별자는 `load`, `separate`, `pitch`, `align`, `render`, `write`,
-`download`, `export`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 작업은 FIFO 순서로 하나씩 실행된다.
+`download`, `export`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 곡 작업은 FIFO 순서로 하나씩 실행된다.
+모델 받기(`pull`)는 따로 줄을 서서 하나씩 실행되며 곡 작업과 동시에 돌 수 있다.
 `prepare`가 대기·실행 중일 때 `make`를 요청하면 새 작업 대신 같은 `job_id`의 `kind`가 `make`로 바뀌고
 `status` 이벤트가 나간다. 분리·음표가 끝나면 같은 작업에서 정렬이 이어진다. `created_at`도 `make`를 요청한
 시각으로 바뀐다. `prepare`만 하고 아직 `make`를 하지 않은 곡은 곡 정보의 `sound_only`가 `true`다.
