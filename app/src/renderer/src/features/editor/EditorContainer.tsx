@@ -16,7 +16,7 @@ import type { RegisterLeaveGuard } from './leaveGuards'
 import { MakeModal } from './MakeModal'
 import { projectStatus, useProjectSave, type ProjectStatus, type RegisterProject } from './projectSave'
 import { RunningMakeGuard } from './RunningMakeGuard'
-import { soundReady, soundStopped } from './soundState'
+import { soundIdle, soundReady } from './soundState'
 import { SourceEmpty } from './SourceEmpty'
 import { useAlignWait, type MakeStarted } from './useAlignWait'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
@@ -59,7 +59,7 @@ function EditorContent({ api, visible, onBack, onPrepare, onSaveProject, firstMa
   const [firstMakeModal, setFirstMakeModal] = useState(() => initial || (firstMakePending && activeMake))
   const [makeOpen, setMakeOpen] = useState(() => activeMake || (initial && !(alignWait.held && soundReady(song))))
   const [waitingSound, setWaitingSound] = useState(() => alignWait.held && initial && !soundReady(song))
-  if (waitingSound && soundStopped(song)) setWaitingSound(false)
+  if (waitingSound && soundIdle(song)) setWaitingSound(false)
   else if (waitingSound && soundReady(song) && song.job?.kind !== 'prepare') { setWaitingSound(false); setMakeOpen(false) }
   const closeMake = () => { setMakeOpen(false); setWaitingSound(false) }
   async function makeInModal(): Promise<MakeStarted> {

@@ -21,6 +21,7 @@ import { usePitchEditor } from '@/features/editor/usePitchEditor'
 import { usePitchFlatten, type PitchFlatten } from '@/features/editor/usePitchFlatten'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { timingBlock } from './fixtures'
+import { startHolds } from '@/features/editor/startHolds'
 import type { AlignWait } from '@/features/editor/useAlignWait'
 import { AlignWaitLine } from '@/features/onboarding/AlignWaitLine'
 
@@ -276,4 +277,15 @@ it('가사 모델을 기다리는 줄을 편집기 위쪽에 보이고, 저장�
   alignWait = { ...wait, ready: true, phase: { kind: 'done' } }; harness!.rerender(); await flush()
   expect(line()?.props.unsaved).toBe(true); expect(start).not.toHaveBeenCalled()
   await click('실행 취소'); expect(start).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['편집기 닫기', async () => { void guard.ask('navigate'); await flush() }],
+  ['내보내기', () => click('내보내기')]
+] as const)('편집기 자체의 「%s」 확인 창이 떠 있는 동안은 저절로 시작하지 않게 막고, 답하면 푼다', async (title, ask) => {
+  await mount(); await editTiming(); await ask()
+  const shown = findElement(harness!.tree, (item) => item.type === Modal && item.props.title === title && item.props.open === true)!
+  expect(startHolds.freeTurn()).toBeNull()
+  ;(shown.props.onClose as () => void)(); await flush()
+  expect(startHolds.freeTurn()).not.toBeNull()
 })

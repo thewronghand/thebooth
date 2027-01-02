@@ -43,12 +43,13 @@ let song: Song
 let job: JobSnapshot | null
 let started: string[]
 let refuse: boolean
+let onUpdate: () => Promise<void>
 let visible: boolean
 let work: EditorWork
 let views: HookHarness[]
 let container: HookHarness; let content: HookHarness; let starter: HookHarness; let modal: HookHarness | undefined
 
-beforeEach(() => { alignWaits.clear(); started = []; refuse = false; visible = true; work = idleWork(); job = null; views = []; modal = undefined; shared.resume.mockReset(); phase({ kind: 'running', progress: 0.62 }) })
+beforeEach(() => { alignWaits.clear(); started = []; refuse = false; onUpdate = async () => {}; visible = true; work = idleWork(); job = null; views = []; modal = undefined; shared.resume.mockReset(); phase({ kind: 'running', progress: 0.62 }) })
 afterEach(() => { leave(); alignWaits.clear() })
 
 function phase(next: PullPhase): void { shared.phase = next; shared.models = [separator, whisper(next.kind === 'done')] }
@@ -56,7 +57,7 @@ function leave(): void { modal?.unmount(); modal = undefined; for (const view of
 function put(next: Song, snapshotNow: JobSnapshot | null = job): void { song = next; job = snapshotNow }
 const session = () => ({
   song, current: () => song, pending: false, jobId: job?.id ?? null, jobKind: job?.kind ?? null, job: { snapshot: job, error: null, lastSequence: 0 }, snapshot: job, error: null, variants: [],
-  setSong: (next: Song) => { song = next }, refresh: async () => song, update: async () => song, cancel: async () => {}, startProxy: async () => true,
+  setSong: (next: Song) => { song = next }, refresh: async () => song, update: async () => { await onUpdate(); return song }, cancel: async () => {}, startProxy: async () => true,
   start: async (kind: 'make' | 'prepare') => {
     started.push(kind)
     if (refuse) return false
@@ -183,6 +184,24 @@ describe('기다리는 동안 바꾸면', () => {
     expect(held()).toBe(true); expect(started).toEqual([])
     await pull({ kind: 'done' }); expect(started).toEqual(['make'])
   })
+  it.each([['성공', prepared], ['실패', snapshot({ id: 'sound', kind: 'prepare', status: 'failed' })]])('분리 모델을 바꿔 「다음」을 눌러도 기다림이 남고, 새 소리 처리가 끝난 뒤 시작한다(지난 처리: %s)', async (_, last) => {
+    await open({ ...processed, last_job: last }); await submitLyrics(); await openMake()
+    onUpdate = async () => {
+      put({ ...song, status: { separation: 'stale', notes: 'stale', alignment: 'none' } }); shared.session = session()
+      container.rerender(); await container.flush(); content.rerender(); await content.flush()
+      expect(held()).toBe(true)
+    }
+    if (frame()?.props.title === '가사 넣기') await press('이전')
+    await press('다음')
+    expect(started).toEqual(['prepare']); expect(held()).toBe(true)
+    await finishSound(); await closeMake(); await pull({ kind: 'done' }); expect(started).toEqual(['prepare', 'make'])
+  })
+  it.each(['failed', 'cancelled'] as const)('바꾼 모델의 소리 처리가 %s로 끝나면 기다림을 끝낸다', async (status) => {
+    await hold(); await openMake()
+    onUpdate = async () => { put({ ...song, status: { separation: 'stale', notes: 'stale', alignment: 'none' } }) }
+    if (frame()?.props.title === '가사 넣기') await press('이전')
+    await press('다음'); await finishSound(status); expect(held()).toBe(false)
+  })
   it.each([['저장하지 않은 편집', { dirty: true }], ['저장 중', { pending: true }]])('%s이 있으면 기다리다가 풀리면 시작한다', async (_, edits) => {
     await hold(); work = idleWork(edits); await pull({ kind: 'done' }); expect(started).toEqual([])
     work = idleWork(); await settle(); expect(started).toEqual(['make'])
@@ -208,12 +227,13 @@ describe('편집기를 나가면', () => {
     await open(kept); expect(held()).toBe(true); expect(modalProps()).toBeUndefined()
     await pull({ kind: 'done' }); expect(started).toEqual(['make'])
   })
-  it('소리 처리 중에 다시 열면 창에서 진행을 이어 보이고, 처리가 사라졌으면 가사 화면을 보인다', async () => {
+  it('소리 처리 중에 다시 열면 창에서 진행을 이어 보이고, 처리가 사라졌으면 가사 화면을 보이되 기다림은 남긴다', async () => {
     const busy: Song = { ...unmade, has_lyrics: true, job: { job_id: 'prepare', kind: 'prepare', status: 'running' } }
     alignWaits.hold(song.id); await open(busy)
     expect(footer()).toBeUndefined(); expect(inModal((item) => item.type === SongJobProgress)).toBeDefined()
     leave(); await open({ ...busy, job: null })
-    expect(held()).toBe(false); expect(inModal((item) => item.type === SongJobProgress)).toBeUndefined()
+    expect(held()).toBe(true); expect(inModal((item) => item.type === SongJobProgress)).toBeUndefined()
+    await closeMake(); await pull({ kind: 'done' }); expect(started).toEqual(['make'])
   })
   it('화면이 가려져 있으면 시작하지 않는다', async () => {
     await hold(); visible = false; await pull({ kind: 'done' }); expect(started).toEqual([])

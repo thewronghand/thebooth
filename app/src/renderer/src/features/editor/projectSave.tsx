@@ -4,6 +4,7 @@ import { useLatestRef } from '@/hooks/useLatestRef'
 import { errorMessage, type Api, type Song } from '@/lib/api'
 import { holdEngine } from '@/lib/engineWrites'
 import { checkFolder, writeHelpFromError, writeHelpText } from '@/lib/folderCheck'
+import { startHolds } from './startHolds'
 import { addRecentProject, chooseProjectSavePath, defaultProjectName } from '@/lib/projectFile'
 import { reportFailure } from '@shared/reportFailure'
 
@@ -53,6 +54,7 @@ export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song
       if (!current || saving.current) return false
       saving.current = true
       const release = holdEngine()
+      const allowStart = startHolds.hold()
       try {
         let path = as ? null : projectStatus(current).path
         if (!path) {
@@ -71,7 +73,7 @@ export function useProjectSave(api: Api, song: Song | null, setSong: (song: Song
         const blocked = await writeHelpFromError(reason)
         showNotice(blocked ? writeHelpText(blocked) : errorMessage(reason, '프로젝트를 저장하지 못했습니다.'), 'danger')
         return false
-      } finally { saving.current = false; release() }
+      } finally { saving.current = false; release(); allowStart() }
     }
   }))
   return handle

@@ -5,7 +5,7 @@ import { useAlignerPull } from '@/features/onboarding/useModelPulls'
 import type { useSongController } from '@/features/songs/useSongController'
 import { useApplyEffect } from '@/hooks/useApplyEffect'
 import type { Song } from '@/lib/api'
-import { soundReady, soundStopped } from './soundState'
+import { soundFailedSince, soundReady } from './soundState'
 
 export type MakeStarted = boolean | 'held'
 
@@ -22,14 +22,15 @@ type Session = Pick<ReturnType<typeof useSongController>, 'start' | 'current'>
 
 export function useAlignWait(song: Song, session: Session): AlignWait & { make: () => Promise<MakeStarted> } {
   const { phase, waitable, resume } = useAlignerPull()
-  const held = useSyncExternalStore(alignWaits.subscribe, alignWaits.get, alignWaits.get).has(song.id)
-  const over = held && (!song.has_lyrics || soundStopped(song))
+  const wait = useSyncExternalStore(alignWaits.subscribe, alignWaits.get, alignWaits.get).get(song.id)
+  const held = wait !== undefined
+  const over = held && (!song.has_lyrics || soundFailedSince(song, wait.priorJob))
   useApplyEffect(() => { if (over) alignWaits.take(song.id) }, [over, song.id])
 
   async function hold(now: Song): Promise<MakeStarted> {
     const processed = soundReady(now) && now.job?.kind !== 'prepare'
     if (!processed && !await session.start('prepare')) return false
-    alignWaits.hold(song.id)
+    alignWaits.hold(song.id, now.last_job?.id)
     return 'held'
   }
   async function make(): Promise<MakeStarted> {
@@ -38,7 +39,7 @@ export function useAlignWait(song: Song, session: Session): AlignWait & { make: 
     if (aligns && phase.kind !== 'done' && (waitable || held)) return hold(now)
     const waited = alignWaits.take(song.id)
     const started = await session.start('make')
-    if (!started && waited) alignWaits.hold(song.id)
+    if (!started && waited) alignWaits.hold(song.id, now.last_job?.id)
     return started
   }
   function start(): void {

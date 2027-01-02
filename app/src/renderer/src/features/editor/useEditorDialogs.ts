@@ -5,6 +5,7 @@ import { showNotice } from '@/components/notice'
 import { recordingDesk } from '@/features/practice/recording/recordingDesk'
 import type { EditorProps, RemakeTarget } from './editorProps'
 import type { LeaveDecision, LeaveReason } from './leaveGuards'
+import { startHolds } from './startHolds'
 import type { EditorWork } from './unsavedWork'
 
 interface UnsavedItem { text: string; batchim: boolean }
@@ -24,6 +25,11 @@ interface Options extends Pick<EditorProps, 'visible' | 'busy' | 'onBack' | 'onO
 
 export function useEditorDialogs({ song, edits, lyrics, writes }: EditorWork, { visible, busy, onBack, onOpenMake, onOpenExport, confirm, confirmReset, makeLabel, guideSaving, leavesElsewhere, pause }: Options) {
   const request = useRef(false)
+  function begin(): () => void {
+    request.current = true
+    const allowStart = startHolds.hold()
+    return () => { request.current = false; allowStart() }
+  }
   function leaveBlocked(): string | null {
     if (edits.saving()) return '편집한 내용을 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.'
     return request.current ? '' : null
@@ -35,12 +41,12 @@ export function useEditorDialogs({ song, edits, lyrics, writes }: EditorWork, { 
     const lyricsChanged = lyrics.isOpen && lyrics.dirty
     const recording = recordingDesk.unsaved(song.id)
     if (!timing && !edits.notesDirty && !lyricsChanged && !recording) return true
-    request.current = true
+    const end = begin()
     try {
       const what = unsavedPhrase([timing && { text: `블록 ${edits.dirtyCount}개의 타이밍`, batchim: true }, edits.notesDirty && { text: '음정', batchim: true }, lyricsChanged && { text: '가사', batchim: false }, recording && { text: '녹음', batchim: true }])
       const close = reason === 'close'
       return await confirm({ title: '편집기 닫기', message: `저장하지 않은 ${what} 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
-    } finally { request.current = false }
+    } finally { end() }
   }
   async function settled(): Promise<boolean> {
     const saved = await writes.settle()
@@ -54,12 +60,12 @@ export function useEditorDialogs({ song, edits, lyrics, writes }: EditorWork, { 
   }
   async function openAction(action: 'make' | 'export', target?: RemakeTarget): Promise<void> {
     if (!visible || guideSaving || (busy && song.job?.kind !== (action === 'export' ? 'export' : 'prepare')) || request.current || edits.saving()) return
-    request.current = true
+    const end = begin()
     try {
       if (!await settled()) return
       if (edits.dirty && !await confirm(action === 'export' ? { title: '내보내기', message: `저장하지 않은 ${edits.dirtyWhat}은 내보내기에 반영되지 않습니다. 계속할까요?`, action: '계속' } : { title: makeLabel, message: `저장하지 않은 ${edits.dirtyWhat}이 있습니다. ${makeLabel}를 열까요?`, action: '열기' })) return
       if (action === 'export') onOpenExport?.(); else onOpenMake?.(target)
-    } finally { request.current = false }
+    } finally { end() }
   }
   function discard(): void {
     if (!edits.dirty || request.current || edits.saving()) return
@@ -68,20 +74,20 @@ export function useEditorDialogs({ song, edits, lyrics, writes }: EditorWork, { 
   }
   async function openLyrics(): Promise<void> {
     if (!visible || busy || request.current || edits.saving()) return
-    request.current = true
+    const end = begin()
     try {
       if (edits.dirtyCount && !await confirm({ title: '가사 편집', message: '가사를 정렬하면 저장하지 않은 타이밍이 바뀔 수 있습니다. 가사 편집을 열까요?', action: '열기' })) return
       lyrics.open()
-    } finally { request.current = false }
+    } finally { end() }
   }
   async function closeLyrics(): Promise<void> {
     if (request.current) return
-    request.current = true
+    const end = begin()
     try {
       if (lyrics.submitting) { lyrics.warnCloseWhileRunning({ label: '가사 저장하기', onClose: lyrics.close }); return }
       if (lyrics.dirty && !await confirm({ title: '가사 편집 닫기', message: '저장하지 않은 가사가 있습니다. 닫을까요?', action: '닫기' })) return
       lyrics.close()
-    } finally { request.current = false }
+    } finally { end() }
   }
   return { asking: () => request.current, leaveBlocked, confirmLeave, back, openAction, discard, openLyrics, closeLyrics }
 }
