@@ -51,13 +51,13 @@ export function ExportForm({ song, models, busy, exportBlocked = false, onPrepar
   const request = () => exportRequest(form, visualizerStyle(form.screen_theme ?? undefined), orientation)
   const estimate = useExportEstimate(api, song.id, blocked ? null : request(), song.preview_video)
   const actions = <div className="flex items-center gap-4">
-    {estimate && <span className="text-sm text-slate-600">{estimate}</span>}
+    <span role="status" className="text-sm text-slate-600">{estimate}</span>
     <ReasonButton type="button" disabled={blocked} reason={problem} onClick={() => { guide.stop(); onExport(request()) }}>내보내기</ReasonButton>
   </div>
   return <section className="space-y-5">
     <fieldset disabled={busy || !made} className="space-y-5 disabled:opacity-60">
-      <ExportDestination songTitle={song.title} form={form} setForm={setForm} onError={setError} checkFolder={checkFolder} />
-      <ExportFormats form={form} setForm={setForm} videoProblem={videoProblem} practiceProblem={screenProblem(song, models, 'boothplay', form.lyrics === true)} onPrepare={onPrepare} />
+      <ExportDestination songTitle={song.title} form={form} orientation={orientation} setForm={setForm} onError={setError} checkFolder={checkFolder} />
+      <ExportFormats form={form} setForm={setForm} videoProblem={videoProblem} practiceProblem={screenProblem(song, models, 'boothplay', form.lyrics === true)} onPrepare={onPrepare} onPreviewChange={guide.stop} />
       <div className="grid gap-6 lg:grid-cols-2">
         <ExportScreenPanel song={song} form={form} orientation={orientation} onOrientation={onOrientation} preview={api && !videoProblem ? { api, position: scene, onRetryProxy } : null} />
         <ExportSoundPanel form={form} setForm={setForm} onError={setError} guideReady={hasNotes(song)} preview={api ? guide : null} />

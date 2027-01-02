@@ -2,7 +2,7 @@ import { Button, Input } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import { useState } from 'react'
 import { WriteHelpView } from '@/components/WriteHelpView'
-import type { ExportSettings } from '@/lib/api'
+import type { ExportSettings, Orientation } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
 import type { WriteHelp } from '@/lib/folderCheck'
 import { HEADING, type SetExport } from './exportSection'
@@ -11,20 +11,22 @@ import { madePerKey, trackMark, variantLabel } from './songLogic'
 interface Props {
   songTitle: string
   form: ExportSettings
+  orientation: Orientation
   setForm: SetExport
   onError: (message: string) => void
   checkFolder?: (path: string) => Promise<WriteHelp | null>
 }
 
-function keySuffix(form: ExportSettings): string | null {
+function keySuffix(form: ExportSettings, orientation: Orientation): string | null {
   const [first, ...others] = form.variants
   if (!first || !madePerKey(form)) return null
-  return `- ${variantLabel(first)}${trackMark(form.tracks)}${others.length ? ` 외 ${others.length}개` : ''}`
+  const upright = orientation === 'portrait' && !form.formats.includes('mp3') ? ' - 세로' : ''
+  return `- ${variantLabel(first)}${upright}${trackMark(form.tracks)}${others.length ? ` 외 ${others.length}개` : ''}`
 }
 
-export function ExportDestination({ songTitle, form, setForm, onError, checkFolder }: Props) {
+export function ExportDestination({ songTitle, form, orientation, setForm, onError, checkFolder }: Props) {
   const [writeHelp, setWriteHelp] = useState<WriteHelp | null>(null)
-  const suffix = keySuffix(form)
+  const suffix = keySuffix(form, orientation)
   async function chooseFolder(): Promise<void> {
     try {
       const folder = await bridge().openFolder()
