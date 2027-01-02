@@ -12,5 +12,5 @@ export function useTimingRevision(song: Song, snapshot: JobSnapshot | null): str
   const latest = finishedMake(snapshot, song.last_job)
   const [kept, setKept] = useState(latest)
   if (latest !== null && latest !== kept) setKept(latest)
-  return latest ?? (isMaking(song) ? null : kept)
+  return latest ?? (isMaking(song) ? 'making' : kept)
 }

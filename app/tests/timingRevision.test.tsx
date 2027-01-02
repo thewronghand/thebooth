@@ -31,10 +31,14 @@ it('만든 뒤 내보내는 동안과 내보낸 뒤에도 값이 그대로다', 
   expect(await show('export', 'out', 'done')).toBe(made)
 })
 
-it.each(['make', 'prepare'] as const)('%s 작업이 도는 동안은 비우고 끝나면 새 값이 된다', async (kind) => {
+it.each((['make', 'prepare'] as const).flatMap((kind) => (['done', 'failed', 'cancelled'] as const).map((end) => [kind, end] as const)))('%s 작업이 도는 동안과 %s로 끝난 뒤의 값은 앞선 값과 다르다', async (kind, end) => {
   const made = await show('make', 'made', 'done')
-  expect(await show(kind, 'again', 'running')).toBeNull()
-  const again = await show(kind, 'again', 'done')
-  expect(again).not.toBeNull()
-  expect(again).not.toBe(made)
+  const running = await show(kind, 'again', 'running')
+  const ended = await show(kind, 'again', end)
+  expect(new Set([made, running, ended]).size).toBe(3)
+})
+
+it('내보내기만 끝난 곡도 다시 만드는 동안에는 값이 달라진다', async () => {
+  const exported = await show('export', 'out', 'done')
+  expect(await show('make', 'made', 'running')).not.toBe(exported)
 })
