@@ -148,6 +148,15 @@ def test_job_queue_releases_after_failed_or_cancelled_job(
         queue.shutdown()
 
 
+def test_failed_model_pull_leaves_song_job_memory_alone(releases: list[str]) -> None:
+    queue = JobQueue()
+    try:
+        _wait_terminal(queue, [queue.submit("pull", job) for job in (_fails, _cancelled)])
+    finally:
+        queue.shutdown()
+    assert releases == []
+
+
 def test_job_queue_survives_release_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     # 해제가 실패해도 작업자 스레드가 살아 있어 다음 작업이 끝까지 돈다
     monkeypatch.setattr(devices, "gc", SimpleNamespace(collect=_boom))

@@ -622,7 +622,8 @@ MP4에는 ffmpeg가 필요하다. `lyrics`가 `null`(기본값)이거나 `true`�
 곡 정보의 `alignment_issues`에서 제공하며 `resolved_blocks`로 수동 수정 여부를 나타낸다. 상태는 `queued → running → done | failed | cancelled`이며
 대기 중에도 취소할 수 있다. 완료된 작업 기록은 완료 순서 기준 최근 100개만 유지하며, 삭제된 작업 조회와
 SSE 연결은 404다. 단계 식별자는 `load`, `separate`, `pitch`, `align`, `render`, `write`,
-`download`, `export`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 작업은 FIFO 순서로 하나씩 실행된다.
+`download`, `export`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 곡 작업은 FIFO 순서로 하나씩 실행된다.
+모델 받기(`pull`)는 따로 줄을 서서 하나씩 실행되며 곡 작업과 동시에 돌 수 있다.
 영상 작업은 정렬 캐시가 적중해도 `align` 단계를 보고한다.
 `message`는 단계가 바뀌면 비워지고, 이후 새 `message` 이벤트로 갱신된다. 취소 요청 안내도
 단계가 바뀌면 비워지므로 취소 상태는 `cancel_requested`로 판단한다. 모델 받기의 첫 파일 안내는
