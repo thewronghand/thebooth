@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { FfmpegPull } from '@/features/onboarding/useModelPulls'
 import type { ReactNode } from 'react'
 import { Button } from '@thewrong/ui'
 import { ApiError, type Api, type SceneLayout, type Song, type SquareView, type TimingUpdate, type WideView } from '@/lib/api'
@@ -452,6 +453,27 @@ it('사본이 없는 영상 곡을 열면 사본 작업을 자동 요청한다',
   parent = new HookHarness(() => EditorScreen({ api, song: { ...song, preview_video: 'none' }, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, onStartProxy: start }))
   await parent.flush()
   expect(start).toHaveBeenCalledOnce()
+})
+
+it('ffmpeg를 받는 동안 열어 둔 영상 곡은 설치가 끝나면 사본 작업을 요청한다', async () => {
+  const start = vi.fn().mockResolvedValue(true)
+  const api = { audioUrl: () => '', getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 1, values: [[0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [] }), getNotes: vi.fn().mockResolvedValue({ notes: [], auto: [], edited: false }) } as unknown as Api
+  let ffmpeg: FfmpegPull = { waiting: true, installed: null }
+  parent = new HookHarness(() => EditorScreen({ api, song: { ...song, preview_video: 'none' }, visible: true, busy: false, initialIndex: null, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged: () => {}, onMake: async () => true, ffmpeg, onStartProxy: start }))
+  await parent.flush()
+  const status = async () => {
+    const shown = element(parent!.tree, (item) => item.type === Monitor).props as unknown as Parameters<typeof Monitor>[0]
+    const view = new HookHarness(() => Monitor({ ...shown, settings }))
+    await view.flush()
+    try { return JSON.stringify(element(view.tree, (item) => item.type === 'span' && JSON.stringify(item.props.children).includes('중입니다.')).props.children) }
+    finally { view.unmount() }
+  }
+  expect(await status()).toContain('영상 처리 도구를 받는 중입니다.')
+  expect(start).not.toHaveBeenCalled()
+  ffmpeg = { waiting: false, installed: { id: 'pull', at: '2027-01-02T10:00:00Z' } }
+  parent.rerender(); await parent.flush()
+  expect(start).toHaveBeenCalledOnce()
+  expect(await status()).toContain('미리보기 영상을 만드는 중입니다.')
 })
 
 it('연속 드래그 중 완료된 요청을 반영하고 늦은 옛 응답은 무시한다', async () => {

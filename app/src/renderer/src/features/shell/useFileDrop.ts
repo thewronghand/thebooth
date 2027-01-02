@@ -4,7 +4,7 @@ import { isSourceFile } from '@/features/songs/songSetup'
 import { useEventListener } from '@/hooks/useEventListener'
 import { bridge } from '@/lib/bridge'
 import { isBoothFileName } from '@/lib/projectFile'
-import { FOLDER_SETUP_FIRST, MIGRATING } from './notices'
+import { MIGRATING, SETUP_FIRST } from './notices'
 import type { FolderGateState } from './useFolderGate'
 import type { ProjectOpening } from './useProjectOpening'
 
@@ -19,7 +19,7 @@ export function useFileDrop(opening: ProjectOpening, gate: FolderGateState, acce
     event.preventDefault()
     if (opening.migrating()) { showNotice(MIGRATING); return }
     const folders = gate.now()
-    if (folders === 'setup') { showNotice(FOLDER_SETUP_FIRST); return }
+    if (folders === 'setup' || folders === 'models') { showNotice(SETUP_FIRST[folders]); return }
     if (!accepts || opening.busy) return
     const file = event.dataTransfer.files[0]
     const booth = file ? isBoothFileName(file.name) : false

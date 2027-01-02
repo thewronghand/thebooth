@@ -1,13 +1,16 @@
 import { showNotice } from '@/components/notice'
-import { droppedSourceNotice, FOLDER_SETUP_QUEUED, FOLDER_SETUP_QUEUED_WITH_SOURCE, FOLDER_SETUP_RESUME } from './notices'
+import type { OpenProjectOptions } from '@/lib/api'
+import { droppedSourceNotice, FOLDER_SETUP_QUEUED, FOLDER_SETUP_QUEUED_WITH_SOURCE, FOLDER_SETUP_RESUME, MODEL_SETUP_QUEUED, MODEL_SETUP_RESUME } from './notices'
+
+interface WaitingProject { path: string; options?: OpenProjectOptions }
 
 export class WaitingFiles {
-  private projects: string[] = []
+  private projects: WaitingProject[] = []
   private source: string | null = null
 
-  hasProject(path: string): boolean { return this.projects.includes(path) }
-  addProject(path: string): void { if (!this.hasProject(path)) this.projects.push(path) }
-  nextProject(): string | undefined { return this.projects.shift() }
+  hasProject(path: string): boolean { return this.projects.some((item) => item.path === path) }
+  addProject(path: string, options?: OpenProjectOptions): void { if (!this.hasProject(path)) this.projects.push({ path, options }) }
+  nextProject(): WaitingProject | undefined { return this.projects.shift() }
 
   keepSource(path: string): void { this.source = path }
   takeSource(): string | null {
@@ -23,5 +26,9 @@ export class WaitingFiles {
   announceSetup(): void {
     if (this.projects.length > 0) showNotice(this.source === null ? FOLDER_SETUP_QUEUED : FOLDER_SETUP_QUEUED_WITH_SOURCE)
     else if (this.source !== null) showNotice(FOLDER_SETUP_RESUME)
+  }
+  announceModels(): void {
+    if (this.projects.length > 0) showNotice(MODEL_SETUP_QUEUED)
+    else if (this.source !== null) showNotice(MODEL_SETUP_RESUME)
   }
 }

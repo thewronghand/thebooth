@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { useChoice } from '@/components/useChoice'
 import { SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import { ApiError, errorMessage, type Api, type OpenProjectOptions } from '@/lib/api'
 import { addRecentProject } from '@/lib/projectFile'
 import { bridge } from '@/lib/bridge'
@@ -8,11 +9,12 @@ import { reportFailure } from '@shared/reportFailure'
 
 type ConflictChoice = NonNullable<OpenProjectOptions['on_conflict']>
 
-export function openConflict(error: unknown): { kind: 'workspace_dirty'; otherSource: boolean } | { kind: 'source_missing'; name: string } | null {
+export function openConflict(error: unknown): { kind: 'workspace_dirty'; otherSource: boolean } | { kind: 'source_missing'; name: string } | { kind: 'video_deferred'; name: string } | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null
   const body = error.body
   if (typeof body !== 'object' || body === null || !('code' in body)) return null
   if (body.code === 'workspace_dirty') return { kind: 'workspace_dirty', otherSource: 'other_source' in body && body.other_source === true }
+  if (body.code === 'video_deferred') return { kind: 'video_deferred', name: 'name' in body && typeof body.name === 'string' ? body.name : '' }
   if (body.code === 'source_missing') {
     const source = 'source' in body ? body.source : null
     const name = typeof source === 'object' && source !== null && 'original_name' in source && typeof source.original_name === 'string' ? source.original_name : ''
@@ -21,25 +23,29 @@ export function openConflict(error: unknown): { kind: 'workspace_dirty'; otherSo
   return null
 }
 
-export function useProjectOpen(api: Api | null, onOpened: (songId: string) => void) {
+interface VideoHold { mustWait: () => boolean; hold: (name: string, path: string, options: OpenProjectOptions) => void }
+
+export function useProjectOpen(api: Api | null, onOpened: (songId: string) => void, video: VideoHold) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
+  const latestVideo = useLatestRef(video)
   const { choose: chooseConflict, dialog: conflictDialog } = useChoice<ConflictChoice>()
   const { choose: chooseRelink, dialog: relinkDialog } = useChoice<'pick'>()
-  const open = useCallback(async (path: string, target: Api | null = api): Promise<void> => {
+  const open = useCallback(async (path: string, target: Api | null = api, chosen: OpenProjectOptions = {}): Promise<void> => {
     if (!target || busy.current) return
     busy.current = true; setPending(true); setError(null)
-    const options: OpenProjectOptions = {}
+    const options = { ...chosen }
     try {
       for (;;) {
         try {
-          const result = await target.openProject(path, options)
+          const result = await target.openProject(path, latestVideo.current.mustWait() ? { ...options, defer_video: true } : options)
           void addRecentProject(path).catch((reason: unknown) => reportFailure('[project] 최근 항목 등록 실패', reason))
           onOpened(result.song.id)
           return
         } catch (reason) {
           const found = openConflict(reason)
+          if (found?.kind === 'video_deferred') { latestVideo.current.hold(found.name, path, options); return }
           if (found?.kind === 'workspace_dirty' && !options.on_conflict) {
             const choice = await chooseConflict({
               title: '저장하지 않은 작업이 있어요',
@@ -72,6 +78,6 @@ export function useProjectOpen(api: Api | null, onOpened: (songId: string) => vo
     } finally {
       busy.current = false; setPending(false)
     }
-  }, [api, onOpened, chooseConflict, chooseRelink])
+  }, [api, onOpened, chooseConflict, chooseRelink, latestVideo])
   return { open, pending, busy: () => busy.current, error, clearError: () => setError(null), dialogs: <>{conflictDialog}{relinkDialog}</> }
 }

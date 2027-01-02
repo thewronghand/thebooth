@@ -9,6 +9,7 @@ vi.mock('@/components/useParked', () => ({ useParked: () => ({ keep: () => null,
 vi.mock('react', async (importOriginal) => ({ ...await importOriginal<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/hooks/useJob', () => ({ useJob: () => ({ snapshot: null, error: null }) }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
+vi.mock('@/hooks/useJobs', () => ({ useJobs: () => ({}), useJobRestart: () => () => {} }))
 const warn = vi.hoisted(() => vi.fn())
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: warn, useRunningCloseToast: () => warn }))
 const confirmToast = vi.hoisted(() => vi.fn())

@@ -29,7 +29,7 @@ from thebooth.project.workspace import state, workspace_digests
 from thebooth.slot_media import discard_colors, discard_unused
 from thebooth.song import ID_RE, Background, ProjectLink, Song
 from thebooth.song_source import ingest_source
-from thebooth.video_options import IMAGE_EXTENSIONS
+from thebooth.video_options import IMAGE_EXTENSIONS, VIDEO_FFMPEG_MISSING, needs_missing_ffmpeg
 
 
 class SourceMissing(ValueError):
@@ -38,6 +38,14 @@ class SourceMissing(ValueError):
     def __init__(self, ref: SourceRef) -> None:
         super().__init__(f"원곡 파일을 찾을 수 없습니다: {ref.original_name}")
         self.ref = ref
+
+
+class VideoDeferred(ValueError):
+    """영상 원곡을 새로 넣어야 하는데 ffmpeg를 아직 받는 중이다. 아무것도 바꾸지 않았다."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(VIDEO_FFMPEG_MISSING)
+        self.name = name
 
 
 class WorkspaceDirty(ValueError):
@@ -263,10 +271,16 @@ def _find_source(source: SourceRef, path: Path, relink: Path | None) -> Path:
     raise SourceMissing(source)
 
 
-def _restore(lib: Library, file: _OpenedFile, relink: Path | None) -> OpenResult:
+def _restore(lib: Library, file: _OpenedFile, relink: Path | None, defer_video: bool) -> OpenResult:
     """작업 공간을 파일 내용으로 새로 만든다."""
     project = file.project
     source_path = _find_source(project.source, file.path, relink) if project.source else None
+    if (
+        defer_video
+        and source_path is not None
+        and needs_missing_ffmpeg(source_path, lib.models_root)
+    ):
+        raise VideoDeferred(source_path.name)
     song_id, folder, incoming, deleted = lib._allocate()
     try:
         record = None
@@ -303,6 +317,7 @@ def open_file(
     relink: Path | None = None,
     on_conflict: OnConflict | None = None,
     guard: Callable[[str], None] | None = None,
+    defer_video: bool = False,
 ) -> OpenResult:
     """프로젝트 파일을 연다. 작업 공간이 있으면 이어서 쓰고, 없으면 파일 내용으로 만든다.
 
@@ -310,6 +325,7 @@ def open_file(
     낸다. on_conflict로 작업 공간 유지(keep_workspace)·파일 내용 사용(use_file)을 고른다.
     use_file은 원곡이 같으면 작업 공간을 파일 내용으로 덮어쓰고, 원곡이 다르면 새 작업 공간을
     만들고 기존 작업 공간은 내용을 지우지 않은 채 파일과의 연결만 끊는다(other_source).
+    defer_video면 영상 원곡을 새로 넣어야 하는데 ffmpeg가 없을 때 넣지 않고 VideoDeferred를 낸다.
     guard는 작업 공간 내용을 바꾸기 전에 그 곡 id로 부른다(작업 중이면 예외를 내게).
     """
     project = read(path)
@@ -322,7 +338,7 @@ def open_file(
             if result is not None:
                 return result
             stale = existing.id
-    result = _restore(lib, file, relink)
+    result = _restore(lib, file, relink, defer_video)
     if stale is not None:
         _disconnect(lib, stale, project.project_id)
     return result

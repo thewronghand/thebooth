@@ -9,7 +9,7 @@ import { appScreen, appView, canRebuildRuntime, windowLayoutOf } from '@/feature
 import { EngineStatus } from '@/features/prepare/EngineStatus'
 import { RuntimePanel } from '@/features/prepare/RuntimePanel'
 import { SettingsModal, type SettingsTab } from '@/features/prepare/SettingsModal'
-import { FOLDER_SETUP_FIRST, MIGRATING } from '@/features/shell/notices'
+import { MIGRATING, SETUP_FIRST } from '@/features/shell/notices'
 import { useEditorSession } from '@/features/shell/useEditorSession'
 import { useEngineApi } from '@/features/shell/useEngineApi'
 import { useFileDrop } from '@/features/shell/useFileDrop'
@@ -51,7 +51,7 @@ export default function App() {
   function showSettings(tab: SettingsTab): void {
     if (opening.migrating()) { showNotice(MIGRATING); return }
     const folders = gate.now()
-    if (folders === 'setup') { showNotice(FOLDER_SETUP_FIRST); return }
+    if (folders === 'setup' || folders === 'models') { showNotice(SETUP_FIRST[folders]); return }
     if (folders === 'loading') return
     opening.clearError(); setSettingsTab(tab); setSettingsOpen(true)
   }
@@ -89,7 +89,7 @@ export default function App() {
     {leave.dialog}
     {settingsModal}
     {error && <p className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-lg rounded-xl bg-amber-50 p-4 text-sm text-amber-900 shadow-lg" role="alert">{error}</p>}
-    <StartScreen api={api} busy={opening.busy} onNew={() => void opening.create()} onOpenDialog={() => void opening.openDialog()} onOpenPath={(path) => void opening.openProject(path)} onSettings={showGeneral} onPrepare={showEnvironment} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!opening.busy) opening.openEditor(id) }} onMigratingChange={opening.changeMigrating} onFolderSetupChange={opening.changeFolderGate} />
+    <StartScreen api={api} busy={opening.busy} onNew={() => void opening.create()} onOpenDialog={() => void opening.openDialog()} onOpenPath={(path) => void opening.openProject(path)} onSettings={showGeneral} onPrepare={showEnvironment} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!opening.busy) opening.openEditor(id) }} onMigratingChange={opening.changeMigrating} onFolderSetupChange={opening.changeFolderGate} videoWait={opening.videoWait} />
   </main>
   return <div data-main-screen="" className="min-h-(--view-height) bg-surface text-slate-900">
     {opening.dialogs}
@@ -106,6 +106,7 @@ export default function App() {
       {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
       {settingsModal}
       {errorAlert}
+      {opening.videoWait}
       {lastApi && session.songId && <div hidden={!editorVisible}><EditorContainer key={session.editorKey} api={lastApi} id={session.songId} visible={editorVisible} firstMakes={opening.firstMakes} registerLeaveGuard={session.registerLeaveGuard} registerProject={session.registerProject} onSaveProject={() => void leave.saveProject(false)} onProjectStatus={session.changeStatus} onBack={opening.leaveEditor} onPrepare={showEnvironment} /></div>}
       {view.showSongs && !api && <div className="mt-8"><Button size="small" variant="secondary" appearance="outlined" onClick={showEnvironment}>환경 설정</Button></div>}
     </main>

@@ -1,11 +1,15 @@
 import type { Song } from '@/lib/api'
 
-export const SOURCE_EXTENSIONS = ['mp3', 'm4a', 'wav', 'flac', 'ogg', 'webm', 'mp4', 'mov', 'm4v', 'mkv']
+const VIDEO_SOURCE_EXTENSIONS = ['webm', 'mp4', 'mov', 'm4v', 'mkv']
+export const SOURCE_EXTENSIONS = ['mp3', 'm4a', 'wav', 'flac', 'ogg', ...VIDEO_SOURCE_EXTENSIONS]
 
-export function isSourceFile(name: string): boolean {
+function hasExtension(name: string, extensions: readonly string[]): boolean {
   const extension = name.split('.').pop()?.toLowerCase()
-  return name.includes('.') && extension !== undefined && SOURCE_EXTENSIONS.includes(extension)
+  return name.includes('.') && extension !== undefined && extensions.includes(extension)
 }
+
+export const isSourceFile = (name: string): boolean => hasExtension(name, SOURCE_EXTENSIONS)
+export const isVideoSource = (name: string): boolean => hasExtension(name, VIDEO_SOURCE_EXTENSIONS)
 
 export interface SetupForm {
   sourcePath: string

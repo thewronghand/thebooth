@@ -89,6 +89,7 @@ def add_project_files(app: FastAPI, state: ServerState) -> None:
                 body.relink,
                 on_conflict=body.on_conflict,
                 guard=state.no_project_overwrite,
+                defer_video=body.defer_video,
             )
         except project.WorkspaceDirty as exc:
             return JSONResponse(
@@ -109,6 +110,11 @@ def add_project_files(app: FastAPI, state: ServerState) -> None:
                     "code": "source_missing",
                     "source": exc.ref.model_dump(mode="json"),
                 },
+                status_code=409,
+            )
+        except project.VideoDeferred as exc:
+            return JSONResponse(
+                {"error": str(exc), "code": "video_deferred", "name": exc.name},
                 status_code=409,
             )
         except (ValueError, OSError) as exc:
