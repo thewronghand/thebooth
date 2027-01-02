@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { FfmpegPull } from '@/features/onboarding/useModelPulls'
 import type { OpenAlignmentHelp } from '@/features/songs/AlignmentHelp'
 import type { AlignmentIssues, Api, Song } from '@/lib/api'
 import type { RegisterLeaveGuard } from './leaveGuards'
@@ -26,6 +27,7 @@ export interface EditorProps {
   onSaved: (song: Song) => void
   onChanged: () => void
   onMake: () => Promise<boolean>
+  ffmpeg?: FfmpegPull
   onStartProxy?: () => Promise<boolean>
   onOpenMake?: (target?: RemakeTarget) => void
   onOpenExport?: () => void

@@ -81,6 +81,7 @@ export function ModelRow({ model, api, jobId, onJob, onForget, onCompleted, revi
     setDeleting(true)
     try {
       await api.deleteModel(model.id)
+      if (jobId) onForget(model.id, jobId)
       await onCompleted()
     } catch (error) {
       setActionError(errorMessage(error, '모델을 지우지 못했습니다.'))

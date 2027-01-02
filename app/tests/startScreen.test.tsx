@@ -6,6 +6,7 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 const shared = vi.hoisted(() => ({ session: {} as Record<string, unknown>, seen: undefined as unknown }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
+vi.mock('@/hooks/useJobs', () => ({ useJobs: () => ({}), useJobRestart: () => () => {} }))
 vi.mock('@/features/songs/useSongController', () => ({
   useSongController: (_api: unknown, _id: string, onSong?: (song: unknown) => void) => {
     const song = shared.session.song

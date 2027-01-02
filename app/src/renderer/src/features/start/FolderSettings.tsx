@@ -20,10 +20,11 @@ interface Props {
   api: Api
   state: FolderSettingsState
   mode: 'setup' | 'settings'
-  onSaved: (state: FolderSettingsState) => void
+  onSaving?: () => () => void
+  onSaved: (state: FolderSettingsState) => void | Promise<void>
 }
 
-export function FolderSettingsForm({ api, state, mode, onSaved }: Props) {
+export function FolderSettingsForm({ api, state, mode, onSaving, onSaved }: Props) {
   const [draft, setDraft] = useState<Record<Key, string>>(() => ({
     projectFolder: state.projectFolder ?? state.suggested.projectFolder,
     exportFolder: state.exportFolder ?? state.suggested.exportFolder
@@ -62,7 +63,9 @@ export function FolderSettingsForm({ api, state, mode, onSaved }: Props) {
       }
       setHelp(failures)
       if (Object.keys(failures).length > 0) return
-      onSaved(await bridge().setFolderSettings({ projectFolder: draft.projectFolder, exportFolder: draft.exportFolder }))
+      const undo = onSaving?.()
+      const saved = await bridge().setFolderSettings({ projectFolder: draft.projectFolder, exportFolder: draft.exportFolder }).catch((reason: unknown) => { undo?.(); throw reason })
+      await onSaved(saved)
     } catch { setError('폴더 설정을 저장하지 못했습니다. 다시 시도해 주세요.') }
     finally { setPending(false) }
   }

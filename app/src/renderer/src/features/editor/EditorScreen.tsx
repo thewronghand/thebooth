@@ -81,7 +81,7 @@ export function EditorScreen(props: EditorProps) {
   useAbortableEffect((signal) => {
     signal.addEventListener('abort', () => cancelConfirmation())
   }, [api, song.id, song.has_lyrics, song.lyrics_revision, song.status.alignment, busy, visible, edits.edits, edits.rows, edits.selected, lyrics.isOpen, lyrics.dirty, cancelConfirmation])
-  const proxy = useAutoProxy(song, { visible, busy, makeOpen, onStartProxy })
+  const proxy = useAutoProxy(song, { visible, busy, makeOpen, ffmpeg: props.ffmpeg, onStartProxy })
   useWaveformLoad(api, song, wave, edits.report)
   useTimingLoad(api, song, edits)
   useMonitorFit(layout, wave.waveform)
@@ -130,9 +130,9 @@ export function EditorScreen(props: EditorProps) {
     screen: () => screenPanel(song, screen, inputs, { busy, titlesPending: titles.pending, pick: areaPick })
   }, { width: inspectorSize.width })
   const pickArea = (area: PickedArea) => { inspector.show('screen'); areaPick.choose(area) }
-  const monitor = (shown: PracticePlayback, fill = false) => <PanelBoundary message="미리보기를 표시하지 못했습니다."><Monitor api={api} song={song} settings={fill ? screen.settings : screen.shown} draft={draftUpdates(edits.drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={screen.backgroundRevision} fontCache={fontCache} fill={fill} onPick={fill ? undefined : pickArea} proxyFailed={proxy.failed} onRetryProxy={proxy.retry} /></PanelBoundary>
+  const monitor = (shown: PracticePlayback, fill = false) => <PanelBoundary message="미리보기를 표시하지 못했습니다."><Monitor api={api} song={song} settings={fill ? screen.settings : screen.shown} draft={draftUpdates(edits.drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={screen.backgroundRevision} fontCache={fontCache} fill={fill} onPick={fill ? undefined : pickArea} proxyFailed={proxy.failed} proxyWaiting={props.ffmpeg?.waiting} onRetryProxy={proxy.retry} /></PanelBoundary>
   const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={mode.lock} onChange={(next) => void mode.change(next)} />
-  return <>{dialog}{visible && practicing && <PanelBoundary message="연습 화면을 표시하지 못했습니다." className="stage fixed inset-0 top-(--titlebar-height) z-40 bg-brand-950 text-white" action={<Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void mode.change('edit')}>편집으로 돌아가기</Button>}><PracticeScreen api={api} song={song} lines={edits.lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRootRef} pauseRef={practicePauseRef} onBack={() => void dialogs.back()} renderMonitor={(shown) => monitor(shown, true)} /></PanelBoundary>}<div ref={editorRootRef} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 top-(--titlebar-height) z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
+  return <>{dialog}{visible && practicing && <PanelBoundary message="연습 화면을 표시하지 못했습니다." className="stage fixed inset-0 top-(--titlebar-height) bottom-(--dock-height) z-40 bg-brand-950 text-white" action={<Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void mode.change('edit')}>편집으로 돌아가기</Button>}><PracticeScreen api={api} song={song} lines={edits.lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRootRef} pauseRef={practicePauseRef} onBack={() => void dialogs.back()} renderMonitor={(shown) => monitor(shown, true)} /></PanelBoundary>}<div ref={editorRootRef} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 top-(--titlebar-height) bottom-(--dock-height) z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
     {editorHeader(props, work, dialogs, inspector, { headerRef, modeSwitch: !practicing && modeSwitch, makeLabel, guideSaving: mixer.guideSaving, onChoose: choose })}
     <div className={`relative flex min-h-0 ${monitorFits ? 'flex-1' : 'shrink-0'}`}>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">

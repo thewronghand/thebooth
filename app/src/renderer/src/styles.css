@@ -58,7 +58,8 @@
 /* 외부 제약: titlebar-area-*는 OS 창 버튼이 차지하지 않는 제목 줄 영역이고, 페이지 확대·축소를 되돌린 값이다. macOS 전체 화면에서는 없어지지만 Windows 전체 화면에서는 남는다. */
 :root {
   --titlebar-height: env(titlebar-area-height, 0px);
-  --view-height: calc(100vh - var(--titlebar-height));
+  --dock-height: 0px;
+  --view-height: calc(100vh - var(--titlebar-height) - var(--dock-height));
 }
 :root[data-full-screen] {
   --titlebar-height: 0px;

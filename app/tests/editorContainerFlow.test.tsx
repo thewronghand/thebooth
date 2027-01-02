@@ -3,11 +3,12 @@ import type { ReactElement, ReactNode } from 'react'
 import type { AlignmentIssues, Api, Song } from '@/lib/api'
 import { findElement, HookHarness } from './hookHarness'
 
-const shared = vi.hoisted(() => ({ session: {} as Record<string, unknown> }))
+const shared = vi.hoisted(() => ({ session: {} as Record<string, unknown>, ffmpeg: { waiting: false, installed: null as { id: string; at: string } | null } }))
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [], pullJobs: {}, setPullJob: () => {}, forgetPullJob: () => {}, refresh: async () => 'ok' }) }))
 vi.mock('@/hooks/useJobs', () => ({ useJobs: () => ({}), useJobRestart: () => () => {} }))
 vi.mock('@/features/songs/useSongController', () => ({ useSongController: () => shared.session }))
+vi.mock('@/features/onboarding/useModelPulls', () => ({ useFfmpegPull: () => shared.ffmpeg }))
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { RunningMakeGuard } from '@/features/editor/RunningMakeGuard'
@@ -263,4 +264,15 @@ it('만들기가 끝난 곡을 내보내는 동안 편집기에 같은 타이밍
   current = { ...current, job: { job_id: 'out', kind: 'export', status: 'running' }, last_job: exporting }
   shared.session = session(current, exporting); await update()
   expect(reloadKey()).toBe(before)
+})
+
+it('편집기는 ffmpeg를 받는 중인지와 끝난 받기를 화면에 그대로 넘긴다', async () => {
+  const current: Song = { ...song, job: null, status: { separation: 'ready', notes: 'ready', alignment: 'ready' } }
+  shared.session = session(current, null)
+  const passed = () => findElement(content!.tree, (item) => item.type === EditorScreen)?.props.ffmpeg
+  shared.ffmpeg = { waiting: true, installed: null }
+  await mountContent(() => current)
+  expect(passed()).toEqual({ waiting: true, installed: null })
+  shared.ffmpeg = { waiting: false, installed: { id: 'pull', at: '2027-01-02T10:00:00Z' } }; await update()
+  expect(passed()).toEqual(shared.ffmpeg)
 })

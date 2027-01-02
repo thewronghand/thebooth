@@ -10,6 +10,7 @@ from thebooth.project.opening import (
     OnConflict,
     OpenResult,
     SourceMissing,
+    VideoDeferred,
     WorkspaceDirty,
     open_file,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "OpenResult",
     "ProjectFile",
     "SourceMissing",
+    "VideoDeferred",
     "WorkspaceDirty",
     "check_path",
     "export_legacy",
