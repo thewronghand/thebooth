@@ -2,7 +2,7 @@ import { useJobs } from '@/hooks/useJobs'
 import type { Model } from '@/lib/api'
 import type { JobEventsState } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
-import { ONBOARDING_MODELS, type OnboardingModel } from './onboardingMemory'
+import { ALIGNER, ONBOARDING_MODELS, type OnboardingModel } from './onboardingMemory'
 import { onboardingQueue, useOnboarding } from './onboardingQueue'
 import { onboardingModel, pullPhase, type PullPhase } from './pullPhase'
 
@@ -35,28 +35,30 @@ export function useModelPulls() {
   return { loaded, error, pending, pulls, resume }
 }
 
-const FFMPEG = ['ffmpeg'] as const
-
-function useFfmpegFacts() {
-  const { loaded, error, refresh, pending, pulls } = usePullFacts(FFMPEG)
+function useSinglePull(name: OnboardingModel) {
+  const { loaded, error, refresh, pending, pulls } = usePullFacts([name])
   const pull = pulls.at(0)
-  const waiting = pull ? pull.phase.kind === 'waiting' || pull.phase.kind === 'running' : !loaded && !error && pending.includes('ffmpeg')
-  return { loaded, error, refresh, pending, pull, waiting }
+  const unread: PullPhase = error ? { kind: 'failed', message: error } : { kind: loaded ? 'idle' : 'waiting' }
+  const waiting = pull ? pull.phase.kind === 'waiting' || pull.phase.kind === 'running' : !loaded && !error && pending.includes(name)
+  const unfinished = pull ? pull.pending && pull.phase.kind === 'failed' : !loaded && pending.includes(name)
+  function resume(): void {
+    if (!loaded) void refresh()
+    onboardingQueue.request(name)
+  }
+  return { snapshot: pull?.job?.snapshot, phase: pull?.phase ?? unread, waiting, unfinished, resume }
 }
 
 export function useFfmpegPull(): FfmpegPull {
-  const { pull, waiting } = useFfmpegFacts()
-  const snapshot = pull?.job?.snapshot
-  return { waiting, installed: snapshot?.status === 'done' && pull?.phase.kind === 'done' ? { id: snapshot.id, at: snapshot.created_at } : null }
+  const { snapshot, phase, waiting } = useSinglePull('ffmpeg')
+  return { waiting, installed: snapshot?.status === 'done' && phase.kind === 'done' ? { id: snapshot.id, at: snapshot.created_at } : null }
 }
 
 export function useFfmpegProgress() {
-  const { loaded, error, refresh, pending, pull, waiting } = useFfmpegFacts()
-  const unread: PullPhase = error ? { kind: 'failed', message: error } : { kind: loaded ? 'idle' : 'waiting' }
-  function resume(): void {
-    if (!loaded) void refresh()
-    onboardingQueue.request('ffmpeg')
-  }
-  const unfinished = pull ? pull.pending && pull.phase.kind === 'failed' : !loaded && pending.includes('ffmpeg')
-  return { waiting: waiting || unfinished, phase: pull?.phase ?? unread, resume }
+  const { phase, waiting, unfinished, resume } = useSinglePull('ffmpeg')
+  return { waiting: waiting || unfinished, phase, resume }
+}
+
+export function useAlignerPull() {
+  const { snapshot, phase, waiting, resume } = useSinglePull(ALIGNER)
+  return { waitable: phase.kind === 'done' || (waiting && !snapshot?.cancel_requested), phase, resume }
 }

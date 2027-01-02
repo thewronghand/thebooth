@@ -7,7 +7,8 @@ import type { JobEventsState } from '@/lib/jobEvents'
 import { useModels } from '@/lib/modelsContext'
 import { useSidecar } from '@/lib/sidecarContext'
 import { subscribeCancelledJobs } from '@/lib/startedJobs'
-import { ONBOARDING_MODELS } from './onboardingMemory'
+import { alignWaits } from './alignWaits'
+import { ALIGNER, ONBOARDING_MODELS } from './onboardingMemory'
 import { onboardingQueue, useOnboarding } from './onboardingQueue'
 import { onboardingModel, onboardingNameOf } from './pullPhase'
 
@@ -65,7 +66,9 @@ export function ModelPullRunner() {
   useAbortableEffect((signal) => {
     signal.addEventListener('abort', subscribeCancelledJobs((cancelled) => {
       const pulled = Object.entries(latest.current.pullJobs).find(([, jobId]) => jobId === cancelled)
-      if (pulled) dropModel(pulled[0])
+      if (!pulled) return
+      dropModel(pulled[0])
+      if (pulled[0] === ALIGNER) alignWaits.clear()
     }))
   }, [latest, dropModel])
 

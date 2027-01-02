@@ -19,6 +19,10 @@ export function soundReady(song: Pick<Song, 'status'>): boolean {
   return song.status.separation === 'ready' && song.status.notes === 'ready'
 }
 
+export function soundStopped(song: Pick<Song, 'status' | 'job'>): boolean {
+  return !soundReady(song) && song.job?.kind !== 'prepare' && song.job?.kind !== 'make'
+}
+
 export function soundState(song: Pick<Song, 'status' | 'job' | 'last_job'>, job: JobEventsState): SoundState | null {
   if (song.job?.kind === 'prepare') {
     const streamed = job.snapshot?.id === song.job.job_id

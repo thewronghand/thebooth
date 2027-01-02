@@ -8,7 +8,7 @@ vi.mock('react', async (original) => ({ ...await original<typeof import('react')
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [], pullJobs: {}, setPullJob: () => {}, forgetPullJob: () => {}, refresh: async () => 'ok' }) }))
 vi.mock('@/hooks/useJobs', () => ({ useJobs: () => ({}), useJobRestart: () => () => {} }))
 vi.mock('@/features/songs/useSongController', () => ({ useSongController: () => shared.session }))
-vi.mock('@/features/onboarding/useModelPulls', () => ({ useFfmpegPull: () => shared.ffmpeg }))
+vi.mock('@/features/onboarding/useModelPulls', () => ({ useFfmpegPull: () => shared.ffmpeg, useAlignerPull: () => ({ waitable: false, phase: { kind: 'done' }, resume: () => {} }) }))
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { RunningMakeGuard } from '@/features/editor/RunningMakeGuard'
@@ -97,7 +97,7 @@ it('다시 만들기를 열 때 편집기 재생 위치·곡 길이를 맛보기
 })
 
 function session(current: Song, last: ReturnType<typeof snapshot> | null) {
-  return { song: current, pending: false, jobId: last?.id ?? null, jobKind: last ? 'make' : null, job: { snapshot: last, error: null, lastSequence: 0 }, snapshot: last, error: null, variants: [], setSong: () => {}, refresh: async () => current, update: async () => current, start: async () => true, cancel: async () => {}, startProxy: async () => true }
+  return { song: current, current: () => current, pending: false, jobId: last?.id ?? null, jobKind: last ? 'make' : null, job: { snapshot: last, error: null, lastSequence: 0 }, snapshot: last, error: null, variants: [], setSong: () => {}, refresh: async () => current, update: async () => current, start: async () => true, cancel: async () => {}, startProxy: async () => true }
 }
 async function mountContent(current: () => Song, firstMakes?: Set<string>, extra: Partial<Parameters<typeof EditorContainer>[0]> = {}) {
   parent = new HookHarness(() => EditorContainer({ api: {} as Api, id: current().id, visible: true, firstMakes, onBack: () => {}, onPrepare: () => {}, ...extra })); await parent.flush()

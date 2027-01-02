@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react'
 import { useConfirmToast } from '@/components/confirmToast'
 import { useConfirm } from '@/components/useConfirm'
 import { PanelBoundary } from '@/features/errors/PanelBoundary'
+import { AlignWaitLine } from '@/features/onboarding/AlignWaitLine'
 import { ModeSwitch } from '@/features/practice/ModeSwitch'
 import { PracticeScreen, type PracticePlayback } from '@/features/practice/PracticeScreen'
 import { recordingDesk } from '@/features/practice/recording/recordingDesk'
@@ -29,6 +30,7 @@ import { SubtitleFontCache } from './subtitleRenderer'
 import { draftUpdates } from './timelineLogic'
 import { timelinePanel } from './timelinePanel'
 import { flushForProjectSave, settleForChain, unsavedNow, type EditorWork } from './unsavedWork'
+import { useAlignStart } from './useAlignStart'
 import { useAreaPick, type PickedArea } from './useAreaPick'
 import { useAutoProxy } from './useAutoProxy'
 import { useEditorDialogs } from './useEditorDialogs'
@@ -46,7 +48,7 @@ import { useSongTitle } from './useSongTitle'
 import { useSongWaveform, useWaveformLoad } from './useSongWaveform'
 
 export function EditorScreen(props: EditorProps) {
-  const { api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, helpOpen = false, onBack, onSaved, onChanged, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, registerTasteBridge, registerLeaveGuard } = props
+  const { api, song, visible, busy, makeOpen = false, exportOpen = false, initialIndex, reloadKey, helpOpen = false, onBack, onSaved, onChanged, onStartProxy, onOpenMake, onOpenExport, focusLyricsToken, registerTasteBridge, registerLeaveGuard, alignWait } = props
   const registrationRef = useRef<LeaveGuardRegistration | null>(null)
   const notifyUnsaved = useCallback(() => registrationRef.current?.changed(), [])
   const edits = useSongEdits(api, song, { busy, visible, reloadKey, initialIndex, notifyUnsaved, onChanged })
@@ -101,6 +103,7 @@ export function EditorScreen(props: EditorProps) {
     toggle: () => { if (playing) { setRepeating(false); mixer.pause() } else void mixer.playAll() }
   }
   const modalOpen = lyrics.isOpen || keyOpen || makeOpen || exportOpen || helpOpen
+  useAlignStart(work, { alignWait, visible, busy, occupied: modalOpen || practicing || mixer.guideSaving })
   const panelShown = visible && !practicing && !modalOpen && inspector.tab === 'screen' && (!drawerMode || inspector.drawer)
   const areaPick = useAreaPick(splitLayout(screen.shown), panelShown)
   const latest = useLatestRef({
@@ -131,9 +134,10 @@ export function EditorScreen(props: EditorProps) {
   }, { width: inspectorSize.width })
   const pickArea = (area: PickedArea) => { inspector.show('screen'); areaPick.choose(area) }
   const monitor = (shown: PracticePlayback, fill = false) => <PanelBoundary message="미리보기를 표시하지 못했습니다."><Monitor api={api} song={song} settings={fill ? screen.settings : screen.shown} draft={draftUpdates(edits.drafts)} {...shown} reloadKey={JSON.stringify([reloadKey, song.guide_playback_revision ?? null])} backgroundRevision={screen.backgroundRevision} fontCache={fontCache} fill={fill} onPick={fill ? undefined : pickArea} proxyFailed={proxy.failed} proxyWaiting={props.ffmpeg?.waiting} onRetryProxy={proxy.retry} /></PanelBoundary>
+  const jobProgress = alignWait?.held ? <>{props.jobProgress}<AlignWaitLine phase={alignWait.phase} unsaved={edits.dirty} onResume={alignWait.resume} /></> : props.jobProgress
   const modeSwitch = <ModeSwitch mode={practicing ? 'practice' : 'edit'} lock={mode.lock} onChange={(next) => void mode.change(next)} />
   return <>{dialog}{visible && practicing && <PanelBoundary message="연습 화면을 표시하지 못했습니다." className="stage fixed inset-0 top-(--titlebar-height) bottom-(--dock-height) z-40 bg-brand-950 text-white" action={<Button type="button" size="small" variant="secondary" appearance="outlined" onClick={() => void mode.change('edit')}>편집으로 돌아가기</Button>}><PracticeScreen api={api} song={song} lines={edits.lines} keysEnabled={!modalOpen} modeSwitch={modeSwitch} rootRef={practiceRootRef} pauseRef={practicePauseRef} onBack={() => void dialogs.back()} renderMonitor={(shown) => monitor(shown, true)} /></PanelBoundary>}<div ref={editorRootRef} tabIndex={-1} role="region" aria-label="편집" hidden={!visible || practicing} className="fixed inset-0 top-(--titlebar-height) bottom-(--dock-height) z-40 flex min-h-0 flex-col bg-slate-100 text-slate-900 outline-none">
-    {editorHeader(props, work, dialogs, inspector, { headerRef, modeSwitch: !practicing && modeSwitch, makeLabel, guideSaving: mixer.guideSaving, onChoose: choose })}
+    {editorHeader({ ...props, jobProgress }, work, dialogs, inspector, { headerRef, modeSwitch: !practicing && modeSwitch, makeLabel, guideSaving: mixer.guideSaving, onChoose: choose })}
     <div className={`relative flex min-h-0 ${monitorFits ? 'flex-1' : 'shrink-0'}`}>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {monitorFits && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">

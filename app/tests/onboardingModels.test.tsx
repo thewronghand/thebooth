@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Model, JobSnapshot } from '@/lib/api'
 import type { SidecarState } from '@shared/ipc'
-import type { useFfmpegProgress } from '@/features/onboarding/useModelPulls'
+import type { useAlignerPull, useFfmpegProgress } from '@/features/onboarding/useModelPulls'
 import type { Element, HookHarness } from './hookHarness'
 import '@thewrong/ui'
 import { modelOf, snapshot } from './fixtures'
@@ -91,7 +91,8 @@ async function launch() {
   const sidecarContext = await import('@/lib/sidecarContext')
   const { ModelPullRunner } = await import('@/features/onboarding/ModelPullRunner')
   const { onboardingQueue } = await import('@/features/onboarding/onboardingQueue')
-  const { useFfmpegProgress: readProgress, useFfmpegPull, useModelPulls } = await import('@/features/onboarding/useModelPulls')
+  const { useAlignerPull: readAligner, useFfmpegProgress: readProgress, useFfmpegPull, useModelPulls } = await import('@/features/onboarding/useModelPulls')
+  const { alignWaits } = await import('@/features/onboarding/alignWaits')
   const { ModelSetup } = await import('@/features/onboarding/ModelSetup')
   const { StartModelStatus } = await import('@/features/onboarding/StartModelStatus')
   const { createApi } = await import('@/lib/api')
@@ -101,6 +102,7 @@ async function launch() {
   Object.assign(window, { thebooth: { getSidecar: async () => connected, onSidecar: (listener: typeof bridgeState) => { bridgeState = listener; return () => {} } } })
   const seen = { pulls: {} as Record<string, string>, ffmpeg: { waiting: false, installed: null as unknown } }
   let refresh = async (): Promise<unknown> => undefined
+  let setPullJob: (model: string, jobId: string) => void = () => undefined
   const provide = (node: ReactNode): void => {
     const element = node as Element
     if (!element?.props || !('value' in element.props)) return
@@ -113,7 +115,7 @@ async function launch() {
     new Harness(() => ModelPullRunner()),
     new Harness(() => { seen.pulls = Object.fromEntries(useModelPulls().pulls.map(({ name, phase }) => [name, phase.kind])); return null }),
     new Harness(() => { seen.ffmpeg = useFfmpegPull(); return null }),
-    new Harness(() => { ({ refresh } = useModels()); return null })
+    new Harness(() => { ({ refresh, setPullJob } = useModels()); return null })
   ]
   mounted.push(...views)
   async function settle(): Promise<void> {
@@ -125,7 +127,7 @@ async function launch() {
   async function show(render: () => ReactNode): Promise<HookHarness> { const view = new Harness(render); mounted.push(view); await settle(); return view }
   await settle()
   return {
-    queue: onboardingQueue, seen, settle,
+    queue: onboardingQueue, waits: alignWaits, seen, settle,
     reread: async () => { void refresh(); await settle() },
     begin: async () => { onboardingQueue.begin(['ffmpeg', 'htdemucs', WHISPER]); await settle() },
     cancel: async (model: string) => { await createApi(engine!.connection).cancelJob(engine!.jobOf(model).id); await settle() },
@@ -137,6 +139,8 @@ async function launch() {
     },
     status: (videoWait?: ReactNode) => show(() => StartModelStatus({ onPrepare: () => {}, videoWait })),
     progress: async () => { let seen = {} as ReturnType<typeof useFfmpegProgress>; await show(() => { seen = readProgress(); return null }); return () => seen },
+    aligner: async () => { let seen = {} as ReturnType<typeof useAlignerPull>; await show(() => { seen = readAligner(); return null }); return () => seen },
+    install: async (model: string) => { const { job_id: jobId } = await createApi(engine!.connection).pullModel(model); setPullJob(model, jobId); await settle() },
     setup: () => show(() => ModelSetup({ onStart: () => {} }))
   }
 }
@@ -350,4 +354,37 @@ it('폴더 저장에 실패해 되돌리면 남긴 목록이 사라지고 아무
   expect(stored.has(KEY)).toBe(false)
   expect(app.queue.getState()).toMatchObject({ pending: [], reserved: false })
   expect(engine!.pulls).toEqual([])
+})
+
+it.each(['온보딩', '환경 설정'])('%s에서 시작한 가사 모델 받기는 대기·진행·완료 동안 기다릴 수 있고, 실패하면 이어 받을 수 있다', async (from) => {
+  const app = await launch()
+  const aligner = await app.aligner()
+  expect(aligner()).toMatchObject({ waitable: false, phase: { kind: 'idle' } })
+  await (from === '온보딩' ? app.begin() : app.install(WHISPER))
+  expect(aligner()).toMatchObject({ waitable: true, phase: { kind: 'waiting' } })
+  await app.change(WHISPER, 'progress', { status: 'running', stage: 'download', progress: 0.62 })
+  expect(aligner()).toMatchObject({ waitable: true, phase: { kind: 'running', progress: 0.62 } })
+  app.waits.hold('song')
+  await app.change(WHISPER, 'failed', { status: 'failed', error: '끊김' })
+  expect(aligner()).toMatchObject({ waitable: false, phase: { kind: 'failed', message: '끊김' } })
+  expect(app.waits.get().has('song')).toBe(true)
+  aligner().resume(); await app.settle()
+  expect(aligner()).toMatchObject({ waitable: true, phase: { kind: 'waiting' } })
+  await app.change(WHISPER, 'done', { status: 'done' })
+  expect(aligner()).toMatchObject({ waitable: true, phase: { kind: 'done' } })
+  expect(app.waits.get().has('song')).toBe(true)
+})
+
+it('사용자가 가사 모델 받기를 취소하면 모든 곡의 기다림이 끝나고, 다른 모델을 취소하거나 엔진이 꺼지면 남는다', async () => {
+  const app = await launch(); await app.begin()
+  const aligner = await app.aligner()
+  app.waits.hold('a'); app.waits.hold('b')
+  await app.cancel('htdemucs')
+  await app.change(WHISPER, 'cancelled', { status: 'cancelled', cancel_requested: true })
+  await app.restartEngine()
+  expect([...app.waits.get()]).toEqual(['a', 'b'])
+  await app.cancel(WHISPER)
+  expect([...app.waits.get()]).toEqual([])
+  await app.change(WHISPER, 'message', { status: 'running', cancel_requested: true })
+  expect(aligner().waitable).toBe(false)
 })

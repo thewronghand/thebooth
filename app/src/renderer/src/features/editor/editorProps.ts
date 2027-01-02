@@ -4,6 +4,7 @@ import type { OpenAlignmentHelp } from '@/features/songs/AlignmentHelp'
 import type { AlignmentIssues, Api, Song } from '@/lib/api'
 import type { RegisterLeaveGuard } from './leaveGuards'
 import type { ProjectStatus } from './projectSave'
+import type { AlignWait, MakeStarted } from './useAlignWait'
 
 export interface TasteBridge { position: number; duration: number; pause: () => void }
 
@@ -26,7 +27,8 @@ export interface EditorProps {
   onBack: () => void
   onSaved: (song: Song) => void
   onChanged: () => void
-  onMake: () => Promise<boolean>
+  onMake: () => Promise<MakeStarted>
+  alignWait?: AlignWait
   ffmpeg?: FfmpegPull
   onStartProxy?: () => Promise<boolean>
   onOpenMake?: (target?: RemakeTarget) => void

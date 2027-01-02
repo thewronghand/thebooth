@@ -3,6 +3,7 @@ import { layoutStorage } from '@/features/editor/panelLayout'
 export const ONBOARDING_KEY = 'thebooth.onboarding.models.v1'
 export const ONBOARDING_MODELS = ['ffmpeg', 'htdemucs', 'whisper-large-v3'] as const
 export type OnboardingModel = typeof ONBOARDING_MODELS[number]
+export const ALIGNER = 'whisper-large-v3' satisfies OnboardingModel
 
 type StorageLike = ReturnType<typeof layoutStorage>
 
