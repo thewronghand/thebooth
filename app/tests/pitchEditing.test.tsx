@@ -195,10 +195,10 @@ it('떠나기·내보내기·다시 만들기·초기화 확인이 음정을 말
 })
 
 it('만드는 중에는 고칠 수 없고 끝나면 다시 받는다', async () => {
-  await mount(); busy = true; harness!.rerender(); await flush()
+  await mount(); busy = true; song = { ...base, job: { job_id: 'made', kind: 'make', status: 'running' } }; harness!.rerender(); await flush()
   expect(pitch().editable).toBe(false)
   await editNotes(HIGHER); expect(pitch().notes).toBe(AUTO)
-  saved = { notes: HIGHER, auto: AUTO, edited: true }; busy = false; harness!.rerender(); await flush()
+  saved = { notes: HIGHER, auto: AUTO, edited: true }; busy = false; song = base; harness!.rerender(); await flush()
   expect(getNotes).toHaveBeenCalledTimes(2); expect(pitch()).toMatchObject({ notes: HIGHER, editable: true })
 })
 

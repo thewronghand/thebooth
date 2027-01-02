@@ -83,7 +83,7 @@ export function EditorScreen(props: EditorProps) {
   }, [api, song.id, song.has_lyrics, song.lyrics_revision, song.status.alignment, busy, visible, edits.edits, edits.rows, edits.selected, lyrics.isOpen, lyrics.dirty, cancelConfirmation])
   const proxy = useAutoProxy(song, { visible, busy, makeOpen, ffmpeg: props.ffmpeg, onStartProxy })
   useWaveformLoad(api, song, wave, edits.report)
-  useTimingLoad(api, song, busy, edits)
+  useTimingLoad(api, song, edits)
   useMonitorFit(layout, wave.waveform)
 
   const dialogs = useEditorDialogs(work, { visible, busy, onBack, onOpenMake, onOpenExport, confirm, confirmReset, makeLabel, guideSaving: mixer.guideSaving, leavesElsewhere: registerLeaveGuard !== undefined, pause: () => mixer.pause() })
