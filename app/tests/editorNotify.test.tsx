@@ -10,6 +10,7 @@ const noJobs = vi.hoisted(() => ({}))
 vi.mock('@/hooks/useJobs', () => ({ useJobs: () => noJobs, useJobRestart: () => () => {} }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
 vi.mock('@/components/runningCloseToast', () => ({ warnCloseWhileRunning: vi.fn(), useRunningCloseToast: () => vi.fn() }))
+import { MakeFooter } from '@/features/editor/MakeFooter'
 import { MakeModal } from '@/features/editor/MakeModal'
 import type { TasteBridge } from '@/features/editor/editorProps'
 import { EditorScreen } from '@/features/editor/EditorScreen'
@@ -33,10 +34,11 @@ describe('만들기 창이 떠나기 체인에 알리는 것', () => {
     visible = true; pending = false
     const models = [model('htdemucs'), model('whisper-large-v3')]
     const pull = { jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }
-    parent = new HookHarness(() => MakeModal({ api, song, models, modelPull: pull, visible, first: true, pending, error: null, snapshot: null, job: { snapshot: null, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate: async () => song, onMake: async () => true, onCancel: () => {}, onClose: () => {}, onPrepare: () => {}, onFinished: () => {}, registerLeaveGuard: guards.register }))
+    parent = new HookHarness(() => MakeModal({ api, song, models, modelPull: pull, visible, first: true, remake: 'sound', pending, error: null, snapshot: null, job: { snapshot: null, error: null, lastSequence: 0 }, onSaved: () => {}, onUpdate: async () => song, onMake: async () => true, onProcess: async () => true, onCancel: () => {}, onClose: () => {}, onPrepare: () => {}, onFinished: () => {}, registerLeaveGuard: guards.register }))
     await parent.flush()
-    const next = element(element(parent.tree, (item) => item.type === Modal && item.props.title === '만들기').props.footer as ReactNode, (item) => item.props.children === '다음')
-    ;(next.props.onClick as () => void)(); await parent.flush()
+    const footer = (element(parent.tree, (item) => item.type === Modal && item.props.title === '만들기').props.footer as Element).props
+    const next = element(MakeFooter(footer as unknown as Parameters<typeof MakeFooter>[0]), (item) => item.props.children === '다음')
+    ;(next.props.onClick as () => void)(); for (let i = 0; i < 4; i += 1) await parent.flush()
     return () => element(parent!.tree, (item) => item.type === LyricsEditor)
   }
   const confirmDialog = () => findElement(parent!.tree, (item) => item.type === Modal && item.props.title === '만들기 닫기')

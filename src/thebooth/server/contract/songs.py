@@ -26,7 +26,7 @@ type ExportFormat = Literal["mp3", "mp4", "boothplay"]
 
 class SongJob(TypedDict):
     job_id: str
-    kind: Literal["make", "export", "proxy"]
+    kind: Literal["make", "prepare", "export", "proxy"]
     status: Literal["queued", "running"]
 
 
@@ -159,6 +159,8 @@ class SongSummary(TypedDict):
     job: SongJob | None
     alignment_issues: AlignmentIssues | None
     results: SongResults
+    # 분리와 음표만 먼저 만들고 만들기는 아직 하지 않은 곡
+    sound_only: bool
     background: SongBackground | None
     # 세로 화면의 칸에 넣은 사진과 영상
     slot_media: dict[MediaSlot, SlotMedia]

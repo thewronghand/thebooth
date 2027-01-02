@@ -12,11 +12,11 @@ import { SecondsInput } from '@/features/editor/DraftInputs'
 import { MakeModal } from '@/features/editor/MakeModal'
 import { TastePanel } from '@/features/editor/TastePanel'
 import { useJobs } from '@/hooks/useJobs'
-import type { Api, RecentProject, Song, SongSummary } from '@/lib/api'
+import type { Api, JobSnapshot, RecentProject, Song, SongSummary } from '@/lib/api'
 import { ModelsProvider } from '@/lib/modelsContext'
 import { SidecarProvider, useSidecar } from '@/lib/sidecarContext'
 import { useExportFormHarness } from './exportFormHarness'
-import { exportDefaults, modelOf, songOf, songSource } from '../fixtures'
+import { exportDefaults, modelOf, snapshot, songOf, songSource } from '../fixtures'
 
 const base: SongSummary = songOf({ id: 'early', title: '다', added_at: '2026-11-13T09:00:00+09:00', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, has_lyrics: true, job: null })
 const songs: SongSummary[] = [base, { ...base, id: 'old', title: '나', added_at: '2026-11-12T00:00:00Z' }, { ...base, id: 'late', title: '가 10', added_at: '2026-11-13T12:00:00.10Z' }, { ...base, id: 'later', title: '가 2', added_at: '2026-11-13T12:00:00.9Z' }, songOf({ ...base, id: 'bad', title: '라' })]
@@ -60,7 +60,7 @@ async function run() {
   let pulled: string[] = []
   const tasteApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', pullModel: async (id: string) => { pulled = [...pulled, id]; return { job_id: 'pull-ui' } } } as unknown as Api
   let pullJobs: Record<string, string> = {}
-  makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[modelOf({ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: true, supported: true }), modelOf({ id: 'melband-roformer', arch: 'roformer', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: false, supported: true })]} modelPull={{ jobs: pullJobs, onJob: (modelId, jobId) => { pullJobs = { ...pullJobs, [modelId]: jobId } }, onForget: () => {}, refresh: async () => 'ok' as const }} visible first pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closes += 1 }} onPrepare={() => {}} onFinished={() => {}} />)
+  makeRoot.render(<MakeModal api={tasteApi} playhead={{ position: 30, duration: 300 }} song={unmade} models={[modelOf({ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: true, supported: true }), modelOf({ id: 'melband-roformer', arch: 'roformer', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: false, supported: true })]} modelPull={{ jobs: pullJobs, onJob: (modelId, jobId) => { pullJobs = { ...pullJobs, [modelId]: jobId } }, onForget: () => {}, refresh: async () => 'ok' as const }} visible first remake="sound" onProcess={async () => true} pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => { closes += 1 }} onPrepare={() => {}} onFinished={() => {}} />)
   await waitFor(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('보컬 분리')))
   await new Promise((resolve) => setTimeout(resolve, 350))
   const dialogElement = document.querySelector<HTMLElement>('[role="dialog"]')!
@@ -104,7 +104,7 @@ async function run() {
   const lyricsApi = { listTastes: async () => ({ items: [], mr_method: 'stems' }), audioUrl: () => '', getLyricsEditor: async () => { reads += 1; return { text: '', language: 'ko', ruby: false, format: 'lines', blocks: [] } }, parseLyrics: async (text: string) => ({ blocks: text.split('\n').filter(Boolean).map((line, index) => ({ number: index + 1, original: line, pronunciation: '', translation: null, ruby: [], syllables: 1, pronunciation_syllables: 0, error: null })), format: 'lines', ruby: false, removed_sections: 0, removed_notes: 0 }) } as unknown as Api
   function PreparationFixture() {
     const [visible, setVisible] = useState(true)
-    return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[modelOf({ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: true, supported: true })]} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible={visible} first pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
+    return <><button type="button" onClick={() => setVisible(true)}>준비에서 돌아가기</button><MakeModal api={lyricsApi} song={unmade} models={[modelOf({ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: true, supported: true })]} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible={visible} first remake="sound" onProcess={async () => true} pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => unmade} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onPrepare={() => setVisible(false)} onFinished={() => {}} /></>
   }
   preparationRoot.render(<PreparationFixture />)
   await waitFor(() => Boolean([...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === '다음')))
@@ -139,6 +139,7 @@ async function run() {
   const restoredLyrics = document.querySelector<HTMLTextAreaElement>('[role="dialog"] #lyrics-text')
   const keptLyrics = restoredLyrics === lyricInput && restoredLyrics.value === '저장 전 가사' && reads === 1
   preparationRoot.unmount(); preparationHost.remove()
+  const typedDuringSound = await typeWhileProcessing(lyricsApi, unmade)
   const keyHost = document.createElement('div'); document.body.appendChild(keyHost)
   const keyRoot = createRoot(keyHost)
   let escaped = false; const seenKeys: string[] = []
@@ -156,7 +157,32 @@ async function run() {
   const guideLevels = await typeGuideLevel()
   const committedNumbers = await commitNumbers()
   const howToControl = await measureHowToControl()
-  return { rowFill, guideLevels, committedNumbers, howToControl, opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, dropdownEscape, afterEscape, afterBackdrop, footerClose, keptLyrics, typingLayout, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
+  return { typedDuringSound, rowFill, guideLevels, committedNumbers, howToControl, opacity, removeOpacity, overflow, openedMissing, opened, removed, modalCenterError, dropdownEscape, afterEscape, afterBackdrop, footerClose, keptLyrics, typingLayout, seenKeys, escaped, footerBorder, stepper, tasteBarError, emptyStatus, install, floatingLabel, tasteBreak, strictJobs }
+}
+
+async function typeWhileProcessing(api: Api, unmade: Song) {
+  const host = document.createElement('div'); document.body.appendChild(host)
+  const root = createRoot(host)
+  const models = [modelOf({ id: 'htdemucs', arch: 'htdemucs', purpose: 'vocal-separation', description: '', details: null, license: '', size: 1, installed: true, supported: true })]
+  const draw = (song: Song, job: JobSnapshot) => root.render(<MakeModal api={api} song={song} models={models} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible first remake="sound" pending={false} error={null} snapshot={job} job={{ snapshot: job, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => song} onMake={async () => true} onProcess={async () => true} onCancel={() => {}} onClose={() => {}} onPrepare={() => {}} onFinished={() => {}} />)
+  const running = snapshot({ id: 'sound', kind: 'prepare', status: 'running', stage: 'separate', progress: 0.25 })
+  const working: Song = { ...unmade, job: { job_id: 'sound', kind: 'prepare', status: 'running' } }
+  const line = () => document.querySelector<HTMLElement>('[data-sound-status]')
+  const states: object[] = []
+  const field = () => document.querySelector<HTMLTextAreaElement>('#lyrics-text')!
+  const record = (first: HTMLTextAreaElement) => states.push({ same: field() === first, value: field().value, caret: [field().selectionStart, field().selectionEnd], focused: document.activeElement === field(), line: line()?.querySelector('[role="status"]')?.textContent, percent: line()?.querySelector('[data-sound-progress]')?.textContent ?? null })
+  try {
+    draw(working, running)
+    await waitFor(() => field() !== null && !field().disabled)
+    const first = field(); first.focus()
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(first, '치는 중인 가사'); first.dispatchEvent(new Event('input', { bubbles: true }))
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    first.setSelectionRange(2, 4); record(first)
+    draw({ ...working }, { ...running, stage: 'pitch', progress: null }); await new Promise((resolve) => setTimeout(resolve, 300)); record(first)
+    const done = { ...running, status: 'done' as const }
+    draw({ ...unmade, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, last_job: done }, done); await new Promise((resolve) => setTimeout(resolve, 300)); record(first)
+    return states
+  } finally { root.unmount(); host.remove() }
 }
 
 async function measureHowToControl() {

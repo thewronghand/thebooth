@@ -2,16 +2,15 @@ import { Button, TruncatedText } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
 import type { ReactNode, RefObject } from 'react'
 import { IconAction } from '@/features/songs/IconAction'
-import { exportDisabledReason } from '@/features/songs/songLogic'
+import { exportDisabledReason, isFirstMake } from '@/features/songs/songLogic'
 import { EDITOR_KEYS } from './editorKeys'
 import type { EditorProps } from './editorProps'
 import { EditorStatus } from './EditorStatus'
 import { HeaderText } from './HeaderText'
+import { RemakeMenu } from './RemakeMenu'
 import type { EditorWork } from './unsavedWork'
 import type { EditorDialogs } from './useEditorDialogs'
 import type { Inspector } from './useInspector'
-
-export function isUnmade(song: EditorProps['song']): boolean { return song.status.separation === 'none' && song.status.notes === 'none' }
 
 interface Header {
   headerRef: RefObject<HTMLElement | null>
@@ -26,7 +25,8 @@ export function editorHeader({ song, busy, jobProgress, jobError, project, sourc
   const projectChanged = Boolean(onSaveProject && (project?.dirty || typing))
   const saveBlocked = edits.pending ? '저장하는 중입니다' : busy && (edits.dirty || !projectChanged) ? '작업 중에는 저장할 수 없습니다' : !edits.dirty && !projectChanged ? '저장할 변경이 없습니다' : null
   const sourceless = !song.source
-  const unmade = isUnmade(song)
+  const firstMake = isFirstMake(song)
+  const makeDisabled = sourceless || (busy && song.job?.kind !== 'prepare') || screen.pending || titles.pending
   const firstProblem = edits.problems[0]
   const problemBlockExists = firstProblem ? edits.rows.some((row) => row.index === firstProblem.index) : false
   return <header ref={headerRef} className="shrink-0 border-b border-slate-200 bg-surface px-3 py-2">
@@ -36,7 +36,9 @@ export function editorHeader({ song, busy, jobProgress, jobError, project, sourc
     <EditorStatus song={song} project={project} />
     {jobProgress}
     {sourceEntry && <Button size="small" disabled={sourceEntry.pending} onClick={sourceEntry.onOpen}><Icon name="upload" size={16} aria-hidden="true" />{sourceEntry.pending ? '음원을 넣는 중…' : '음원 넣기'}</Button>}
-    {(onOpenMake || sourceless) && <Button size="small" variant={unmade && !sourceless ? 'primary' : 'secondary'} appearance={unmade && !sourceless ? 'filled' : 'outlined'} disabled={sourceless || busy || screen.pending || titles.pending} onClick={() => void dialogs.openAction('make')}>{makeLabel}</Button>}
+    {(onOpenMake || sourceless) && (firstMake
+      ? <Button size="small" variant={sourceless ? 'secondary' : 'primary'} appearance={sourceless ? 'outlined' : 'filled'} disabled={makeDisabled} onClick={() => void dialogs.openAction('make')}>{makeLabel}</Button>
+      : <RemakeMenu label={makeLabel} hasLyrics={song.has_lyrics} disabled={makeDisabled} onSelect={(target) => void dialogs.openAction('make', target)} />)}
     <div className="ml-auto flex items-center gap-2">
       {modeSwitch}
       <IconAction label="실행 취소" icon="undo" quiet keyshortcuts={EDITOR_KEYS.undo.keys} description={EDITOR_KEYS.undo.label} disabled={!edits.history.size.past || edits.pending} reason={edits.pending ? '저장하는 중입니다' : !edits.history.size.past ? '되돌릴 수정이 없습니다' : null} onClick={() => edits.step('undo')} />

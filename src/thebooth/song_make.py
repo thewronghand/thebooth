@@ -15,7 +15,6 @@ from thebooth import (
     lyrics,
     models,
     pipeline,
-    pitch,
     preview_video,
     song_notes,
     song_status,
@@ -27,7 +26,6 @@ from thebooth.make_options import Factories
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import JobCancelled, Progress
 from thebooth.song import Song, SongStatus, require_source
-from thebooth.song_settings import validate_settings
 from thebooth.song_status import ResultKey
 from thebooth.stems import Stems
 
@@ -57,49 +55,6 @@ class _Work:
     alignment_key: ResultKey | None
     # 캐시를 다시 쓴 단계
     hits: dict[str, bool]
-
-
-def prepare_make(
-    lib: Library,
-    song_id: str,
-    factories: Factories,
-) -> PreparedJob:
-    from thebooth import align
-
-    with lib.lock:
-        song = lib.read(song_id)
-        validate_settings(song.make_settings)
-        source = lib.folder(song_id) / require_source(song).filename
-        if not source.is_file() or source.stat().st_size != require_source(song).size:
-            raise ValueError("보관된 원곡이 없거나 변경되었습니다.")
-        state = lib.status(song, check_audio=False)
-        file_paths: list[Path] = [source]
-        model_id = None
-        if state["separation"] != "ready" and factories.separator is None:
-            models.require_installed(song.make_settings.model_id, lib.models_root)
-            model_id = song.make_settings.model_id
-        pitch_checkpoint = None
-        if state["notes"] != "ready" and factories.pitch is None:
-            pitch_checkpoint = pitch.require_ready(
-                song.make_settings.pitch_extractor, lib.models_root
-            )
-            file_paths.append(pitch_checkpoint)
-        align_checkpoint = None
-        if song.has_lyrics:
-            lib._load_lyrics(song)
-            folder = lib.folder(song_id) / "lyrics"
-            file_paths.append(folder / "lyrics.txt")
-            if song.has_lyrics_extra:
-                file_paths.append(folder / "lyrics-extra.txt")
-            if state["alignment"] != "ready" and factories.aligner is None:
-                align_checkpoint = align.require_ready(lib.models_root)
-                file_paths.append(align_checkpoint)
-        return PreparedJob(
-            tuple((p, p.stat().st_size) for p in file_paths),
-            model_id,
-            pitch_checkpoint,
-            align_checkpoint,
-        )
 
 
 def _align(
@@ -196,10 +151,14 @@ def _start(
     ):
         raise ValueError("보관된 원곡이 변경되었습니다.")
     with lib.lock:
+        reporter.check_cancelled()
         song = lib.read(song_id)
         if require_source(song).mtime_ns != source_stat.st_mtime_ns:
             require_source(song).mtime_ns = source_stat.st_mtime_ns
             lib.save(song)
+        if prepared.make_settings is not None:
+            # 도는 동안 설정이 바뀌어도 준비한 설정으로 끝내고, 결과에도 그 설정의 키를 남긴다.
+            song.make_settings = prepared.make_settings
         state = lib.status(song)
         separation_key, note_key, alignment_key = song_status.result_keys(lib, song)
     hits = {"separation": False, "notes": False, "alignment": False}
@@ -260,14 +219,19 @@ def _make_stems(work: _Work, mix: Audio) -> Stems:
         stems = None
     if stems is None:
         stems = _separated(work, mix)
-        work.reporter.check_cancelled()
         with lib.lock:
+            # 취소한 쪽이 곡 잠금 안에서 취소하므로, 잠금 안에서 봐야 취소된 결과를 쓰지 않는다.
+            work.reporter.check_cancelled()
             current = lib.read(work.song.id)
+            first = current.results.separation is None and current.results.notes is None
             # 두 파일을 교체하는 중 중단되면 옛 기록과 새 파일이 섞여 ready가 되지 않게 한다.
             current.results.separation = None
             lib.save(current)
             cache.save_stems(folder / "stems", stems)
             current.results.separation = work.separation_key
+            if first:
+                # 만들기가 음표까지 마치면 지운다.
+                current.sound_only = True
             lib.save(current)
     return stems
 
@@ -302,8 +266,8 @@ def _make_notes(work: _Work, vocals: Audio) -> None:
     else:
         work.hits["notes"] = True
         reporter.message("음표 캐시 재사용")
-    reporter.check_cancelled()
     with lib.lock:
+        reporter.check_cancelled()
         cache.save_melody_file(path, melody_key, notes, curve)
         current = lib.read(work.song.id)
         current.results.notes = work.note_key
@@ -403,9 +367,10 @@ class MakeResult(TypedDict):
     warning: NotRequired[str]
 
 
-def make(
+def _make_sound(
     lib: Library, song_id: str, prepared: PreparedJob, factories: Factories, reporter: Progress
-) -> MakeResult:
+) -> tuple[_Work, Audio, Stems]:
+    """분리와 음표까지 한다."""
     reporter.check_cancelled()
     lib.recheck(prepared)
     work, mix = _start(lib, song_id, prepared, factories, reporter)
@@ -414,6 +379,31 @@ def make(
     reporter.check_cancelled()
     _make_notes(work, stems.vocals)
     reporter.check_cancelled()
+    return work, mix, stems
+
+
+def make_sound(
+    lib: Library, song_id: str, prepared: PreparedJob, factories: Factories, reporter: Progress
+) -> MakeResult:
+    """가사 없이 할 수 있는 분리와 음표만 만든다. 정렬과 미리보기 영상은 make가 한다."""
+    work, _, _ = _make_sound(lib, song_id, prepared, factories, reporter)
+    song_notes.follow_lyrics(lib, song_id)
+    return {
+        "song_id": song_id,
+        "cache_hit": work.hits,
+        "status": lib.status(lib.read(song_id)),
+    }
+
+
+def make(
+    lib: Library, song_id: str, prepared: PreparedJob, factories: Factories, reporter: Progress
+) -> MakeResult:
+    work, mix, stems = _make_sound(lib, song_id, prepared, factories, reporter)
+    with lib.lock:
+        current = lib.read(song_id)
+        if current.sound_only:
+            current.sound_only = False
+            lib.save(current)
     if (
         work.song.has_lyrics
         and work.alignment_key is not None

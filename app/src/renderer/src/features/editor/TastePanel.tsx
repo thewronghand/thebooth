@@ -4,6 +4,7 @@ import { useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { ReasonButton } from '@/components/ReasonButton'
 import { IconAction } from '@/features/songs/IconAction'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { useLatestRef } from '@/hooks/useLatestRef'
 import type { Api, Model, Song } from '@/lib/api'
 import { SeekBar } from './SeekBar'
 import { formatTime } from './timeFormat'
@@ -22,6 +23,7 @@ interface Props {
   selectedModel: string
   position: number
   duration: number
+  generateLock?: string | null
   onBeforePlay: () => void
   ref?: Ref<TasteCommands>
 }
@@ -29,16 +31,17 @@ interface Props {
 export interface TasteCommands {
   selectModel: (model: string) => void
   stop: () => void
+  cancel: () => void
 }
 
-interface Generate { noteId: string; at: number | null; usable: boolean; onGenerate: () => void }
+interface Generate { noteId: string; at: number | null; usable: boolean; lock: string | null; onGenerate: () => void }
 
-function sourcePart(source: TasteSource, queue: ReturnType<typeof useTasteQueue>, { noteId, at, usable, onGenerate }: Generate) {
+function sourcePart(source: TasteSource, queue: ReturnType<typeof useTasteQueue>, { noteId, at, usable, lock, onGenerate }: Generate) {
   const start = Math.floor(source.position)
   const tooLate = source.duration > 0 && start > source.duration - 5
   const noStart = source.failed && source.duration <= 0
   const bar = tasteWindow(start, source.duration)
-  const generatable = at !== null && usable
+  const generatable = at !== null && usable && lock === null
   return <div className="space-y-1">
     <div className="flex items-center gap-2">
       {source.playing
@@ -53,7 +56,7 @@ function sourcePart(source: TasteSource, queue: ReturnType<typeof useTasteQueue>
       <span className="shrink-0 tabular-nums text-slate-600">{formatTime(source.position)} / {formatTime(source.duration)}</span>
       {queue.working
         ? <ReasonButton size="small" variant="danger" appearance="outlined" disabled={queue.cancelling} onClick={() => void queue.cancel()}>{queue.cancelling ? '취소하는 중…' : '맛보기 취소'}</ReasonButton>
-        : <ReasonButton size="small" aria-label={`여기서부터 ${TASTE_SECONDS}초 맛보기 생성`} disabled={!generatable} reason={tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : null} onClick={onGenerate}>생성</ReasonButton>}
+        : <ReasonButton size="small" aria-label={`여기서부터 ${TASTE_SECONDS}초 맛보기 생성`} disabled={!generatable} reason={lock ?? (tooLate ? '곡 끝에서 5초 이상 앞에서 시작해 주세요.' : null)} onClick={onGenerate}>생성</ReasonButton>}
     </div>
     <p id={noStart ? noteId : undefined} className="min-h-4 text-xs text-slate-500">{noStart ? '원곡을 읽지 못해 맛보기 시작 위치를 정할 수 없어요.' : tooLate ? null : `여기서부터 ${TASTE_SECONDS}초: ${formatTime(start)} ~ ${formatTime(source.duration > 0 ? Math.min(source.duration, start + TASTE_SECONDS) : start + TASTE_SECONDS)}`}</p>
     {source.failed && !noStart && <p id={noteId} className="text-xs text-rose-700">원곡을 읽지 못해 위 원곡 플레이어로는 들을 수 없어요. 맛보기 생성은 할 수 있어요.</p>}
@@ -99,7 +102,7 @@ function resultPart({ player, dispatch, pause, choose }: Pick<TastePlayer, 'play
   </section>
 }
 
-export function TastePanel({ api, song, models, selectedModel, position, duration, onBeforePlay, ref }: Props) {
+export function TastePanel({ api, song, models, selectedModel, position, duration, generateLock = null, onBeforePlay, ref }: Props) {
   const noteId = useId()
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [segment, setSegment] = useState<number | null>(null)
@@ -109,7 +112,8 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const queue = useTasteQueue(api, song, result)
   useAbortableEffect((signal) => { void reload(signal) }, [api, song.id, reload])
   const source = useTasteSource(api, song, { audioRef, position, duration, beforePlay: () => { onBeforePlay(); stop() } })
-  useImperativeHandle(ref, () => ({ selectModel, stop: () => { audioRef.current?.pause(); stop() } }), [selectModel, stop])
+  const cancelQueue = useLatestRef(queue.cancel)
+  useImperativeHandle(ref, () => ({ selectModel, stop: () => { audioRef.current?.pause(); stop() }, cancel: () => void cancelQueue.current() }), [selectModel, stop, cancelQueue])
   useAbortableEffect((signal) => { signal.addEventListener('abort', () => dispatch({ type: 'close' })) }, [dispatch])
   const playing = player.phase.kind === 'playing'
   const playhead = useTastePlayhead(engineRef, playing)
@@ -118,7 +122,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
   const usable = models?.some((model) => model.id === selectedModel && model.purpose === 'vocal-separation' && model.installed && model.supported) ?? false
   const segmentLength = segment === null ? 0 : source.duration > 0 ? Math.min(TASTE_SECONDS, source.duration - segment) : TASTE_SECONDS
   function generate(): void {
-    if (generateAt === null || !usable) return
+    if (generateAt === null || !usable || generateLock !== null) return
     onBeforePlay()
     setSegment(generateAt)
     if (segment === null || centis(segment) !== centis(generateAt)) result.changeSegment(centis(generateAt) / 100)
@@ -128,7 +132,7 @@ export function TastePanel({ api, song, models, selectedModel, position, duratio
 
   return <section aria-labelledby="make-taste" className="space-y-3 text-sm">
     <h3 id="make-taste" className="font-semibold">맛보기</h3>
-    {sourcePart(source, queue, { noteId, at: generateAt, usable, onGenerate: generate })}
+    {sourcePart(source, queue, { noteId, at: generateAt, usable, lock: generateLock, onGenerate: generate })}
     {resultPart(result, {
       row: segment === null ? undefined : queue.rowAt(selectedModel, segment), start: segment, length: segmentLength,
       position: seek.drag ?? (playing ? playhead : player.position), locked

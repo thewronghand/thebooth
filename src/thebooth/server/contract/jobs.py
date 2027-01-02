@@ -121,7 +121,9 @@ type JobResult = (
 
 class JobSnapshot(TypedDict):
     id: str
-    kind: Literal["make", "export", "pull", "proxy", "taste", "recording", "recording_export"]
+    kind: Literal[
+        "make", "prepare", "export", "pull", "proxy", "taste", "recording", "recording_export"
+    ]
     created_at: str
     status: JobStatus
     stage: JobStage | None

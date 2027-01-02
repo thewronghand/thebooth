@@ -58,6 +58,18 @@ describe('작업 이벤트 연결', () => {
     expect(state.snapshot?.kind).toBe('taste')
     unsubscribe()
   })
+  it('prepare 작업에 만들기가 이어 붙으면 같은 연결에서 종류가 바뀐다', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const unsubscribe = subscribeJobStream(base, token, job, () => {})
+    const source = FakeEventSource.instances[0]
+    source.onopen?.()
+    source.emit('status', snapshot({ kind: 'prepare', status: 'running', stage: 'separate', progress: 0.3 }), '1')
+    expect(getJobStreamState(base, token, job)).toMatchObject({ error: null, snapshot: { kind: 'prepare' } })
+    source.emit('status', snapshot({ kind: 'make', status: 'running', stage: 'separate', progress: 0.3 }), '2')
+    expect(getJobStreamState(base, token, job)).toMatchObject({ error: null, snapshot: { kind: 'make', progress: 0.3 } })
+    expect(source.close).not.toHaveBeenCalled()
+    unsubscribe()
+  })
   it('미리보기 영상 사본(proxy) 작업 이벤트도 진행 상황으로 읽는다', () => {
     vi.stubGlobal('EventSource', FakeEventSource)
     const unsubscribe = subscribeJobStream(base, token, job, () => {})
