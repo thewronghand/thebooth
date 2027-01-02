@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +19,7 @@ from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS, wait_for
 from tests.test_song_library import make_library, make_song, song_client
-from thebooth import echo, library, playback, recording
+from thebooth import echo, library, playback, playback_files, recording
 from thebooth.pitch import F0Track
 from thebooth.progress import JobCancelled, NullProgress
 from thebooth.recording import RATE, Segment, Take
@@ -201,6 +203,30 @@ def test_a_cut_file_and_a_cancelled_job_leave_no_result(tmp_path: Path) -> None:
             )
         with pytest.raises(recording.RecordingNotFound):
             recording.pitch_of(target)
+
+
+def test_two_jobs_making_the_same_track_publish_it_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib, song = made(tmp_path)
+    both_missed = threading.Barrier(2)
+    write, publish = playback_files.write_wav, playback_files.publish_wav
+    published: list[Path] = []
+
+    def write_together(root: Path, samples: Any) -> tuple[Path, float]:
+        both_missed.wait(5)
+        return write(root, samples)
+
+    def count(temp: Path, path: Path, gain: float) -> None:
+        published.append(path)
+        publish(temp, path, gain)
+
+    monkeypatch.setattr(playback, "write_wav", write_together)
+    monkeypatch.setattr(playback, "publish_wav", count)
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [pool.submit(playback.track, lib, song, "mr", "stems") for _ in range(2)]
+        first, second = (job.result(10) for job in jobs)
+    assert first == second and published == [first[0]] and first[0].is_file()
 
 
 def test_requests(tmp_path: Path) -> None:

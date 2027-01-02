@@ -208,6 +208,11 @@ def track(
     try:
         with lib.lock:
             _verify(lib, song, key_method, need_guide, fingerprint)
+            # 함께 돈 다른 작업이 먼저 만들었으면 그것을 쓴다. Windows는 그 작업이 읽고 있는 파일을
+            # 바꾸지 못한다.
+            made = cached_wav(path)
+            if made:
+                return made
             publish_wav(temp, path, gain)
             prune_tracks(path.parent, kind, fingerprint, path)
     finally:

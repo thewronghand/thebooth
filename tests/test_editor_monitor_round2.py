@@ -63,9 +63,14 @@ def test_queued_proxy_is_cancelled_before_song_jobs(tmp_path: Path, kind: str) -
         started.set()
         assert release.wait(5)
 
-    client.app.state.jobs.submit("blocker", blocker)
+    queue = client.app.state.jobs
+    queue.submit("blocker", blocker)
     try:
         assert started.wait(5)
+        if kind == "export":
+            started.clear()
+            queue.submit("export", blocker)
+            assert started.wait(5)
         base = f"/songs/{song_id}"
         proxy = client.post(f"{base}/preview/video", headers=HEADERS).json()["job_id"]
         assert client.get(f"/jobs/{proxy}", headers=HEADERS).json()["status"] == "queued"

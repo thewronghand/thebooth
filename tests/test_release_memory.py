@@ -148,10 +148,13 @@ def test_job_queue_releases_after_failed_or_cancelled_job(
         queue.shutdown()
 
 
-def test_failed_model_pull_leaves_song_job_memory_alone(releases: list[str]) -> None:
+@pytest.mark.parametrize("kind", ["pull", "export"])
+def test_failed_job_without_models_leaves_song_job_memory_alone(
+    kind: str, releases: list[str]
+) -> None:
     queue = JobQueue()
     try:
-        _wait_terminal(queue, [queue.submit("pull", job) for job in (_fails, _cancelled)])
+        _wait_terminal(queue, [queue.submit(kind, job) for job in (_fails, _cancelled)])
     finally:
         queue.shutdown()
     assert releases == []

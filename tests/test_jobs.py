@@ -64,8 +64,17 @@ def test_fifo_one_worker_and_queued_cancellation() -> None:
         queue.shutdown()
 
 
-@pytest.mark.parametrize(("busy", "other"), [("pull", "make"), ("make", "pull")])
-def test_model_pull_and_song_job_do_not_wait_for_each_other(busy: str, other: str) -> None:
+@pytest.mark.parametrize(
+    ("busy", "other"),
+    [
+        ("pull", "make"),
+        ("make", "pull"),
+        ("export", "recording"),
+        ("export", "pull"),
+        ("make", "export"),
+    ],
+)
+def test_jobs_in_different_lanes_do_not_wait_for_each_other(busy: str, other: str) -> None:
     queue = JobQueue()
     started, release = threading.Event(), threading.Event()
 
@@ -112,9 +121,9 @@ def test_error_report_starts_a_line_after_unfinished_progress_bar(
     assert lines[-1].startswith(failures.ERROR_PREFIX)
 
 
-def test_shutdown_stops_both_lanes() -> None:
+def test_shutdown_stops_every_lane() -> None:
     queue = JobQueue()
-    running = threading.Barrier(3)
+    running = threading.Barrier(4)
 
     def until_cancelled(progress: Progress) -> None:
         running.wait(5)
@@ -122,10 +131,10 @@ def test_shutdown_stops_both_lanes() -> None:
             progress.check_cancelled()
             time.sleep(0.01)
 
-    job_ids = [queue.submit(kind, until_cancelled) for kind in ("pull", "make")]
+    job_ids = [queue.submit(kind, until_cancelled) for kind in ("pull", "export", "make")]
     running.wait(5)
     queue.shutdown()
-    assert [queue.get(job_id)["status"] for job_id in job_ids] == ["cancelled"] * 2  # type: ignore[index]
+    assert [queue.get(job_id)["status"] for job_id in job_ids] == ["cancelled"] * 3  # type: ignore[index]
 
 
 def test_running_cancel_and_failure_messages(capsys: pytest.CaptureFixture[str]) -> None:
