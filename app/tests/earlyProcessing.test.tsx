@@ -111,7 +111,11 @@ describe('첫 만들기', () => {
   })
   it('이미 끝난 결과가 있으면 「다음」이 다시 돌리지 않는다', async () => {
     current = { ...unmade, status: READY, sound_only: true, last_job: prepare({ status: 'done' }) }
-    await openModal(); await click('이전'); await click('다음')
+    await openModal(); await click('이전')
+    const commands = { selectModel: vi.fn(), stop: vi.fn(), cancel: vi.fn() }
+    ;(need(modal!.tree, (item) => item.type === TastePanel).props.ref as { current: unknown }).current = commands
+    await click('다음')
+    expect(commands.cancel).not.toHaveBeenCalled()
     expect(calls).toEqual(['update']); expect(frame().props.title).toBe('가사 넣기')
   })
   it('처리가 끝난 뒤에도 건너뛰어 편집기로 갈 수 있다', async () => {

@@ -223,6 +223,9 @@ def _make_stems(work: _Work, mix: Audio) -> Stems:
             # 취소한 쪽이 곡 잠금 안에서 취소하므로, 잠금 안에서 봐야 취소된 결과를 쓰지 않는다.
             work.reporter.check_cancelled()
             current = lib.read(work.song.id)
+            # 첫 결과면 만들기가 음표까지 마칠 때 지운다.
+            if current.results.separation is None and current.results.notes is None:
+                current.sound_only = True
             # 두 파일을 교체하는 중 중단되면 옛 기록과 새 파일이 섞여 ready가 되지 않게 한다.
             current.results.separation = None
             lib.save(current)
@@ -382,12 +385,6 @@ def make_sound(
     lib: Library, song_id: str, prepared: PreparedJob, factories: Factories, reporter: Progress
 ) -> MakeResult:
     """가사 없이 할 수 있는 분리와 음표만 만든다. 정렬과 미리보기 영상은 make가 한다."""
-    with lib.lock:
-        reporter.check_cancelled()
-        song = lib.read(song_id)
-        if song.results.separation is None and song.results.notes is None:
-            song.sound_only = True
-            lib.save(song)
     work, _, _ = _make_sound(lib, song_id, prepared, factories, reporter)
     song_notes.follow_lyrics(lib, song_id)
     return {

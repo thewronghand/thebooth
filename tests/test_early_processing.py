@@ -22,6 +22,8 @@ from thebooth import align, audio, cache, song_status
 from thebooth.jobs import JobQueue
 from thebooth.make_options import Factories, Separator
 from thebooth.progress import NullProgress, Progress
+from thebooth.project.file import build_payload
+from thebooth.song import ProjectLink
 from thebooth.stems import Stems
 
 OTHER_MODEL = "melband-roformer-karaoke"
@@ -294,6 +296,34 @@ def test_a_song_remembers_that_only_the_sound_is_made(
     assert "sound_only" not in record.read_text(encoding="utf-8")
     early.settings(model_id=OTHER_MODEL)
     early.finish(early.start("prepare"))
+    assert not early.lib.read(early.song_id).sound_only
+
+
+def test_a_prepare_without_results_leaves_no_mark(early: Early, separator: HeldSeparator) -> None:
+    job = early.start("prepare")
+    separator.wait()
+    early.cancel(job)
+    separator.release.release()
+    early.finish(job, "cancelled")
+    assert not early.lib.read(early.song_id).sound_only
+
+
+def test_a_project_file_does_not_carry_the_mark(early: Early, separator: HeldSeparator) -> None:
+    separator.release.release(10)
+    early.finish(early.start("prepare"))
+    lib = early.lib
+    song = lib.read(early.song_id)
+    assert song.sound_only
+    song.project = ProjectLink(id="a" * 32)
+    assert "sound_only" not in str(build_payload(lib, song)["song"])
+
+
+def test_a_new_source_clears_the_mark(
+    early: Early, separator: HeldSeparator, tmp_path: Path
+) -> None:
+    separator.release.release(10)
+    early.finish(early.start("prepare"))
+    early.lib.set_source(early.song_id, _long_song(tmp_path))
     assert not early.lib.read(early.song_id).sound_only
 
 
