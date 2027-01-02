@@ -307,6 +307,17 @@ describe('모델 한 줄: 아이콘 버튼·용량·설명·라이선스', () =>
     expect(onCompleted).toHaveBeenCalledOnce()
   })
 
+  it('이번 실행에서 받은 모델을 지우면 그 받기 작업을 잊고, 지우지 못하면 잊지 않는다', async () => {
+    await mount(model({ installed: true }), 'job-old')
+    api.deleteModel.mockRejectedValueOnce(new ApiError(409, '사용 중'))
+    ;(icon('삭제')!.props.onClick as () => void)(); await settle()
+    choose('모델 삭제', '삭제'); await settle()
+    expect(onForget).not.toHaveBeenCalled()
+    ;(icon('삭제')!.props.onClick as () => void)(); await settle()
+    choose('모델 삭제', '삭제'); await settle()
+    expect(onForget).toHaveBeenCalledExactlyOnceWith('htdemucs', 'job-old')
+  })
+
   it('재설치는 확인 후 force로 받고, 사용 중(409)이면 서버 안내를 보인다', async () => {
     await mount(model({ installed: true }))
     ;(icon('재설치')!.props.onClick as () => void)(); await settle()

@@ -2,7 +2,7 @@ import { reportFailure } from '@shared/reportFailure'
 import { showNotice } from '@/components/notice'
 import { useProjectCommands } from '@/hooks/useProjectCommands'
 import { cancelClose, closeWindow, proceedClose } from '@/lib/projectFile'
-import { ENGINE_NOT_READY, FOLDER_SETUP_FIRST, MIGRATING, RUNTIME_PENDING_NEW } from './notices'
+import { ENGINE_NOT_READY, MIGRATING, RUNTIME_PENDING_NEW, SETUP_FIRST } from './notices'
 import type { EditorSession } from './useEditorSession'
 import type { EngineApi } from './useEngineApi'
 import type { FolderGateState } from './useFolderGate'
@@ -20,7 +20,7 @@ interface MenuCommandsOptions {
 export function useMenuCommands({ engine, session, gate, leave, opening }: MenuCommandsOptions): void {
   function startNew(): void {
     const folders = gate.now()
-    if (folders === 'setup') { showNotice(FOLDER_SETUP_FIRST); return }
+    if (folders === 'setup' || folders === 'models') { showNotice(SETUP_FIRST[folders]); return }
     if (folders === 'loading') { if (engine.api && !gate.songsShown()) showNotice(RUNTIME_PENDING_NEW); return }
     if (!engine.api) opening.showError(ENGINE_NOT_READY)
     else if (!opening.busy) void leave.leaveThen(() => opening.create())

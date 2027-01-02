@@ -1,10 +1,16 @@
 import { Button, Tooltip, UnstyledButton } from '@thewrong/ui'
 import { Icon } from '@thewrong/ui/icon'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { ModalBoundary } from '@/features/errors/ModalBoundary'
 import { FileAudio, FolderOpen, MessageSquare, QrCode, Smartphone } from '@/components/icons'
 import { showNotice } from '@/components/notice'
 import { WindowFit } from '@/components/WindowFit'
+import { ModelSetup } from '@/features/onboarding/ModelSetup'
+import { ONBOARDING_MODELS } from '@/features/onboarding/onboardingMemory'
+import { onboardingQueue, useOnboarding } from '@/features/onboarding/onboardingQueue'
+import { missingOnboardingModels } from '@/features/onboarding/pullPhase'
+import { StartModelStatus } from '@/features/onboarding/StartModelStatus'
+import { useSettledModels } from '@/features/onboarding/useSettledModels'
 import { IconAction } from '@/features/songs/IconAction'
 import { PhoneSendModal } from '@/features/songs/PhoneSendModal'
 import { PRACTICE_FILE_LABEL } from '@/features/songs/songLogic'
@@ -20,7 +26,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { reportFailure } from '@shared/reportFailure'
 
-export type FolderGate = 'loading' | 'setup' | false
+export type FolderGate = 'loading' | 'setup' | 'models' | false
 
 export const FOLDER_SETTINGS_TIMEOUT_MS = 5_000
 
@@ -39,11 +45,13 @@ interface Props {
   onOpenSong: (id: string) => void
   onMigratingChange: (running: boolean) => void
   onFolderSetupChange?: (gate: FolderGate) => void
+  videoWait?: ReactNode
 }
 
-function gateOf(folders: FolderSettingsState | null | undefined): FolderGate {
+function gateOf(folders: FolderSettingsState | null | undefined, modelsOpen: boolean): FolderGate {
   if (folders === undefined) return 'loading'
-  return folders && (!folders.projectFolder || !folders.exportFolder) ? 'setup' : false
+  if (folders && (!folders.projectFolder || !folders.exportFolder)) return 'setup'
+  return modelsOpen && 'models'
 }
 
 function folderOf(path: string): string {
@@ -56,20 +64,33 @@ function openedAt(value: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onSettings, onPrepare, legacyDeferred, onDeferLegacy, onOpenSong, onMigratingChange, onFolderSetupChange }: Props) {
+export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onSettings, onPrepare, legacyDeferred, onDeferLegacy, onOpenSong, onMigratingChange, onFolderSetupChange, videoWait }: Props) {
   const [recent, setRecent] = useState<RecentProject[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   const [sending, setSending] = useState<string | null>(null)
   const [sharingApp, setSharingApp] = useState(false)
   const { models } = useModels()
+  const settledModels = useSettledModels()
+  const { screenOpen } = useOnboarding()
   const [folders, setFoldersState] = useState<FolderSettingsState | null | undefined>(undefined)
   const notifyGate = useLatestRef(onFolderSetupChange)
   const lifetime = useRef<AbortSignal | null>(null)
   const setFolders = useCallback((value: FolderSettingsState | null) => {
     setFoldersState(value)
-    if (lifetime.current && !lifetime.current.aborted) notifyGate.current?.(gateOf(value))
+    if (lifetime.current && !lifetime.current.aborted) notifyGate.current?.(gateOf(value, onboardingQueue.getState().screenOpen))
   }, [notifyGate])
+  async function finishFolders(value: FolderSettingsState): Promise<void> {
+    const known = models ?? await settledModels()
+    if (lifetime.current?.aborted) return
+    if (gateOf(value, false) === false) onboardingQueue.begin(known ? missingOnboardingModels(known) : ONBOARDING_MODELS)
+    setFolders(value)
+  }
+  const latestFinish = useLatestRef(finishFolders)
+  function finishModels(): void {
+    onboardingQueue.closeScreen()
+    notifyGate.current?.(false)
+  }
   useAbortableEffect((signal) => {
     lifetime.current = signal
     signal.addEventListener('abort', () => notifyGate.current?.('loading'))
@@ -82,13 +103,17 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onSett
     void (async () => {
       try {
         const value = await Promise.race([bridge().getFolderSettings(), deadline])
-        if (!signal.aborted) setFolders(value)
+        if (signal.aborted) return
+        if (onboardingQueue.getState().reserved && gateOf(value, false) === false) void latestFinish.current(value)
+        else setFolders(value)
       } catch (reason) {
         reportFailure('[start] 폴더 설정 읽기 실패', reason)
-        if (!signal.aborted) setFolders(null)
+        if (signal.aborted) return
+        if (onboardingQueue.getState().reserved) onboardingQueue.begin(ONBOARDING_MODELS)
+        setFolders(null)
       } finally { stopDeadline() }
     })()
-  }, [setFolders])
+  }, [setFolders, latestFinish])
   const load = useCallback((active: () => boolean = () => true) => api.recentProjects().then((items) => {
     if (active()) { setRecent(items); setError(null) }
   }).catch((reason: unknown) => { if (active()) setError(errorMessage(reason, '최근 프로젝트를 불러오지 못했습니다.')) }), [api])
@@ -104,9 +129,10 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onSett
     try { setSending(await bridge().openFile({ title: '폰으로 보낼 연습 파일 선택', filters: [{ name: PRACTICE_FILE_LABEL, extensions: ['boothplay'] }] })) }
     catch { showNotice('연습 파일을 고르지 못했습니다. 다시 시도해 주세요.') }
   }
-  const gate = gateOf(folders)
+  const gate = gateOf(folders, screenOpen)
   if (folders === undefined) return <p className="p-8 text-sm text-slate-500" role="status">설정을 불러오는 중…</p>
-  if (folders && gate === 'setup') return <div className="ui-scrollbar h-full overflow-y-auto"><WindowFit layout="folders"><FolderSetup api={api} state={folders} onSaved={setFolders} /></WindowFit></div>
+  if (folders && gate === 'setup') return <div className="ui-scrollbar h-full overflow-y-auto"><WindowFit layout="folders"><FolderSetup api={api} state={folders} onSaving={() => onboardingQueue.reserve()} onSaved={finishFolders} /></WindowFit></div>
+  if (gate === 'models') return <div className="ui-scrollbar h-full overflow-y-auto"><WindowFit layout="folders"><ModelSetup onStart={finishModels} /></WindowFit></div>
   return <div className="flex h-full">
     <aside className="flex w-56 shrink-0 flex-col border-r border-slate-200 bg-slate-50" aria-label="시작하기">
       <div className="stage flex items-center gap-1.5 bg-brand-600 py-5 pr-3 pl-5 text-white">
@@ -127,7 +153,7 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onSett
       </header>
       <div className="ui-scrollbar min-h-0 flex-1 overflow-y-auto">
         <div className="space-y-4 px-4 pb-3 empty:hidden">
-          {models && !models.some((model) => model.id === 'htdemucs' && model.installed && model.supported) && <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">기본 분리 모델이 없습니다. <Button type="button" appearance="link" color="inherit" className="font-semibold" onClick={onPrepare}>환경 설정에서 받기</Button></div>}
+          <StartModelStatus onPrepare={onPrepare} videoWait={videoWait} />
           {error && <div role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{error} <Button type="button" appearance="link" color="inherit" onClick={() => void load()}>다시 불러오기</Button></div>}
         </div>
         {!recent && !error && <p className="px-6 text-sm text-slate-500">최근 프로젝트를 불러오는 중…</p>}

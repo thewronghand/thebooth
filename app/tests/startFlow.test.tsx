@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
 vi.mock('@/lib/sidecarContext', async () => (await import('./sidecarMock')).sidecarMock(() => mocks.sidecar))
 vi.mock('@/lib/runtimeContext', () => ({ useRuntime: () => ({ status: 'ready', variant: 'development' }) }))
+vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [], error: null, pullJobs: {}, refresh: async () => 'ok' }) }))
+vi.mock('@/hooks/useJobs', () => ({ useJobs: () => ({}), useJobRestart: () => () => {} }))
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))

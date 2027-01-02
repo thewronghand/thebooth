@@ -22,7 +22,7 @@ export function appScreen(runtime: RuntimeState, sidecar: SidecarState, projectO
 }
 
 export interface LayoutContext {
-  folderGate: 'loading' | 'setup' | false
+  folderGate: 'loading' | 'setup' | 'models' | false
   foldersDecided: boolean
   revealed: boolean
   settingsOpen: boolean
@@ -31,7 +31,7 @@ export interface LayoutContext {
 export function windowLayoutOf(screen: AppScreen, runtime: RuntimeState, sidecar: SidecarState, { folderGate, foldersDecided, revealed, settingsOpen }: LayoutContext): WindowLayout {
   if (screen === 'editor') return 'editor'
   if (screen === 'start') {
-    if (folderGate === 'setup') return 'folders'
+    if (folderGate === 'setup' || folderGate === 'models') return 'folders'
     if (folderGate === 'loading' && !(revealed && foldersDecided)) return 'splash'
     return 'start'
   }

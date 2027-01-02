@@ -186,6 +186,19 @@ def names_color_matrix(path: Path, ffmpeg: Path) -> bool:
     return found is not None and found[1] != b"unknown"
 
 
+def needs_missing_ffmpeg(path: Path, models_root: Path) -> bool:
+    """영상 확장자인데 아직 ffmpeg가 없어 영상으로 넣을 수 없는지."""
+    if path.suffix.lower() not in VIDEO_EXTENSIONS:
+        return False
+    from thebooth import models, tools
+
+    try:
+        tools.ffmpeg_path(models_root)
+    except models.ModelNotInstalledError:
+        return True
+    return False
+
+
 def detect_video(path: Path, models_root: Path) -> tuple[bool, Path | None]:
     """기존 오디오 확장자는 ffmpeg가 없으면 기존 디코더에 맡긴다."""
     if path.suffix.lower() not in VIDEO_EXTENSIONS:

@@ -968,3 +968,41 @@ def _png() -> bytes:
     return base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
     )
+
+
+@pytest.mark.parametrize("name", ["원곡.mp4", "원곡.mov", "원곡.wav"])
+def test_server_open_defers_video_source_without_ffmpeg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    with song_client(tmp_path) as client:
+        made = _song_copy(tmp_path, "만들 때.wav")
+        song_id = client.post("/songs", headers=HEADERS, json={"source_path": str(made)}).json()[
+            "id"
+        ]
+        target = tmp_path / "곡.booth"
+        client.post(
+            "/projects/save", headers=HEADERS, json={"song_id": song_id, "path": str(target)}
+        )
+        source = tmp_path / name
+        made.rename(source)
+        data = json.loads(target.read_text(encoding="utf-8"))
+        data["project_id"] = "d" * 32
+        data["source"].update(original_name=name, path=str(source))
+        target.write_text(json.dumps(data), encoding="utf-8")
+        monkeypatch.setenv("THEBOOTH_FFMPEG", str(tmp_path / "missing"))
+
+        def songs() -> list[str]:
+            return sorted(path.name for path in (tmp_path / "songs").iterdir())
+
+        before = songs()
+        request = {"path": str(target), "defer_video": True}
+        response = client.post("/projects/open", headers=HEADERS, json=request)
+        if name.endswith(".wav"):
+            assert response.status_code == 200
+            return
+        assert response.status_code == 409
+        assert response.json()["code"] == "video_deferred" and response.json()["name"] == name
+        assert songs() == before
+        # 기다리지 않는 쪽은 지금 동작 그대로다
+        plain = client.post("/projects/open", headers=HEADERS, json={"path": str(target)})
+        assert plain.status_code == (200 if name.endswith(".mp4") else 400)

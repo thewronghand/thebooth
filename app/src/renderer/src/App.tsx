@@ -9,7 +9,7 @@ import { appScreen, appView, canRebuildRuntime, windowLayoutOf } from '@/feature
 import { EngineStatus } from '@/features/prepare/EngineStatus'
 import { RuntimePanel } from '@/features/prepare/RuntimePanel'
 import { SettingsModal, type SettingsTab } from '@/features/prepare/SettingsModal'
-import { FOLDER_SETUP_FIRST, MIGRATING } from '@/features/shell/notices'
+import { MIGRATING, SETUP_FIRST } from '@/features/shell/notices'
 import { useEditorSession } from '@/features/shell/useEditorSession'
 import { useEngineApi } from '@/features/shell/useEngineApi'
 import { useFileDrop } from '@/features/shell/useFileDrop'
@@ -24,7 +24,10 @@ import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { syncWindowLayout } from '@/lib/projectFile'
 import { useRuntime } from '@/lib/runtimeContext'
 import { useSidecar } from '@/lib/sidecarContext'
+import { attachBottomDock } from '@/lib/viewHeight'
 import { reportFailure } from '@shared/reportFailure'
+
+const dock = (node: HTMLDivElement | null) => node ? attachBottomDock(node) : undefined
 
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -51,7 +54,7 @@ export default function App() {
   function showSettings(tab: SettingsTab): void {
     if (opening.migrating()) { showNotice(MIGRATING); return }
     const folders = gate.now()
-    if (folders === 'setup') { showNotice(FOLDER_SETUP_FIRST); return }
+    if (folders === 'setup' || folders === 'models') { showNotice(SETUP_FIRST[folders]); return }
     if (folders === 'loading') return
     opening.clearError(); setSettingsTab(tab); setSettingsOpen(true)
   }
@@ -89,11 +92,12 @@ export default function App() {
     {leave.dialog}
     {settingsModal}
     {error && <p className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-lg rounded-xl bg-amber-50 p-4 text-sm text-amber-900 shadow-lg" role="alert">{error}</p>}
-    <StartScreen api={api} busy={opening.busy} onNew={() => void opening.create()} onOpenDialog={() => void opening.openDialog()} onOpenPath={(path) => void opening.openProject(path)} onSettings={showGeneral} onPrepare={showEnvironment} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!opening.busy) opening.openEditor(id) }} onMigratingChange={opening.changeMigrating} onFolderSetupChange={opening.changeFolderGate} />
+    <StartScreen api={api} busy={opening.busy} onNew={() => void opening.create()} onOpenDialog={() => void opening.openDialog()} onOpenPath={(path) => void opening.openProject(path)} onSettings={showGeneral} onPrepare={showEnvironment} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!opening.busy) opening.openEditor(id) }} onMigratingChange={opening.changeMigrating} onFolderSetupChange={opening.changeFolderGate} videoWait={opening.videoWait} />
   </main>
-  return <div data-main-screen="" className="min-h-(--view-height) bg-surface text-slate-900">
+  return <div data-main-screen="" className="min-h-(--view-height) bg-surface pb-(--dock-height) text-slate-900">
     {opening.dialogs}
     {leave.dialog}
+    {opening.videoWait && <div ref={dock} className="fixed inset-x-0 bottom-0 z-45 bg-surface p-2 in-[:root:has([data-stage-full])]:hidden"><div className="mx-auto max-w-5xl">{opening.videoWait}</div></div>}
     <header><div className="mx-auto flex max-w-5xl items-start justify-between gap-8 px-8 pt-8">
       <div className="flex min-w-0 items-center gap-3">
         <AppIcon className="size-10 shrink-0" />

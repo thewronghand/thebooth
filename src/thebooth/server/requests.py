@@ -58,6 +58,8 @@ class ProjectOpenRequest(SourceRequest):
     relink: Path | None = None
     # 저장 안 한 작업 공간과 파일 내용이 다를 때(workspace_dirty) 사용자가 고른 쪽
     on_conflict: Literal["keep_workspace", "use_file"] | None = None
+    # ffmpeg를 받는 중이라, 영상 원곡을 새로 넣어야 하면 넣지 말고 알려 달라는 뜻
+    defer_video: bool = False
 
     @field_validator("relink")
     @classmethod

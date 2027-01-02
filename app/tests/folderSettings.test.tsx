@@ -7,7 +7,7 @@ import { WRITE_BLOCKED_WINDOWS, type FolderCheck, type FolderSettingsState } fro
 import { findElement, HookHarness, type Element } from './hookHarness'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
-vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: null }) }))
+vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [] }) }))
 import { WriteHelpView } from '@/components/WriteHelpView'
 import { FolderPreferences, FolderSettingsForm, FolderSetup } from '@/features/start/FolderSettings'
 import { StartScreen } from '@/features/start/StartScreen'
@@ -103,6 +103,29 @@ describe('첫 실행 폴더 정하기', () => {
     expect(bridge.setFolderSettings).toHaveBeenCalledWith({ projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' })
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ projectFolder: '/docs/thebooth', exportFolder: '/docs/thebooth/내보내기' }))
     expect(helps()).toEqual([])
+  })
+
+  it('폴더를 저장하기 전에 받을 목록을 남기고, 저장에 실패하면 되돌린다', async () => {
+    const steps: string[] = []
+    harness = new HookHarness(() => FolderSettingsForm({ api: api as unknown as Api, state: unset, mode: 'setup', onSaving: () => { steps.push('남김'); return () => { steps.push('되돌림') } }, onSaved: () => { steps.push('끝') } })); await settle()
+    bridge.setFolderSettings.mockImplementationOnce(async () => { steps.push('저장'); throw new Error('디스크 오류') })
+    click('이 위치로 시작'); await settle()
+    expect(steps).toEqual(['남김', '저장', '되돌림'])
+    expect(text(harness.tree)).toContain('폴더 설정을 저장하지 못했습니다.')
+    click('이 위치로 시작'); await settle()
+    expect(steps.slice(3)).toEqual(['남김', '끝'])
+  })
+
+  it('저장한 뒤 다음 화면이 정해질 때까지 [이 위치로 시작]을 누른 상태로 둔다', async () => {
+    const onSaved = await mountSetup()
+    let next = () => {}
+    onSaved.mockImplementationOnce(() => new Promise<void>((resolve) => { next = resolve }))
+    const disabled = () => findElement(harness!.tree, (item) => item.type === Button && item.props.children === '이 위치로 시작')?.props.disabled
+    click('이 위치로 시작'); await settle()
+    expect(onSaved).toHaveBeenCalledOnce()
+    expect(disabled()).toBe(true)
+    next(); await settle()
+    expect(disabled()).toBe(false)
   })
 
   it('쓰기 확인이 막히면 그 자리에서 안내(허용할 실행 파일 두 개)를 보이고 저장하지 않으며, 다른 위치를 고르면 확인 후 저장한다', async () => {

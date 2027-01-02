@@ -1,6 +1,6 @@
 import type { AnyLayout, ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MediaSlot, PortraitDefaults, Responses, Song, TasteGains, TimingProblem, TrackerColors, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
 import { holdEngine } from './engineWrites'
-import { noteStartedJob } from './startedJobs'
+import { noteCancelledJob, noteStartedJob } from './startedJobs'
 
 export type * from './apiTypes'
 
@@ -70,7 +70,7 @@ export interface TimingUpdate { index: number; span?: [number, number]; chars?: 
 export type FlattenStrength = 'none' | 'light' | 'normal' | 'strong'
 export interface FlattenRequest { notes: VocalNote[]; ranges: [number, number][] | null; strength: FlattenStrength; lyrics: [text: string, starts: number[]][] }
 export interface RecordedTake { frame: number; frames: number; position: number; semitones: number }
-export interface OpenProjectOptions { relink?: string; on_conflict?: 'keep_workspace' | 'use_file' }
+export interface OpenProjectOptions { relink?: string; on_conflict?: 'keep_workspace' | 'use_file'; defer_video?: boolean }
 
 export class ApiError extends Error {
   constructor(public readonly status: number, message: string, public readonly problems: TimingProblem[] = [], public readonly body: unknown = null) {
@@ -171,7 +171,11 @@ const engineApi = ({ request, responseFor, mediaUrl }: Transport) => ({
   deleteModel: (id: string) => request('DELETE /models/{model_id}', { model_id: id }),
   listJobs: () => request('GET /jobs', {}),
   getJob: (id: string) => request('GET /jobs/{job_id}', { job_id: id }),
-  cancelJob: (id: string) => request('POST /jobs/{job_id}/cancel', { job_id: id }),
+  cancelJob: async (id: string) => {
+    const accepted = await request('POST /jobs/{job_id}/cancel', { job_id: id })
+    noteCancelledJob(id)
+    return accepted
+  },
   eventsUrl: (id: string) => mediaUrl(`/jobs/${encodeURIComponent(id)}/events`),
   getFonts: () => request('GET /fonts', {}),
   getFont: async (key: string) => new Uint8Array(await (await responseFor(`/fonts/${encodeURIComponent(key)}`)).arrayBuffer())

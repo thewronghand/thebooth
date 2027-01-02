@@ -5,23 +5,29 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 
 const mocks = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
+  models: [] as unknown[] | null,
+  modelsError: null as string | null,
   sidecar: { status: 'starting' } as Record<string, unknown>,
   runtime: { status: 'ready', variant: 'development' } as Record<string, unknown>
 }))
 vi.mock('react', async (original) => { const harness = await import('./hookHarness'); return { ...await original<typeof import('react')>(), ...harness, useMemo: (factory: () => unknown, deps: unknown[]) => harness.useCallback(factory, deps)() } })
 vi.mock('@/lib/sidecarContext', async () => (await import('./sidecarMock')).sidecarMock(() => mocks.sidecar))
 vi.mock('@/lib/runtimeContext', () => ({ useRuntime: () => mocks.runtime }))
-vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [], error: null, revision: 1, refresh: async () => true }) }))
+vi.mock('@/hooks/useJobs', () => ({ useJobs: () => ({}), useJobRestart: () => () => {} }))
+vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: mocks.models, error: mocks.modelsError, revision: 1, refresh: async () => true }) }))
 const notice = vi.hoisted(() => vi.fn())
 vi.mock('@/components/notice', () => ({ showNotice: notice }))
 vi.mock('@/lib/api', async (original) => ({ ...await original<typeof import('@/lib/api')>(), createApi: () => mocks.api }))
 import App from '@/App'
-import { droppedSourceNotice, FOLDER_SETUP_QUEUED, FOLDER_SETUP_QUEUED_WITH_SOURCE, FOLDER_SETUP_RESUME, RUNTIME_PENDING_NEW, RUNTIME_PENDING_OPEN } from '@/features/shell/notices'
+import { droppedSourceNotice, FOLDER_SETUP_QUEUED, FOLDER_SETUP_QUEUED_WITH_SOURCE, FOLDER_SETUP_RESUME, MODEL_SETUP_FIRST, MODEL_SETUP_QUEUED, RUNTIME_PENDING_NEW, RUNTIME_PENDING_OPEN } from '@/features/shell/notices'
 import { Modal } from '@thewrong/ui'
 import { ApiError } from '@/lib/api'
 import { FOLDER_SETTINGS_TIMEOUT_MS, StartScreen } from '@/features/start/StartScreen'
 import { EditorContainer } from '@/features/editor/EditorContainer'
 import { FolderSetup } from '@/features/start/FolderSettings'
+import { ModelSetup } from '@/features/onboarding/ModelSetup'
+import { onboardingQueue } from '@/features/onboarding/onboardingQueue'
+import { modelOf } from './fixtures'
 import { WindowFit } from '@/components/WindowFit'
 import { IconAction } from '@/features/songs/IconAction'
 import { SettingsModal } from '@/features/prepare/SettingsModal'
@@ -46,6 +52,9 @@ let start: HookHarness | undefined
 const startProps = () => findElement(app.tree, (item) => item.type === StartScreen)?.props as Parameters<typeof StartScreen>[0] | undefined
 beforeEach(() => {
   notice.mockClear()
+  mocks.models = []
+  mocks.modelsError = null
+  onboardingQueue.begin([])
   bridge.getFolderSettings.mockClear()
   mocks.sidecar = { status: 'starting' }
   mocks.runtime = { status: 'ready', variant: 'development' }
@@ -306,4 +315,99 @@ it('보관한 열기에서 저장 안 한 작업 충돌 확인을 취소하면 �
   expect(mocks.api.addSong).not.toHaveBeenCalled()
   expect(mocks.api.createProject).not.toHaveBeenCalled()
   expect(notice.mock.calls).toEqual([[droppedSourceNotice('/drop/새 노래.mp3')]])
+})
+
+it('폴더를 처음 정한 뒤 없는 모델이 있으면 작은 창에 모델 받기를 보이고, 기다리던 파일은 [시작하기]를 누른 뒤 연다', async () => {
+  mocks.models = [modelOf({ installed: false })]
+  bridge.setWindowLayout.mockClear()
+  await coldStart()
+  answerFolders(unset); await settle()
+  ;(findElement(start!.tree, (item) => item.type === FolderSetup)!.props.onSaved as (state: FolderSettingsState) => void)(decided); await settle()
+  const setup = findElement(start!.tree, (item) => item.type === ModelSetup)
+  expect(setup).toBeDefined()
+  expect(onMainScreen()).toBe(false)
+  expect(bridge.setWindowLayout.mock.calls.at(-1)).toEqual(['folders'])
+  expect(mocks.api.openProject).not.toHaveBeenCalled()
+  expect(notice).toHaveBeenLastCalledWith(MODEL_SETUP_QUEUED)
+  command!({ type: 'new' }); await settle()
+  expect(notice).toHaveBeenLastCalledWith(MODEL_SETUP_FIRST)
+  expect(mocks.api.createProject).not.toHaveBeenCalled()
+  ;(setup!.props.onStart as () => void)(); await settle()
+  expect(mocks.api.openProject).toHaveBeenCalledWith('/finder/first.booth', {})
+  expect(onMainScreen()).toBe(true)
+})
+
+it('폴더가 이미 정해져 있으면 모델이 없어도 모델 받기를 보이지 않는다', async () => {
+  mocks.models = [modelOf({ installed: false })]
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  await settle(); answerFolders(decided); await settle()
+  expect(findElement(start!.tree, (item) => item.type === ModelSetup)).toBeUndefined()
+  expect(bridge.setWindowLayout.mock.calls.at(-1)).toEqual(['start'])
+})
+
+it('폴더를 처음 정했어도 모델이 모두 있으면 바로 시작 화면으로 간다', async () => {
+  mocks.models = [modelOf()]
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  await settle(); answerFolders(unset); await settle()
+  ;(findElement(start!.tree, (item) => item.type === FolderSetup)!.props.onSaved as (state: FolderSettingsState) => void)(decided); await settle()
+  expect(findElement(start!.tree, (item) => item.type === ModelSetup)).toBeUndefined()
+  expect(onMainScreen()).toBe(true)
+})
+
+const shownSetup = () => findElement(start!.tree, (item) => item.type === FolderSetup)
+async function saveFoldersBeforeModels(): Promise<{ done: () => boolean }> {
+  mocks.models = null
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  await settle(); answerFolders(unset); await settle()
+  let done = false
+  void Promise.resolve((shownSetup()!.props.onSaved as (state: FolderSettingsState) => Promise<void>)(decided)).then(() => { done = true })
+  await settle()
+  expect(done).toBe(false)
+  expect(shownSetup()).toBeDefined()
+  return { done: () => done }
+}
+
+it.each([['모두 있으면 시작 화면으로', true], ['없는 것이 있으면 모델 받기로', false]] as const)('모델 목록을 읽기 전에 폴더를 정하면 폴더 화면에서 기다렸다가 %s 간다', async (_, installed) => {
+  const saving = await saveFoldersBeforeModels()
+  mocks.models = [modelOf({ installed })]; await settle()
+  expect(saving.done()).toBe(true)
+  expect(shownSetup()).toBeUndefined()
+  expect(findElement(start!.tree, (item) => item.type === ModelSetup) !== undefined).toBe(!installed)
+  if (!installed) { (findElement(start!.tree, (item) => item.type === ModelSetup)!.props.onStart as () => void)(); await settle() }
+  expect(onMainScreen()).toBe(true)
+})
+
+const shownModels = () => findElement(start!.tree, (item) => item.type === ModelSetup)
+it('기다리던 모델 목록 읽기가 실패하면 받아야 할 목록을 남기고 모델 받기로 간다', async () => {
+  const saving = await saveFoldersBeforeModels()
+  mocks.modelsError = '모델 목록을 불러올 수 없습니다.'; await settle()
+  expect(saving.done()).toBe(true)
+  expect(shownModels()).toBeDefined()
+  expect(onboardingQueue.getState().pending).toEqual(['ffmpeg', 'htdemucs', 'whisper-large-v3'])
+})
+
+it.each([['없는 것이 있으면 모델 받기를 보인다', false], ['모두 있으면 바로 시작 화면으로 간다', true]] as const)('폴더를 저장하고 모델 목록을 기다리다 엔진이 다시 켜져도 이어서 %s', async (_, installed) => {
+  mocks.models = null
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  await settle(); answerFolders(unset); await settle()
+  ;(shownSetup()!.props.onSaving as () => () => void)()
+  void (shownSetup()!.props.onSaved as (state: FolderSettingsState) => Promise<void>)(decided); await settle()
+  mocks.sidecar = { status: 'starting' }; app.rerender(); await settle()
+  expect(startProps()).toBeUndefined()
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost:2', token: 'token' }; app.rerender(); await settle()
+  answerFolders(decided); await settle()
+  expect(onMainScreen()).toBe(false)
+  mocks.models = [modelOf({ installed })]; await settle()
+  expect(shownModels() !== undefined).toBe(!installed)
+  expect(onMainScreen()).toBe(installed)
+  expect(onboardingQueue.getState()).toMatchObject({ pending: installed ? [] : ['htdemucs'], reserved: false })
+})
+
+it('폴더를 저장하다 엔진이 다시 켜지고 폴더 설정도 읽지 못하면, 막아 둔 받기를 풀고 모두 받을 목록에 둔다', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  bridge.getFolderSettings.mockImplementationOnce(async () => { throw new Error('IPC 실패') })
+  onboardingQueue.reserve()
+  await coldStart()
+  expect(onboardingQueue.getState()).toMatchObject({ pending: ['ffmpeg', 'htdemucs', 'whisper-large-v3'], reserved: false })
+  error.mockRestore()
 })
