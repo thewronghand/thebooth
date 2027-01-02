@@ -10,7 +10,7 @@ export interface ModelPull { name: OnboardingModel; model: Model; pending: boole
 export interface FfmpegPull { waiting: boolean; installed: { id: string; at: string } | null }
 
 function usePullFacts(names: readonly OnboardingModel[]) {
-  const { models, error, pullJobs, refresh } = useModels()
+  const { models, error, pullJobs, settledPulls, refresh } = useModels()
   const { pending, errors } = useOnboarding()
   const found = names.flatMap((name) => {
     const model = models ? onboardingModel(models, name) : undefined
@@ -20,7 +20,8 @@ function usePullFacts(names: readonly OnboardingModel[]) {
   const pulls = found.map(({ name, model, jobId }): ModelPull & { job: JobEventsState | undefined } => {
     const job = jobId ? states[jobId] : undefined
     const waited = pending.includes(name)
-    return { name, model, job, pending: waited, phase: pullPhase({ installed: model.installed, pending: waited, jobId, job, requestError: errors[name] }) }
+    const settled = jobId !== undefined && settledPulls.includes(jobId)
+    return { name, model, job, pending: waited, phase: pullPhase({ installed: model.installed, pending: waited, jobId, job, settled, requestError: errors[name] }) }
   })
   return { loaded: models !== null, error, refresh, pending, pulls }
 }
@@ -46,7 +47,7 @@ function useFfmpegFacts() {
 export function useFfmpegPull(): FfmpegPull {
   const { pull, waiting } = useFfmpegFacts()
   const snapshot = pull?.job?.snapshot
-  return { waiting, installed: snapshot?.status === 'done' ? { id: snapshot.id, at: snapshot.created_at } : null }
+  return { waiting, installed: snapshot?.status === 'done' && pull?.phase.kind === 'done' ? { id: snapshot.id, at: snapshot.created_at } : null }
 }
 
 export function useFfmpegProgress() {

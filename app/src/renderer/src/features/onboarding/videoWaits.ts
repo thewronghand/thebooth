@@ -1,4 +1,4 @@
-export interface VideoWaitEntry { owner: symbol; name: string; proceed: () => void }
+export interface VideoWaitEntry { owner: symbol; name: string; proceed: (soundOnly: boolean) => void }
 
 class VideoWaits {
   private current: VideoWaitEntry | null = null
@@ -13,10 +13,10 @@ class VideoWaits {
   clear(owner?: symbol): void {
     if (this.current && (owner === undefined || this.current.owner === owner)) this.change(null)
   }
-  finish(entry: VideoWaitEntry): void {
+  finish(entry: VideoWaitEntry, soundOnly = false): void {
     if (this.current !== entry) return
     this.change(null)
-    entry.proceed()
+    entry.proceed(soundOnly)
   }
 
   private change(next: VideoWaitEntry | null): void {

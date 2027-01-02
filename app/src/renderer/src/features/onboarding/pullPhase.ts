@@ -12,6 +12,7 @@ export interface PullFacts {
   pending: boolean
   jobId: string | undefined
   job: JobEventsState | undefined
+  settled: boolean
   requestError: string | undefined
 }
 
@@ -27,7 +28,7 @@ export function missingOnboardingModels(models: readonly Model[]): OnboardingMod
   return ONBOARDING_MODELS.filter((name) => onboardingModel(models, name)?.installed === false)
 }
 
-export function pullPhase({ installed, pending, jobId, job, requestError }: PullFacts): PullPhase {
+export function pullPhase({ installed, pending, jobId, job, settled, requestError }: PullFacts): PullPhase {
   const snapshot = job?.snapshot?.id === jobId ? job?.snapshot : null
   const jobError = jobId ? job?.error : null
   if (!jobError && snapshot?.status === 'running') {
@@ -35,7 +36,7 @@ export function pullPhase({ installed, pending, jobId, job, requestError }: Pull
     return { kind: 'running', progress: downloading ? Math.max(0, Math.min(1, snapshot.progress ?? 0)) : null }
   }
   if (!jobError && snapshot?.status === 'queued') return { kind: 'waiting' }
-  if (installed || snapshot?.status === 'done') return { kind: 'done' }
+  if (installed || (snapshot?.status === 'done' && !settled)) return { kind: 'done' }
   if (requestError) return { kind: 'failed', message: requestError }
   if (jobError) return { kind: 'failed', message: jobError }
   if (snapshot?.status === 'failed') return { kind: 'failed', message: snapshot.error ?? '모델을 받지 못했습니다.' }

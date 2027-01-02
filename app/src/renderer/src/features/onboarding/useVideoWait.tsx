@@ -9,8 +9,8 @@ import { videoWaits } from './videoWaits'
 
 export interface VideoWait {
   mustWait: () => boolean
-  holdSource: (path: string, proceed: () => void) => boolean
-  hold: (name: string, proceed: () => void) => void
+  holdSource: (path: string, proceed: (soundOnly: boolean) => void) => boolean
+  hold: (name: string, proceed: (soundOnly: boolean) => void) => void
   cancel: () => void
   panel: ReactNode
 }
@@ -28,13 +28,13 @@ export function useVideoWait(): VideoWait {
   useUnmount(() => videoWaits.clear(owner))
 
   const mustWait = (): boolean => latestWaiting.current
-  const hold = (name: string, proceed: () => void): void => videoWaits.hold({ owner, name, proceed })
-  function holdSource(path: string, proceed: () => void): boolean {
+  const hold = (name: string, proceed: (soundOnly: boolean) => void): void => videoWaits.hold({ owner, name, proceed })
+  function holdSource(path: string, proceed: (soundOnly: boolean) => void): boolean {
     videoWaits.clear()
     if (!isVideoSource(filename(path)) || !mustWait()) return false
     hold(filename(path), proceed)
     return true
   }
   const cancel = (): void => videoWaits.clear()
-  return { mustWait, holdSource, hold, cancel, panel: held && <VideoWaitPanel name={held.name} phase={phase} onResume={resume} onCancel={cancel} /> }
+  return { mustWait, holdSource, hold, cancel, panel: held && <VideoWaitPanel name={held.name} phase={phase} onResume={resume} onWithoutVideo={() => videoWaits.finish(held, true)} onCancel={cancel} /> }
 }

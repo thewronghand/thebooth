@@ -45,17 +45,17 @@ export function useProjectOpening({ engine, session, gate, leave, onOpened }: Pr
     waiting.dropSource()
   }
   function holdProject(name: string, path: string, options: OpenProjectOptions): void {
-    video.hold(name, () => { waiting.addProject(path, options); latest.current.drain() })
+    video.hold(name, (soundOnly) => { waiting.addProject(path, soundOnly ? { ...options, defer_video: false } : options); latest.current.drain() })
   }
   function openProject(path: string, target?: Api, options?: OpenProjectOptions): Promise<void> {
     video.cancel(); setMessage(null)
     return opener.open(path, target, options).finally(() => latest.current.drain())
   }
-  async function create(sourcePath?: string, target: Api | null = engine.now()): Promise<void> {
+  async function create(sourcePath?: string, target: Api | null = engine.now(), soundOnly = false): Promise<void> {
     if (!target || createRequest.current || opener.busy()) return
     clearError()
-    if (!sourcePath) video.cancel()
-    else if (video.holdSource(sourcePath, () => { waiting.keepSource(sourcePath); latest.current.drain() })) return
+    if (!sourcePath || soundOnly) video.cancel()
+    else if (video.holdSource(sourcePath, (withoutVideo) => { waiting.keepSource(sourcePath, withoutVideo); latest.current.drain() })) return
     createRequest.current = true; setCreating(true)
     try {
       const song = sourcePath ? await target.addSong(sourcePath, defaultTitle(sourcePath)) : await target.createProject()
@@ -87,7 +87,7 @@ export function useProjectOpening({ engine, session, gate, leave, onOpened }: Pr
     }
     if (session.currentId()) return
     const source = waiting.takeSource()
-    if (source !== null) void create(source, target)
+    if (source !== null) void create(source.path, target, source.soundOnly)
   }
   async function openDialog(): Promise<void> {
     if (!engine.api) { setMessage(ENGINE_NOT_READY); return }

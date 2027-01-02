@@ -35,11 +35,11 @@ export function useProjectOpen(api: Api | null, onOpened: (songId: string) => vo
   const open = useCallback(async (path: string, target: Api | null = api, chosen: OpenProjectOptions = {}): Promise<void> => {
     if (!target || busy.current) return
     busy.current = true; setPending(true); setError(null)
-    const options = { ...chosen }
+    const { defer_video: deferVideo, ...options } = chosen
     try {
       for (;;) {
         try {
-          const result = await target.openProject(path, latestVideo.current.mustWait() ? { ...options, defer_video: true } : options)
+          const result = await target.openProject(path, deferVideo !== false && latestVideo.current.mustWait() ? { ...options, defer_video: true } : options)
           void addRecentProject(path).catch((reason: unknown) => reportFailure('[project] 최근 항목 등록 실패', reason))
           onOpened(result.song.id)
           return

@@ -54,7 +54,7 @@ beforeEach(() => {
   notice.mockClear()
   mocks.models = []
   mocks.modelsError = null
-  onboardingQueue.drop('htdemucs')
+  onboardingQueue.begin([])
   bridge.getFolderSettings.mockClear()
   mocks.sidecar = { status: 'starting' }
   mocks.runtime = { status: 'ready', variant: 'development' }
@@ -377,11 +377,28 @@ it.each([['모두 있으면 시작 화면으로', true], ['없는 것이 있으�
   expect(onMainScreen()).toBe(true)
 })
 
-it('기다리던 모델 목록 읽기가 실패하면 아무것도 받지 않고 시작 화면으로 간다', async () => {
+const shownModels = () => findElement(start!.tree, (item) => item.type === ModelSetup)
+it('기다리던 모델 목록 읽기가 실패하면 받아야 할 목록을 남기고 모델 받기로 간다', async () => {
   const saving = await saveFoldersBeforeModels()
   mocks.modelsError = '모델 목록을 불러올 수 없습니다.'; await settle()
   expect(saving.done()).toBe(true)
-  expect(findElement(start!.tree, (item) => item.type === ModelSetup)).toBeUndefined()
-  expect(onMainScreen()).toBe(true)
-  expect(onboardingQueue.getState().pending).toEqual([])
+  expect(shownModels()).toBeDefined()
+  expect(onboardingQueue.getState().pending).toEqual(['ffmpeg', 'htdemucs', 'whisper-large-v3'])
+})
+
+it.each([['없는 것이 있으면 모델 받기를 보인다', false], ['모두 있으면 바로 시작 화면으로 간다', true]] as const)('폴더를 저장하고 모델 목록을 기다리다 엔진이 다시 켜져도 이어서 %s', async (_, installed) => {
+  mocks.models = null
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost', token: 'token' }
+  await settle(); answerFolders(unset); await settle()
+  ;(shownSetup()!.props.onSaving as () => () => void)()
+  void (shownSetup()!.props.onSaved as (state: FolderSettingsState) => Promise<void>)(decided); await settle()
+  mocks.sidecar = { status: 'starting' }; app.rerender(); await settle()
+  expect(startProps()).toBeUndefined()
+  mocks.sidecar = { status: 'ready', baseUrl: 'http://localhost:2', token: 'token' }; app.rerender(); await settle()
+  answerFolders(decided); await settle()
+  expect(onMainScreen()).toBe(false)
+  mocks.models = [modelOf({ installed })]; await settle()
+  expect(shownModels() !== undefined).toBe(!installed)
+  expect(onMainScreen()).toBe(installed)
+  expect(onboardingQueue.getState()).toMatchObject({ pending: installed ? [] : ['htdemucs'], reserved: false })
 })

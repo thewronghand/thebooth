@@ -35,11 +35,13 @@ class Engine {
   private sequence = 0
   modelReads = 0
   refuse: string | null = null
+  brokenList = false
+  holdList: Promise<void> | null = null
   hold: Promise<void> | null = null
   constructor(private readonly disk: Model[]) { Engine.count += 1; this.connection = { status: 'ready', baseUrl: `http://127.0.0.1:${41000 + Engine.count}`, token: 't' } }
 
   async answer(method: string, path: string): Promise<Response> {
-    if (path === '/models') { this.modelReads += 1; return Response.json(this.disk) }
+    if (path === '/models') { this.modelReads += 1; await this.holdList; if (this.brokenList) return Response.json({ error: '목록을 읽을 수 없어요.' }, { status: 500 }); return Response.json(this.disk) }
     const pulled = /^\/models\/([^/]+)\/pull$/.exec(path)?.[1]
     if (method === 'POST' && pulled) {
       this.pulls.push(pulled)
@@ -85,7 +87,7 @@ async function launch() {
   quit()
   vi.resetModules()
   const { HookHarness: Harness } = await import('react') as unknown as typeof import('./hookHarness')
-  const { ModelsProvider } = await import('@/lib/modelsContext')
+  const { ModelsProvider, useModels } = await import('@/lib/modelsContext')
   const sidecarContext = await import('@/lib/sidecarContext')
   const { ModelPullRunner } = await import('@/features/onboarding/ModelPullRunner')
   const { onboardingQueue } = await import('@/features/onboarding/onboardingQueue')
@@ -98,6 +100,7 @@ async function launch() {
   let bridgeState: ((state: SidecarState) => void) | undefined
   Object.assign(window, { thebooth: { getSidecar: async () => connected, onSidecar: (listener: typeof bridgeState) => { bridgeState = listener; return () => {} } } })
   const seen = { pulls: {} as Record<string, string>, ffmpeg: { waiting: false, installed: null as unknown } }
+  let refresh = async (): Promise<unknown> => undefined
   const provide = (node: ReactNode): void => {
     const element = node as Element
     if (!element?.props || !('value' in element.props)) return
@@ -109,7 +112,8 @@ async function launch() {
     new Harness(() => ModelsProvider({ children: null })),
     new Harness(() => ModelPullRunner()),
     new Harness(() => { seen.pulls = Object.fromEntries(useModelPulls().pulls.map(({ name, phase }) => [name, phase.kind])); return null }),
-    new Harness(() => { seen.ffmpeg = useFfmpegPull(); return null })
+    new Harness(() => { seen.ffmpeg = useFfmpegPull(); return null }),
+    new Harness(() => { ({ refresh } = useModels()); return null })
   ]
   mounted.push(...views)
   async function settle(): Promise<void> {
@@ -122,6 +126,7 @@ async function launch() {
   await settle()
   return {
     queue: onboardingQueue, seen, settle,
+    reread: async () => { void refresh(); await settle() },
     begin: async () => { onboardingQueue.begin(['ffmpeg', 'htdemucs', WHISPER]); await settle() },
     cancel: async (model: string) => { await createApi(engine!.connection).cancelJob(engine!.jobOf(model).id); await settle() },
     change: async (model: string, event: string, next: Partial<JobSnapshot>) => { engine!.change(model, event, next); await settle() },
@@ -289,4 +294,60 @@ it('시작 화면에서 영상이 기다리는 동안에는 ffmpeg 진행을 두
   expect(shown).toContain('노래.mp4 기다림')
   expect(shown).not.toContain('영상 처리 도구')
   expect(shown).toContain('보컬 분리 모델')
+})
+
+it('받은 직후 목록을 다시 읽는 동안에는 미설치로 깜빡이지 않고, 읽은 뒤 지우면 기본 모델 안내가 나오며 ffmpeg는 설치된 것으로 알리지 않는다', async () => {
+  const app = await launch(); await app.begin()
+  const progress = await app.progress()
+  const status = await app.status()
+  let release = () => {}
+  engine!.holdList = new Promise((resolve) => { release = resolve })
+  await app.change('htdemucs', 'done', { status: 'done' })
+  await app.change(FFMPEG, 'done', { status: 'done' })
+  expect(app.seen.pulls).toMatchObject({ ffmpeg: 'done', htdemucs: 'done' })
+  expect(app.seen.ffmpeg.installed).not.toBeNull()
+  release(); await app.settle()
+  expect(app.seen.pulls).toMatchObject({ ffmpeg: 'done', htdemucs: 'done' })
+  expect(app.seen.ffmpeg.installed).not.toBeNull()
+  for (const model of disk) model.installed = false
+  await app.reread()
+  expect(app.seen.pulls).toMatchObject({ ffmpeg: 'idle', htdemucs: 'idle' })
+  expect(texts(status.tree)).toContain('기본 분리 모델이 없습니다.')
+  expect(app.seen.ffmpeg).toEqual({ waiting: false, installed: null })
+  expect(progress()).toMatchObject({ waiting: false, phase: { kind: 'idle' } })
+})
+
+it('받은 직후 목록 읽기가 실패하면 받은 것으로 두고, 나중에 읽히면 그 목록을 따른다', async () => {
+  const app = await launch(); await app.begin()
+  engine!.brokenList = true
+  await app.change('htdemucs', 'done', { status: 'done' })
+  expect(app.seen.pulls.htdemucs).toBe('done')
+  engine!.brokenList = false
+  for (const model of disk) model.installed = false
+  await app.reread()
+  expect(app.seen.pulls.htdemucs).toBe('idle')
+})
+
+it('폴더를 저장하며 남긴 목록은 확인이 끝나기 전에는 받지 않고, 그 사이 앱을 다시 켜면 없는 것만 이어 받는다', async () => {
+  disk.find((model) => model.id === FFMPEG)!.installed = true
+  const app = await launch()
+  app.queue.reserve(); await app.settle()
+  expect(pending()).toEqual(['ffmpeg', 'htdemucs', WHISPER])
+  expect(engine!.pulls).toEqual([])
+  await launch()
+  expect(engine!.pulls).toEqual(['htdemucs', WHISPER])
+  for (const model of disk) model.installed = true
+  stored.set(KEY, JSON.stringify(['ffmpeg', 'htdemucs', WHISPER]))
+  await launch()
+  expect(engine!.pulls).toEqual([])
+  expect(stored.has(KEY)).toBe(false)
+})
+
+it('폴더 저장에 실패해 되돌리면 남긴 목록이 사라지고 아무것도 받지 않는다', async () => {
+  const app = await launch()
+  const undo = app.queue.reserve(); await app.settle()
+  undo(); await app.settle()
+  expect(stored.has(KEY)).toBe(false)
+  expect(app.queue.getState()).toMatchObject({ pending: [], reserved: false })
+  expect(engine!.pulls).toEqual([])
 })

@@ -6,10 +6,11 @@ export interface OnboardingState {
   errors: Readonly<Partial<Record<OnboardingModel, string>>>
   round: number
   screenOpen: boolean
+  reserved: boolean
 }
 
 class OnboardingQueue {
-  private state: OnboardingState = { pending: readPending(), errors: {}, round: 0, screenOpen: false }
+  private state: OnboardingState = { pending: readPending(), errors: {}, round: 0, screenOpen: false, reserved: false }
   private readonly listeners = new Set<() => void>()
 
   readonly getState = (): OnboardingState => this.state
@@ -18,10 +19,19 @@ class OnboardingQueue {
     return () => { this.listeners.delete(listener) }
   }
 
+  reserve(): () => void {
+    const { pending } = this.state
+    writePending(ONBOARDING_MODELS)
+    this.change({ pending: ONBOARDING_MODELS, reserved: true })
+    return () => {
+      writePending(pending)
+      this.change({ pending, reserved: false })
+    }
+  }
   begin(names: readonly OnboardingModel[]): void {
     const pending = ONBOARDING_MODELS.filter((name) => names.includes(name))
     writePending(pending)
-    this.change({ pending, errors: {}, round: this.state.round + 1, screenOpen: true })
+    this.change({ pending, errors: {}, round: this.state.round + 1, screenOpen: pending.length > 0, reserved: false })
   }
   closeScreen(): void { this.change({ screenOpen: false }) }
   request(name: OnboardingModel): void {

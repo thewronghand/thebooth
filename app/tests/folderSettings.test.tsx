@@ -105,6 +105,17 @@ describe('첫 실행 폴더 정하기', () => {
     expect(helps()).toEqual([])
   })
 
+  it('폴더를 저장하기 전에 받을 목록을 남기고, 저장에 실패하면 되돌린다', async () => {
+    const steps: string[] = []
+    harness = new HookHarness(() => FolderSettingsForm({ api: api as unknown as Api, state: unset, mode: 'setup', onSaving: () => { steps.push('남김'); return () => { steps.push('되돌림') } }, onSaved: () => { steps.push('끝') } })); await settle()
+    bridge.setFolderSettings.mockImplementationOnce(async () => { steps.push('저장'); throw new Error('디스크 오류') })
+    click('이 위치로 시작'); await settle()
+    expect(steps).toEqual(['남김', '저장', '되돌림'])
+    expect(text(harness.tree)).toContain('폴더 설정을 저장하지 못했습니다.')
+    click('이 위치로 시작'); await settle()
+    expect(steps.slice(3)).toEqual(['남김', '끝'])
+  })
+
   it('저장한 뒤 다음 화면이 정해질 때까지 [이 위치로 시작]을 누른 상태로 둔다', async () => {
     const onSaved = await mountSetup()
     let next = () => {}

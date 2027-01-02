@@ -1,4 +1,4 @@
-import { Button, Modal } from '@thewrong/ui'
+import { Button, Modal, Tooltip } from '@thewrong/ui'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ProjectCommand } from '@shared/ipc'
@@ -42,7 +42,7 @@ afterEach(() => { for (const view of views.splice(0)) view.unmount(); vi.unstubA
 
 function mount(render: () => ReactNode): HookHarness { const view = new HookHarness(render); views.push(view); return view }
 async function settle(): Promise<void> { for (let turn = 0; turn < 5; turn += 1) for (const view of views) { view.rerender(); await view.flush() } }
-async function pull(phase: Record<string, unknown>): Promise<void> { mocks.ffmpeg = { waiting: phase.kind === 'running' || phase.kind === 'waiting', phase, resume }; await settle() }
+async function pull(phase: Record<string, unknown>, unfinished = false): Promise<void> { mocks.ffmpeg = { waiting: unfinished || phase.kind === 'running' || phase.kind === 'waiting', phase, resume }; await settle() }
 const dropEvent = (name: string) => ({ preventDefault: () => {}, stopPropagation: () => {}, dataTransfer: { files: [{ name }] } })
 
 async function startApp() {
@@ -58,7 +58,7 @@ async function startApp() {
     open: async (path: string) => { (start()!.props.onOpenPath as (path: string) => void)(path); await settle() }
   }
 }
-const press = async (panel: Element | undefined, name: 'onCancel' | 'onResume') => { (panel!.props[name] as () => void)(); await settle() }
+const press = async (panel: Element | undefined, name: 'onCancel' | 'onResume' | 'onWithoutVideo') => { (panel!.props[name] as () => void)(); await settle() }
 const deferred = (name: string) => new ApiError(409, 'ffmpeg 없음', [], { error: 'ffmpeg 없음', code: 'video_deferred', name })
 
 it.each(['노래.mp4', '노래.WEBM', '노래.mov'])('ffmpeg를 받는 중에 놓은 %s는 화면을 막지 않고 기다렸다가 설치되면 한 번 넣는다', async (name) => {
@@ -196,4 +196,58 @@ it.each(['창 닫기', '편집기 떠나기'])('음원 넣기 창에서 기다�
   expect(videoWaits.get()).toBeNull()
   await pull({ kind: 'done' })
   expect(editor.setSource).not.toHaveBeenCalled()
+})
+
+it.each(['노래.mp4', '노래.mov'])('받기가 실패했을 때 영상 없이 넣기를 누르면 %s를 기다리지 않고 한 번 넣는다', async (name) => {
+  const app = await startApp(); await app.drop(name)
+  await pull({ kind: 'failed', message: '연결 끊김' }, true)
+  await press(app.panel(), 'onWithoutVideo')
+  expect(mocks.api.addSong.mock.calls).toEqual([[`/drop/${name}`, '노래']])
+  expect(app.panel()).toBeUndefined()
+  expect(app.editor()).toBe('added')
+})
+
+it('영상 없이 넣다 서버가 거절하면 그 오류를 보이고 다시 기다리지 않는다', async () => {
+  mocks.api.addSong.mockRejectedValue(new ApiError(400, '이 영상을 읽으려면 ffmpeg가 필요합니다.'))
+  const app = await startApp(); await app.drop('노래.mov')
+  await pull({ kind: 'failed', message: '연결 끊김' }, true)
+  await press(app.panel(), 'onWithoutVideo')
+  expect(app.panel()).toBeUndefined()
+  expect(findElement(views[0].tree, (item) => item.props.role === 'alert')?.props.children).toBe('이 영상을 읽으려면 ffmpeg가 필요합니다.')
+})
+
+it('영상 없이 프로젝트를 열면 고른 것을 기억해 defer_video 없이 연다', async () => {
+  mocks.api.openProject
+    .mockRejectedValueOnce(new ApiError(409, '원곡 없음', [], { code: 'source_missing', source: { original_name: 'a.mov' } }))
+    .mockRejectedValueOnce(deferred('다시 고른.mov'))
+  const app = await startApp(); await app.open('/docs/a.booth')
+  const relink = findElement(views[0].tree, (item) => item.type === Modal && item.props.title === '원곡 파일 다시 연결')!
+  ;(findElement(relink.props.footer as ReactNode, (item) => item.props.children === '원곡 파일 고르기')!.props.onClick as () => void)(); await settle()
+  await pull({ kind: 'failed', message: '연결 끊김' }, true)
+  await press(app.panel(), 'onWithoutVideo')
+  expect(mocks.api.openProject).toHaveBeenCalledTimes(3)
+  expect(mocks.api.openProject.mock.calls.at(-1)).toEqual(['/docs/a.booth', { relink: '/music/다시 고른.mov' }])
+  expect(app.editor()).toBe('opened')
+})
+
+it('음원 넣기 창에서도 영상 없이 넣을 수 있다', async () => {
+  const editor = await sourceEmpty(); await editor.drop('노래.mp4')
+  await pull({ kind: 'failed', message: '연결 끊김' }, true)
+  await press(editor.panel(), 'onWithoutVideo')
+  expect(editor.setSource.mock.calls.map(([, path]) => path)).toEqual(['/drop/노래.mp4'])
+  expect(editor.panel()).toBeUndefined()
+})
+
+it.each([
+  [{ kind: 'running', progress: 0.4 }, '영상 처리 도구를 받는 중', false], [{ kind: 'waiting' }, '영상 처리 도구를 기다리는 중', false],
+  [{ kind: 'failed', message: '연결 끊김' }, '연결 끊김', true], [{ kind: 'idle' }, '영상 처리 도구 받기가 멈췄습니다.', true]
+] as const)('기다림 패널은 %o일 때 "%s"를 보이고, 영상 없이 넣기는 멈췄을 때만 둔다', (phase, message, offered) => {
+  const tree = VideoWaitPanel({ name: '노래.mp4', phase, onResume: () => {}, onWithoutVideo: () => {}, onCancel: () => {} })
+  expect(findElement(tree, (item) => item.props.children === message)).toBeDefined()
+  const tip = findElement(tree, (item) => item.type === Tooltip)
+  expect(tip !== undefined).toBe(offered)
+  if (offered) {
+    expect(tip!.props.content).toBe('소리만 넣어요. 영상은 나중에 음원을 다시 넣어야 보여요')
+    expect(findElement(tip!.props.children as ReactNode, (item) => item.type === Button)?.props.children).toBe('영상 없이 넣기')
+  }
 })

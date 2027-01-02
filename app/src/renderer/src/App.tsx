@@ -94,6 +94,7 @@ export default function App() {
   return <div data-main-screen="" className="min-h-(--view-height) bg-surface text-slate-900">
     {opening.dialogs}
     {leave.dialog}
+    {opening.videoWait && <div className="fixed inset-x-4 bottom-4 z-45 mx-auto max-w-lg rounded-xl bg-surface shadow-lg">{opening.videoWait}</div>}
     <header><div className="mx-auto flex max-w-5xl items-start justify-between gap-8 px-8 pt-8">
       <div className="flex min-w-0 items-center gap-3">
         <AppIcon className="size-10 shrink-0" />
@@ -106,7 +107,6 @@ export default function App() {
       {view.showEngine && <EngineStatus canRebuild={canRebuildRuntime(runtime, sidecar)} />}
       {settingsModal}
       {errorAlert}
-      {opening.videoWait}
       {lastApi && session.songId && <div hidden={!editorVisible}><EditorContainer key={session.editorKey} api={lastApi} id={session.songId} visible={editorVisible} firstMakes={opening.firstMakes} registerLeaveGuard={session.registerLeaveGuard} registerProject={session.registerProject} onSaveProject={() => void leave.saveProject(false)} onProjectStatus={session.changeStatus} onBack={opening.leaveEditor} onPrepare={showEnvironment} /></div>}
       {view.showSongs && !api && <div className="mt-8"><Button size="small" variant="secondary" appearance="outlined" onClick={showEnvironment}>환경 설정</Button></div>}
     </main>
