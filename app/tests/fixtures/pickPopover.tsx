@@ -8,6 +8,7 @@ import { exportDefaults, songOf, songSource, timingBlock } from '../fixtures'
 const block = timingBlock({ index: 0, key: 'a', text: '가나', show: 1, hide: 3, chars: [{ text: '가', start: 1.5, end: 2 }, { text: '나', start: 2, end: 2.5 }] })
 const wave = { duration: 10, points: 2, values: [[-0.5, 0.5], [-0.2, 0.2]] }
 const saves: unknown[] = []
+const remakes: unknown[] = []
 const noteless = window.location.search === '?noteless'
 let song: Song = songOf({
   title: '시험곡', has_lyrics: true, note_count: noteless ? 0 : 2, source: songSource({ video: false }), status: { separation: 'ready', notes: 'ready', alignment: 'ready' },
@@ -25,7 +26,7 @@ const api = {
 Object.defineProperty(window, 'thebooth', { value: {} })
 Object.assign(window, { jassubMock: { fail: false, canvases: [], destroyed: 0 } })
 const root = createRoot(document.getElementById('root')!)
-const render = (): void => root.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={null} onBack={() => {}} onSaved={(saved) => { song = saved; render() }} onChanged={() => {}} onMake={async () => true} onOpenMake={() => {}} onOpenExport={() => {}} />)
+const render = (): void => root.render(<EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={null} onBack={() => {}} onSaved={(saved) => { song = saved; render() }} onChanged={() => {}} onMake={async () => true} onOpenMake={(target) => { remakes.push(target) }} onOpenExport={() => {}} />)
 render()
 
 const popover = () => document.querySelector<HTMLElement>('[role="group"][aria-label$="비주얼라이저 목록"]')
@@ -60,6 +61,11 @@ Object.assign(window, {
     if (footer && footer.getBoundingClientRect().top < found.getBoundingClientRect().bottom && !footer.contains(found)) found.closest('[role="tabpanel"]')?.scrollBy(0, footer.offsetHeight)
     return center()
   },
+  remakeState: () => ({
+    items: [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((item) => item.innerText.split('\n').map((line) => line.trim()).filter(Boolean)),
+    active: document.activeElement?.closest<HTMLElement>('[role="menuitem"], button')?.innerText.split('\n')[0].trim() ?? null, remakes: [...remakes]
+  }),
+  pickFocus: (name: string) => named(name)!.focus(),
   pickTitle: () => {
     const rect = popover()!.querySelector('h3')!.getBoundingClientRect()
     return { x: rect.left + 5, y: rect.top + rect.height / 2 }

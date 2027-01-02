@@ -37,6 +37,13 @@ describe('사이드카 API', () => {
     await api.addSong('/tmp/input.wav', '새 제목')
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ source_path: '/tmp/input.wav', title: '새 제목' })
   })
+  it('가사를 넣는 동안 먼저 할 곡 처리를 요청한다', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"job_id":"job-1"}', { status: 202 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(api.prepareSong('20261113-abcdef')).resolves.toEqual({ job_id: 'job-1' })
+    expect(fetchMock.mock.calls[0][0].pathname).toBe('/songs/20261113-abcdef/prepare')
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST')
+  })
   it('여러 변형과 기본값을 내보내기 요청 본문으로 전송한다', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('{"job_id":"job-1"}', { status: 202 }))
     vi.stubGlobal('fetch', fetchMock)

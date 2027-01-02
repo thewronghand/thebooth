@@ -271,6 +271,7 @@ def set_source(
                 song.title = source.stem or UNTITLED
             song.source = record
             song.results = ResultKeys(separation=None, notes=None, alignment=None)
+            song.sound_only = False
             lib.save(song)
             _remove_derived(folder, previous, record)
             return song

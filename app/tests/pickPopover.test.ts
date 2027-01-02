@@ -15,7 +15,7 @@ const supported = ['darwin', 'win32'].includes(process.platform) && typeof elect
 
 interface Rect { left: number; right: number; top: number; bottom: number; width: number; height: number }
 interface State { tab: string | null; picked: string | null; marks: number; section: Rect | null; panel: Rect; inspector: Rect | null; drawer: boolean; popover: Rect | null; scrolls: boolean; scrollTop: number | null; focused: string | null; inside: boolean; playing: boolean; saves: object[]; viewport: { width: number; height: number } }
-interface Result { targets: Record<string, string | null>; picks: Record<'background' | 'lyrics' | 'wide', State>; places: Record<string, State>; closed: State; chosen: State; sound: State; sourced: State; spaced: State; wrapped: State; outside: State; failed: { button: string | null; message: string | null }; drawer: Record<'start' | 'end' | 'tabbed' | 'back' | 'titled' | 'first' | 'second', State>; noteless: Record<'opened' | 'turned', State> }
+interface Result { remake: Array<{ items: string[][]; active: string | null; remakes: string[] }>; targets: Record<string, string | null>; picks: Record<'background' | 'lyrics' | 'wide', State>; places: Record<string, State>; closed: State; chosen: State; sound: State; sourced: State; spaced: State; wrapped: State; outside: State; failed: { button: string | null; message: string | null }; drawer: Record<'start' | 'end' | 'tabbed' | 'back' | 'titled' | 'first' | 'second', State>; noteless: Record<'opened' | 'turned', State> }
 
 function expectPlaced({ popover, inspector, viewport, inside }: State, name: string): void {
   expect(popover, name).not.toBeNull()
@@ -36,8 +36,14 @@ it.skipIf(!supported)('Electron에서 미리보기의 영역을 눌러 고르고
     if (!address || typeof address === 'string' || typeof electronPath !== 'string') throw new Error('시험 환경을 열 수 없습니다.')
     const { stdout } = await promisify(execFile)(electronPath, [resolve('tests/fixtures/pickPopover.mjs'), `http://127.0.0.1:${address.port}/tests/fixtures/pickPopover.html`], { timeout: 90000, env: { ...process.env, HOME: temporary, UI_TEST_TMP: temporary } })
       .catch((error: { message: string; stderr?: string }) => { throw new Error(`${error.message}\n${error.stderr ?? ''}`) })
-    const { targets, picks, places, closed, chosen, sound, sourced, spaced, wrapped, outside, failed, drawer, noteless } = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as Result
+    const { remake, targets, picks, places, closed, chosen, sound, sourced, spaced, wrapped, outside, failed, drawer, noteless } = JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as Result
     if (process.env.PICK_DEBUG) console.log(JSON.stringify({ targets, picks, places, closed, chosen, sound, sourced, spaced, wrapped, outside, failed, drawer, noteless }, null, 1))
+    const items = [['보컬 분리', '가사도 다시 맞춰요. 직접 고친 타이밍과 음정은 남아요.'], ['가사 정렬', '내용을 바꾼 줄은 고친 타이밍이 사라져요.']]
+    expect(remake).toEqual([
+      { items, active: '보컬 분리', remakes: [] }, { items: [], active: '다시 만들기', remakes: [] },
+      { items, active: '보컬 분리', remakes: [] }, { items, active: '가사 정렬', remakes: [] },
+      { items: [], active: '다시 만들기', remakes: ['lyrics'] }
+    ])
     expect(targets).toEqual({ corner: '배경 고르기', side: '배경 고르기', lyrics: '가사 고르기', wide: '아래 비주얼라이저 고르기', below: '배경 고르기' })
     for (const [state, name] of [[picks.background, '배경'], [picks.lyrics, '가사'], [picks.wide, '아래']] as const) {
       expect(state).toMatchObject({ tab: '화면', picked: name, marks: 1, popover: null })

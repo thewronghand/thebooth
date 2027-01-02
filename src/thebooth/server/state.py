@@ -14,6 +14,13 @@ from thebooth.project.workspace import ProjectState
 from thebooth.song_status import ActiveJob, SongDetail
 from thebooth.visualizer.live import FrameRequests
 
+type SoundChoice = tuple[str, str]
+
+
+def sound_choice(song: library.Song) -> SoundChoice:
+    """분리와 음표 결과를 정하는 설정."""
+    return song.make_settings.model_id, song.make_settings.pitch_extractor
+
 
 class JobConflict(ValueError):
     pass
@@ -52,6 +59,8 @@ class ServerState:
     # 앱 화면이 그려 보낼 비주얼라이저 레이어 요청(내보내기 작업이 연다).
     frame_requests: FrameRequests = field(default_factory=FrameRequests)
     song_jobs: dict[str, str] = field(default_factory=dict)
+    # 곡마다 마지막 prepare 작업을 줄 세울 때의 설정
+    sound_choices: dict[str, SoundChoice] = field(default_factory=dict)
     # 맛보기 작업은 곡의 편집 작업(song_jobs)과 따로 둔다 — 타이밍·화면 설정 저장을 막지 않는다.
     taste_jobs: dict[str, dict[str, str]] = field(default_factory=dict)
     proxy_jobs: dict[str, str] = field(default_factory=dict)
@@ -83,6 +92,20 @@ class ServerState:
     def editing_job(self, song_id: str) -> ActiveJob | None:
         job = self.active_job(song_id)
         return job if job is not None and job["kind"] != "proxy" else None
+
+    def same_sound(self, song: library.Song, job: ActiveJob) -> bool:
+        """취소하지 않은 prepare 작업이 지금 곡 설정으로 도는지."""
+        snapshot = self.queue.get(job["job_id"])
+        return (
+            snapshot is not None
+            and not snapshot["cancel_requested"]
+            and self.sound_choices.get(song.id) == sound_choice(song)
+        )
+
+    def cancel_proxy(self, song_id: str) -> None:
+        proxy_id = self.proxy_jobs.get(song_id)
+        if proxy_id is not None:
+            self.queue.cancel(proxy_id)
 
     def song_detail(self, song: library.Song) -> OpenSong:
         detail = self.song_library.detail(song)
