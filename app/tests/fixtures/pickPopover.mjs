@@ -30,6 +30,14 @@ void app.whenReady().then(async () => {
   const at = (x, y) => page(`window.pickAt(${x}, ${y})`)
 
   await pause(700)
+  const remake = []
+  const remakeStep = async (name, code, text) => { await key(name, code, { text }); await pause(300); remake.push(await page('window.remakeState()')) }
+  await page("window.pickFocus('다시 만들기')")
+  await remakeStep('Enter', 13, '\r')
+  await remakeStep('Escape', 27)
+  await remakeStep('Enter', 13, '\r')
+  await remakeStep('ArrowDown', 40)
+  await remakeStep('Enter', 13, '\r')
   const targets = {}
   for (const [name, x, y] of [['corner', 10, 10], ['side', 20, 300], ['lyrics', 640, 300], ['wide', 640, 650], ['below', 20, 650]]) targets[name] = (await at(x, y)).name
   const picks = {}
@@ -91,6 +99,6 @@ void app.whenReady().then(async () => {
   const noteless = { opened: await state(400) }
   await key('Tab', 9); await key(' ', 32, { text: ' ' })
   noteless.turned = await state()
-  console.log(JSON.stringify({ targets, picks, places, closed, chosen, sound, sourced, spaced, wrapped, outside, failed, drawer, noteless }))
+  console.log(JSON.stringify({ remake, targets, picks, places, closed, chosen, sound, sourced, spaced, wrapped, outside, failed, drawer, noteless }))
   window.destroy(); app.exit(0)
 }).catch((error) => { console.error(error); app.exit(1) })

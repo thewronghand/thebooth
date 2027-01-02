@@ -36,7 +36,7 @@ export function SongJobProgress({ state, fallback, variants = [], onCancel, comp
   if (!snapshot && !state.error) return <p className="text-sm text-slate-500">작업 상태를 확인하는 중…</p>
   const groups = snapshot ? outputGroups(snapshot, variants) : []
   const folder = groups.length ? outputPathParts(groups[0].paths[0]).folder : ''
-  const label = snapshot?.kind === 'export' ? '내보내기' : snapshot?.kind === 'proxy' ? '미리보기 영상' : '만들기'
+  const label = snapshot?.kind === 'export' ? '내보내기' : snapshot?.kind === 'proxy' ? '미리보기 영상' : snapshot?.kind === 'prepare' ? '곡 처리' : '만들기'
   const warning = snapshot?.result && typeof snapshot.result === 'object' && 'warning' in snapshot.result && typeof snapshot.result.warning === 'string' ? snapshot.result.warning : null
   if (compact && alignmentFailure) return snapshot?.id !== watched ? null : <div className="flex items-center gap-1 text-xs">
     <span role="alert" className="text-rose-700">가사 정렬 실패</span>

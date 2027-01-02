@@ -6,10 +6,11 @@ import { PanelBoundary } from '@/features/errors/PanelBoundary'
 import { ModeSwitch } from '@/features/practice/ModeSwitch'
 import { PracticeScreen, type PracticePlayback } from '@/features/practice/PracticeScreen'
 import { recordingDesk } from '@/features/practice/recording/recordingDesk'
+import { isFirstMake, isMaking } from '@/features/songs/songLogic'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { blockPanel } from './blockPanel'
-import { editorHeader, isUnmade } from './editorHeader'
+import { editorHeader } from './editorHeader'
 import { editorInspector, lyricsPanel } from './editorInspector'
 import { useHistoryKeys } from './editorKeys'
 import type { EditorProps } from './editorProps'
@@ -69,7 +70,7 @@ export function EditorScreen(props: EditorProps) {
   const { drawerMode, monitorFits, shortHeight, inspector: inspectorSize, headerRef, controlsRef, mixerRef } = layout
   const inspector = useInspector(drawerMode, focusLyricsToken)
   const sourceless = !song.source
-  const makeLabel = isUnmade(song) ? '만들기' : '다시 만들기'
+  const makeLabel = isFirstMake(song) ? '만들기' : '다시 만들기'
   const duration = wave.active?.duration ?? sourceDuration
   const { clock: mixerClock, mixer } = useMixer({ api, song, visible, position, duration, setPosition, playing, setPlaying, repeating, setRepeating, block: edits.block, onSaved })
   const mode = useEditorMode(song, { confirm, pause: () => mixer.pause(), setRepeating })
@@ -136,7 +137,7 @@ export function EditorScreen(props: EditorProps) {
     <div className={`relative flex min-h-0 ${monitorFits ? 'flex-1' : 'shrink-0'}`}>
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {monitorFits && <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-2">
-          {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={song.job?.kind === 'make'} /> : visible && !practicing && monitor({ semitones: mixer.playKey, audio: mixerClock, playing, position })}
+          {song.status.separation !== 'ready' ? <MonitorPlaceholder busy={isMaking(song)} /> : visible && !practicing && monitor({ semitones: mixer.playKey, audio: mixerClock, playing, position })}
         </div>}
         {playbackControls({ controlsRef, playback: seeking, position, playing, repeating, hasBlock: edits.block !== undefined, playLock, onPlay: () => void mixer.playAll(), onRepeat: () => void mixer.repeat() })}
         <div ref={mixerRef}><PanelBoundary message="믹서를 표시하지 못했습니다." onCrash={() => setKeyOpen(false)}><Mixer mixer={mixer} song={song} compact={shortHeight} position={position} duration={duration} keyOpen={keyOpen && visible} onKeyOpenChange={setKeyOpen} /></PanelBoundary></div>

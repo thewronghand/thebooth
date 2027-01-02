@@ -79,7 +79,7 @@ export function useTasteQueue(api: Api, song: Song, { dispatch, reload }: Pick<T
       setRequesting(false)
       if (cancelAsked.current) { cancelAsked.current = false; void api.cancelJob(response.job_id).catch(() => {}) }
     } catch (reason) {
-      setRow(item.modelId, item.start, { status: 'failed', error: errorMessage(reason, '맛보기를 시작하지 못했습니다.') })
+      setRow(item.modelId, item.start, cancelAsked.current ? { status: 'cancelled' } : { status: 'failed', error: errorMessage(reason, '맛보기를 시작하지 못했습니다.') })
       setRequesting(false)
       await latestRef.current.runNext()
     }
@@ -94,10 +94,8 @@ export function useTasteQueue(api: Api, song: Song, { dispatch, reload }: Pick<T
   }
   async function cancel(): Promise<void> {
     for (const item of queue.current.splice(0)) setRow(item.modelId, item.start, { status: 'cancelled' })
-    if (!current) {
-      if (requesting) { cancelAsked.current = true; setCancelling(true) }
-      return
-    }
+    if (requesting) { cancelAsked.current = true; setCancelling(true); return }
+    if (!current) return
     setCancelling(true)
     await api.cancelJob(current.jobId).catch(() => undefined)
   }

@@ -45,6 +45,6 @@ it('만들기 전과 만드는 중에는 이유와 함께 잠근다', () => {
   expect(practiceLock(song())).toBeNull()
   expect(practiceLock(song({ status: { separation: 'none' } }))).toContain('먼저 만들기')
   expect(practiceLock(song({ status: { separation: 'stale' } }))).toContain('먼저 만들기')
-  expect(practiceLock(song({ job: { kind: 'make' } }))).toContain('만드는 중')
+  for (const kind of ['make', 'prepare']) expect(practiceLock(song({ job: { kind } })), kind).toContain('만드는 중')
   expect(practiceLock(song({ job: { kind: 'export' } }))).toBeNull()
 })

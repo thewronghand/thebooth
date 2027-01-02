@@ -1,8 +1,27 @@
 import type { AlignmentIssues, ExportDefaults, ExportFormat, ExportRequest, ExportSettings, ExportTrack, Gender, Model, Orientation, Song, SongSummary, Variant, VideoBackground, VisualizerStyle } from '@/lib/api'
+import { isTerminal } from '@/lib/jobEvents'
 
 export function unresolvedAlignmentCount(song: SongSummary): number {
   const issues = song.alignment_issues
   return (issues?.failed_blocks ?? []).filter((number) => !(issues?.resolved_blocks ?? []).includes(number)).length
+}
+
+export function isUnmade(song: Pick<SongSummary, 'status'>): boolean {
+  return song.status.separation === 'none' && song.status.notes === 'none'
+}
+
+export function isMaking(song: Pick<SongSummary, 'job'>): boolean {
+  return song.job?.kind === 'make' || song.job?.kind === 'prepare'
+}
+
+export function isFirstMake(song: Pick<Song, 'status' | 'job' | 'last_job'>): boolean {
+  const kind = song.job && song.job.kind !== 'proxy' ? song.job.kind : song.last_job?.kind
+  return isUnmade(song) || kind === 'prepare'
+}
+
+export function finishedMakeId(song: Pick<Song, 'job' | 'last_job'>): string | null {
+  const last = song.last_job
+  return song.job?.kind !== 'make' && last?.kind === 'make' && isTerminal(last.status) ? last.id : null
 }
 
 export function exportDisabledReason(song: SongSummary): string | null {

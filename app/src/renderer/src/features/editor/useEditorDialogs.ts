@@ -3,7 +3,7 @@ import type { useConfirm } from '@/components/useConfirm'
 import type { useConfirmToast } from '@/components/confirmToast'
 import { showNotice } from '@/components/notice'
 import { recordingDesk } from '@/features/practice/recording/recordingDesk'
-import type { EditorProps } from './editorProps'
+import type { EditorProps, RemakeTarget } from './editorProps'
 import type { LeaveDecision, LeaveReason } from './leaveGuards'
 import type { EditorWork } from './unsavedWork'
 
@@ -52,13 +52,13 @@ export function useEditorDialogs({ song, edits, lyrics, writes }: EditorWork, { 
     if (leavesElsewhere) { onBack(); return }
     if (await settled() && await confirmLeave() === true) { pause(); recordingDesk.discard(song.id); onBack() }
   }
-  async function openAction(action: 'make' | 'export'): Promise<void> {
-    if (!visible || guideSaving || (busy && !(action === 'export' && song.job?.kind === 'export')) || request.current || edits.saving()) return
+  async function openAction(action: 'make' | 'export', target?: RemakeTarget): Promise<void> {
+    if (!visible || guideSaving || (busy && song.job?.kind !== (action === 'export' ? 'export' : 'prepare')) || request.current || edits.saving()) return
     request.current = true
     try {
       if (!await settled()) return
       if (edits.dirty && !await confirm(action === 'export' ? { title: '내보내기', message: `저장하지 않은 ${edits.dirtyWhat}은 내보내기에 반영되지 않습니다. 계속할까요?`, action: '계속' } : { title: makeLabel, message: `저장하지 않은 ${edits.dirtyWhat}이 있습니다. ${makeLabel}를 열까요?`, action: '열기' })) return
-      if (action === 'export') onOpenExport?.(); else onOpenMake?.()
+      if (action === 'export') onOpenExport?.(); else onOpenMake?.(target)
     } finally { request.current = false }
   }
   function discard(): void {

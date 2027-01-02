@@ -19,6 +19,7 @@ vi.mock('@/components/confirmToast', () => ({ useConfirmToast: (key: unknown) =>
 
 import { LockTip } from '@/components/LockTip'
 import { historyKey } from '@/features/editor/editorKeys'
+import { RemakeMenu } from '@/features/editor/RemakeMenu'
 import { EditorScreen } from '@/features/editor/EditorScreen'
 import { HeaderText } from '@/features/editor/HeaderText'
 import { Timeline } from '@/features/editor/Timeline'
@@ -2126,13 +2127,26 @@ describe('편집기 상단과 화면 설정', () => {
     await mount()
     expect(api.getWaveform).toHaveBeenCalledWith(song.id, 10000)
   })
+  it('처리만 도는 동안에는 만들기 창을 다시 열 수 있고, 만드는 동안에는 못 연다', async () => {
+    for (const kind of ['prepare', 'make'] as const) {
+      const openMake = vi.fn()
+      const working: Song = { ...song, status: { separation: 'none', notes: 'none', alignment: 'none' }, job: { job_id: 'sound', kind, status: 'running' } }
+      parent = new HookHarness(() => EditorScreen({ api, song: working, busy: true, visible: true, initialIndex: null, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenMake: openMake }))
+      await parent.flush()
+      const make = button(parent.tree, '만들기'); expect(make.props.disabled, kind).toBe(kind === 'make')
+      click(make); await parent.flush(); await parent.flush()
+      expect(openMake, kind).toHaveBeenCalledTimes(kind === 'prepare' ? 1 : 0)
+      if (kind === 'prepare') parent.unmount()
+    }
+  })
   it('모든 단계가 완료되어도 다시 만들기를 열 수 있다', async () => {
     const openMake = vi.fn()
     parent = new HookHarness(() => EditorScreen({ api, song, busy: false, visible: true, initialIndex: null, reloadKey: null, jobProgress: null, onBack, onSaved: () => {}, onChanged, onMake: async () => true, onOpenMake: openMake }))
     await parent.flush()
-    const remake = button(parent.tree, '다시 만들기')
-    expect(remake.props).toMatchObject({ disabled: false, variant: 'secondary', appearance: 'outlined' })
-    click(remake); await parent.flush(); expect(openMake).toHaveBeenCalledOnce()
+    const remake = element(parent.tree, (item) => item.type === RemakeMenu)
+    expect(remake.props).toMatchObject({ label: '다시 만들기', hasLyrics: song.has_lyrics, disabled: false })
+    ;(remake.props.onSelect as (target: string) => void)('lyrics'); await parent.flush(); await parent.flush()
+    expect(openMake).toHaveBeenCalledExactlyOnceWith('lyrics')
   })
   it('배경 이미지를 선택하고 곡 화면 설정으로 저장한다', async () => {
     const imageSong: Song = { ...song, background: { filename: 'background.png', original_name: '배경.png' } }

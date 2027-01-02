@@ -49,6 +49,15 @@ it('끝난 작업 이벤트를 받으면 곡을 다시 조회한다', async () =
   shared.job = { snapshot: done, error: null, lastSequence: 1 }; harness!.rerender(); await harness!.flush()
   expect(getSong).toHaveBeenCalledTimes(2); expect(state.song?.status.alignment).toBe('ready')
 })
+it('처리만 시작하면 prepare를 부르고 곡을 다시 읽으며, 거절되면 오류를 남긴다', async () => {
+  const processing: Song = { ...song, job: { job_id: 'sound', kind: 'prepare', status: 'running' } }
+  const prepareSong = vi.fn().mockResolvedValueOnce({ job_id: 'sound' }).mockRejectedValueOnce(new ApiError(409, '만드는 중이에요.'))
+  await mount({ getSong: vi.fn().mockResolvedValueOnce(song).mockResolvedValue(processing), prepareSong } as unknown as Api)
+  await expect(state.start('prepare')).resolves.toBe(true); await harness!.flush()
+  expect(prepareSong).toHaveBeenCalledWith(song.id); expect(state.song?.job?.kind).toBe('prepare'); expect(state.jobId).toBe('sound')
+  await expect(state.start('prepare')).resolves.toBe(false); await harness!.flush()
+  expect(state.error).toBe('만드는 중이에요.')
+})
 it('이미 끝난 작업은 진행 연결이 끊겨도 그 작업의 결과를 보인다', async () => {
   shared.job = { snapshot: null, error: '처리 엔진이 멈춰 작업이 중단되었습니다.', lastSequence: 0 }
   await mount({ getSong: async () => ready } as unknown as Api)

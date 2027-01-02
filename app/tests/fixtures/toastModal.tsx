@@ -35,7 +35,7 @@ type Shown = 'none' | 'make' | 'short'
 const root = createRoot(document.getElementById('root')!)
 const render = (shown: Shown): void => root.render(<LocaleProvider messages={ko}><ToastProvider>
   <EditorScreen api={api} song={song} visible busy={false} initialIndex={0} reloadKey={null} jobProgress={null} onBack={() => {}} onSaved={() => {}} onChanged={() => {}} onMake={async () => true} onOpenMake={() => {}} onOpenExport={() => {}} />
-  {shown === 'make' && <MakeModal api={api} song={song} models={models} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible first={false} pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => song} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onPrepare={() => {}} onFinished={() => {}} />}
+  {shown === 'make' && <MakeModal api={api} song={song} models={models} modelPull={{ jobs: {}, onJob: () => {}, onForget: () => {}, refresh: async () => 'ok' as const }} visible first remake="sound" onProcess={async () => true} pending={false} error={null} snapshot={null} job={{ snapshot: null, error: null, lastSequence: 0 }} onSaved={() => {}} onUpdate={async () => song} onMake={async () => true} onCancel={() => {}} onClose={() => {}} onPrepare={() => {}} onFinished={() => {}} />}
   <Modal open={shown === 'short'} onClose={() => {}} title="짧은 창" widthPx={420} footer={<div className="flex justify-end px-5 py-4"><Button onClick={() => {}}>완료</Button></div>}><p className="px-5 pb-5">내용</p></Modal>
 </ToastProvider></LocaleProvider>)
 render('none')

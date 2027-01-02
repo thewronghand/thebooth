@@ -6,6 +6,8 @@ import type { ProjectStatus } from './projectSave'
 
 export interface TasteBridge { position: number; duration: number; pause: () => void }
 
+export type RemakeTarget = 'sound' | 'lyrics'
+
 export interface EditorProps {
   api: Api
   song: Song
@@ -25,7 +27,7 @@ export interface EditorProps {
   onChanged: () => void
   onMake: () => Promise<boolean>
   onStartProxy?: () => Promise<boolean>
-  onOpenMake?: () => void
+  onOpenMake?: (target?: RemakeTarget) => void
   onOpenExport?: () => void
   onSaveProject?: () => void
   focusLyricsToken?: number
