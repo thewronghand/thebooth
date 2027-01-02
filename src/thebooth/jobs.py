@@ -1,4 +1,4 @@
-"""단일 작업자 FIFO 대기열과 재연결 가능한 작업별 이벤트."""
+"""줄마다 하나씩 차례로 도는 작업 대기열과 재연결 가능한 작업별 이벤트."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from typing import Literal, TypedDict
 
 from thebooth import gpu_failure, models
@@ -21,17 +22,24 @@ from thebooth.video import RenderError
 
 JobStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 TERMINAL = {"done", "failed", "cancelled"}
+# 모델 받기는 곡 작업과 다른 줄에서 돌아 서로 기다리지 않는다.
+type Lane = Literal["download", "song"]
+LANES: tuple[Lane, ...] = ("download", "song")
 EVENT_LIMIT = 1000
 COMPLETED_LIMIT = 100
 CANCEL_MESSAGE = "취소 요청됨 — 현재 단계가 끝나면 중단합니다"
 
 
 def _release_models() -> None:
-    # torch를 올린 적 없는 작업(모델 받기 등)은 건드리지 않는다.
+    # torch를 올린 적 없으면 비울 것도 없다.
     if "torch" in sys.modules:
         from thebooth.devices import release_memory
 
         release_memory()
+
+
+def _lane(kind: str) -> Lane:
+    return "download" if kind == "pull" else "song"
 
 
 class QueueStopped(Exception):
@@ -149,11 +157,15 @@ class JobQueue:
     def __init__(self) -> None:
         self.condition = threading.Condition()
         self._jobs: dict[str, _Job] = {}
-        self._pending: deque[_Job] = deque()
+        self._pending: dict[Lane, deque[_Job]] = {lane: deque() for lane in LANES}
         self._completed: deque[str] = deque()
         self._stopping = False
-        self._worker = threading.Thread(target=self._work, name="thebooth-worker", daemon=True)
-        self._worker.start()
+        self._workers = [
+            threading.Thread(target=self._work, args=(lane,), name=f"thebooth-{lane}", daemon=True)
+            for lane in LANES
+        ]
+        for worker in self._workers:
+            worker.start()
 
     def _snapshot(self, job: _Job) -> JobSnapshot:
         return {
@@ -192,7 +204,7 @@ class JobQueue:
             return
         job.cancelled = True
         if job.status == "queued":
-            self._pending.remove(job)
+            self._pending[_lane(job.kind)].remove(job)
             job.status = "cancelled"
             self._emit(job, "cancelled")
         else:
@@ -205,7 +217,7 @@ class JobQueue:
                 raise QueueStopped("서버가 종료 중입니다")
             job = _Job(uuid.uuid4().hex, kind, datetime.now(UTC).isoformat(), run)
             self._jobs[job.id] = job
-            self._pending.append(job)
+            self._pending[_lane(kind)].append(job)
             self._emit(job, "status")
             return job.id
 
@@ -221,7 +233,9 @@ class JobQueue:
 
     def recent(self) -> list[JobSnapshot]:
         with self.condition:
-            return [self._snapshot(job) for job in list(self._jobs.values())[-50:][::-1]]
+            jobs = list(self._jobs.values())
+            older = [job for job in jobs[:-50] if job.status not in TERMINAL]
+            return [self._snapshot(job) for job in [*older, *jobs[-50:]][::-1]]
 
     def events_after(self, job_id: str, after: int) -> list[JobEvent]:
         with self.condition:
@@ -262,14 +276,15 @@ class JobQueue:
             self._request_cancel(job)
             return True
 
-    def _start_next(self) -> _Job | None:
-        """다음 작업을 기다려 시작 상태로 바꾼다. 서버가 종료 중이면 None."""
+    def _start_next(self, lane: Lane) -> _Job | None:
+        """그 줄의 다음 작업을 기다려 시작 상태로 바꾼다. 서버가 종료 중이면 None."""
+        pending = self._pending[lane]
         while True:
             with self.condition:
-                self.condition.wait_for(lambda: bool(self._pending) or self._stopping)
-                if self._stopping and not self._pending:
+                self.condition.wait_for(lambda: bool(pending) or self._stopping)
+                if self._stopping and not pending:
                     return None
-                job = self._pending.popleft()
+                job = pending.popleft()
                 if job.cancelled:
                     continue
                 job.status = "running"
@@ -297,8 +312,8 @@ class JobQueue:
                 job.status = "done"
                 self._emit(job, "done")
 
-    def _work(self) -> None:
-        while (job := self._start_next()) is not None:
+    def _work(self, lane: Lane) -> None:
+        while (job := self._start_next(lane)) is not None:
             reporter = _JobProgress(self, job)
             try:
                 result = job.run(reporter)
@@ -353,7 +368,8 @@ class JobQueue:
                 # 실패·취소로 끝난 작업은 예외가 모델을 붙잡고 있어 단계 끝에서 비우지 못한다.
                 # 성공한 작업은 단계마다 이미 비웠다.
                 # gc 한 번에 수십 ms라 모든 작업에 돌리지 않는다.
-                if job.status != "done":
+                # 모델 받기는 모델을 올리지 않고, 그때 도는 곡 작업의 메모리를 건드리면 안 된다.
+                if lane == "song" and job.status != "done":
                     _release_models()
 
     def request_shutdown(self) -> None:
@@ -371,4 +387,6 @@ class JobQueue:
         제한 시간이 지나면 데몬 작업자를 기다리지 않으며 임시 파일이 남을 수 있다.
         """
         self.request_shutdown()
-        self._worker.join(timeout)
+        deadline = monotonic() + timeout
+        for worker in self._workers:
+            worker.join(max(0.0, deadline - monotonic()))

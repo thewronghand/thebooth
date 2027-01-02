@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from thebooth import failures
 from thebooth.jobs import EVENT_LIMIT, JobQueue, JobSnapshot
 from thebooth.progress import JobCancelled, Progress
 from thebooth.video import RenderError
@@ -48,7 +50,7 @@ def test_fifo_one_worker_and_queued_cancellation() -> None:
         first = queue.submit("make", lambda _p: run("first", True))
         assert started.wait(5)
         second = queue.submit("make", lambda _p: run("second"))
-        third = queue.submit("pull", lambda _p: run("third"))
+        third = queue.submit("make", lambda _p: run("third"))
         fourth = queue.submit("make", lambda _p: run("fourth"))
         assert queue.cancel(second) is True
         assert queue.get(second)["status"] == "cancelled"  # type: ignore[index]
@@ -60,6 +62,70 @@ def test_fifo_one_worker_and_queued_cancellation() -> None:
     finally:
         release.set()
         queue.shutdown()
+
+
+@pytest.mark.parametrize(("busy", "other"), [("pull", "make"), ("make", "pull")])
+def test_model_pull_and_song_job_do_not_wait_for_each_other(busy: str, other: str) -> None:
+    queue = JobQueue()
+    started, release = threading.Event(), threading.Event()
+
+    def block(_progress: Progress) -> None:
+        started.set()
+        assert release.wait(5)
+
+    try:
+        first = queue.submit(busy, block)
+        assert started.wait(5)
+        waiting = queue.submit(busy, lambda _progress: None)
+        wait_for(queue, queue.submit(other, lambda _progress: None), "done")
+        assert queue.get(first)["status"] == "running"  # type: ignore[index]
+        assert queue.get(waiting)["status"] == "queued"  # type: ignore[index]
+        assert queue.cancel(waiting) is True
+        assert queue.get(waiting)["status"] == "cancelled"  # type: ignore[index]
+        release.set()
+        wait_for(queue, first, "done")
+    finally:
+        release.set()
+        queue.shutdown()
+
+
+def test_recent_keeps_long_pull_behind_many_song_jobs() -> None:
+    queue = JobQueue()
+    release = threading.Event()
+    try:
+        pull = queue.submit("pull", lambda _progress: release.wait(5))
+        finished = [queue.submit("make", lambda _progress: None) for _ in range(51)]
+        wait_for(queue, finished[-1], "done")
+        assert [job["id"] for job in queue.recent()] == [*finished[:0:-1], pull]
+    finally:
+        release.set()
+        queue.shutdown()
+
+
+def test_error_report_starts_a_line_after_unfinished_progress_bar(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("THEBOOTH_ERROR_LINES", "1")
+    sys.stderr.write("\rAlign:  45%|####")
+    failures.report_failure(OSError("private"), "warning")
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[-1].startswith(failures.ERROR_PREFIX)
+
+
+def test_shutdown_stops_both_lanes() -> None:
+    queue = JobQueue()
+    running = threading.Barrier(3)
+
+    def until_cancelled(progress: Progress) -> None:
+        running.wait(5)
+        while True:
+            progress.check_cancelled()
+            time.sleep(0.01)
+
+    job_ids = [queue.submit(kind, until_cancelled) for kind in ("pull", "make")]
+    running.wait(5)
+    queue.shutdown()
+    assert [queue.get(job_id)["status"] for job_id in job_ids] == ["cancelled"] * 2  # type: ignore[index]
 
 
 def test_running_cancel_and_failure_messages(capsys: pytest.CaptureFixture[str]) -> None:
@@ -315,7 +381,7 @@ def test_base_exception_fails_job_without_stopping_worker(error: type[BaseExcept
 
     try:
         failed = queue.submit("make", fail)
-        later = queue.submit("pull", lambda _progress: Path("/tmp/model"))
+        later = queue.submit("make", lambda _progress: Path("/tmp/model"))
         assert wait_for(queue, failed, "failed")["error"] == f"내부 오류({error.__name__})"
         assert wait_for(queue, later, "done")["result"] == str(Path("/tmp/model"))
     finally:

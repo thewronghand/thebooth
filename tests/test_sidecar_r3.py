@@ -323,14 +323,14 @@ def test_completed_history_prunes_oldest_but_keeps_active(tmp_path: Path) -> Non
             jobs = client.app.state.jobs  # type: ignore[attr-defined]
             running = jobs.submit("make", block)
             assert started.wait(5)
-            queued = jobs.submit("pull", lambda _progress: None)
-            first_created = jobs.submit("pull", lambda _progress: None)
-            second_created = jobs.submit("pull", lambda _progress: None)
+            queued = jobs.submit("make", lambda _progress: None)
+            first_created = jobs.submit("make", lambda _progress: None)
+            second_created = jobs.submit("make", lambda _progress: None)
             assert jobs.cancel(second_created) is True
             assert jobs.cancel(first_created) is True
             later: list[str] = []
             for _ in range(COMPLETED_LIMIT - 1):
-                job = jobs.submit("pull", lambda _progress: None)
+                job = jobs.submit("make", lambda _progress: None)
                 assert jobs.cancel(job) is True
                 later.append(job)
             assert client.get(f"/jobs/{second_created}", headers=HEADERS).status_code == 404
