@@ -78,6 +78,8 @@ class _Job:
     kind: str
     created_at: str
     run: Callable[[Progress], object]
+    # run이 끝나면 같은 작업에서 이어서 할 일
+    follow: Callable[[Progress], object] | None = None
     status: JobStatus = "queued"
     stage: str | None = None
     progress: float | None = None
@@ -224,6 +226,21 @@ class JobQueue:
             self._emit(job, "status")
             return job.id
 
+    def extend(self, job_id: str, kind: str, follow: Callable[[Progress], object]) -> bool:
+        """끝나지 않은 작업의 종류를 바꾸고 뒷부분을 이어 붙인다.
+
+        이미 끝났거나 취소를 요청한 작업이면 그대로 두고 False를 돌려준다.
+        """
+        with self.condition:
+            job = self._jobs.get(job_id)
+            if job is None or job.status in TERMINAL or job.cancelled or job.follow is not None:
+                return False
+            job.kind = kind
+            job.follow = follow
+            job.created_at = datetime.now(UTC).isoformat()
+            self._emit(job, "status")
+            return True
+
     def get(self, job_id: str) -> JobSnapshot | None:
         with self.condition:
             job = self._jobs.get(job_id)
@@ -294,6 +311,15 @@ class JobQueue:
                 self._emit(job, "status")
                 return job
 
+    def _take_follow(self, job: _Job, result: object) -> Callable[[Progress], object] | None:
+        """이어서 할 일. 없으면 같은 잠금 안에서 작업을 끝내, 그 사이에 이어 붙지 못하게 한다."""
+        with self.condition:
+            if job.follow is not None and not job.cancelled:
+                follow, job.follow = job.follow, None
+                return follow
+            self._finish(job, result)
+            return None
+
     def _finish(self, job: _Job, result: object) -> None:
         with self.condition:
             self._flush_progress(job)
@@ -319,7 +345,9 @@ class JobQueue:
         while (job := self._start_next(lane)) is not None:
             reporter = _JobProgress(self, job)
             try:
-                result = job.run(reporter)
+                run: Callable[[Progress], object] | None = job.run
+                while run is not None:
+                    run = self._take_follow(job, run(reporter))
             except JobCancelled:
                 with self.condition:
                     self._flush_progress(job)
@@ -365,8 +393,6 @@ class JobQueue:
                     job.error = gpu_failure.MESSAGE if gpu else f"내부 오류({type(exc).__name__})"
                     job.detail = gpu
                     self._emit(job, "failed")
-            else:
-                self._finish(job, result)
             finally:
                 # 실패·취소로 끝난 작업은 예외가 모델을 붙잡고 있어 단계 끝에서 비우지 못한다.
                 # 성공한 작업은 단계마다 이미 비웠다.

@@ -53,8 +53,8 @@ def video_song(tmp_path: Path, song_id: str) -> None:
     lib.save(song)
 
 
-@pytest.mark.parametrize("kind", ["make", "export"])
-def test_queued_proxy_is_cancelled_before_make_or_export(tmp_path: Path, kind: str) -> None:
+@pytest.mark.parametrize("kind", ["prepare", "make", "export"])
+def test_queued_proxy_is_cancelled_before_song_jobs(tmp_path: Path, kind: str) -> None:
     song_id, context, client = ready_song(tmp_path)
     video_song(tmp_path, song_id)
     started, release = threading.Event(), threading.Event()

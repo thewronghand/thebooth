@@ -79,6 +79,7 @@ RESPONSES: dict[str, object] = {
     "GET /projects/legacy": list[SongSummary],
     "POST /projects/migrate": ProjectPath,
     "POST /fs/probe": FolderProbe,
+    "POST /songs/{song_id}/prepare": JobStarted,
     "POST /songs/{song_id}/make": JobStarted,
     "POST /songs/{song_id}/export": JobStarted,
     "POST /songs/{song_id}/export/estimate": ExportEstimate,

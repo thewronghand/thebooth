@@ -26,7 +26,7 @@ def add_taste_job(app: FastAPI, state: ServerState) -> None:
         with song_library.lock:
             song = song_library.read(song_id)
             active = state.active_job(song_id)
-            if active is not None and active["kind"] in ("make", "export"):
+            if active is not None and active["kind"] in ("make", "prepare", "export"):
                 return busy
         # 원곡 길이를 재는 파일 읽기는 잠금 밖에서 한다.
         try:
@@ -46,7 +46,7 @@ def add_taste_job(app: FastAPI, state: ServerState) -> None:
         with song_library.lock:
             song = song_library.read(song_id)
             active = state.active_job(song_id)
-            if active is not None and active["kind"] in ("make", "export"):
+            if active is not None and active["kind"] in ("make", "prepare", "export"):
                 return busy
             if not taste.unchanged(song_library, song, item):
                 return error("원곡이나 설정이 바뀌었습니다. 다시 눌러 주세요.", 409)

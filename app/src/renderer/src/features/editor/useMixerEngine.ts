@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, useSyncExternalStore, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
+import { isMaking } from '@/features/songs/songLogic'
 import { errorMessage, type Api, type Song, type Variant } from '@/lib/api'
 import { MixerEngine, type PlaybackClock } from './mixerEngine'
 import type { SetMixerError } from './useMixerSettings'
@@ -44,7 +45,7 @@ export function useMixerEngine({ api, song, visible }: MixerSource, { setPositio
   const [readyRevision, setReadyRevision] = useState<string | null>(() => song.status.separation === 'ready' ? revision : null)
   const [readyGuideRevision, setReadyGuideRevision] = useState<string | null>(() => guideRevision)
   const liveRevision = song.status.separation === 'ready' ? revision : null
-  if (song.job?.kind !== 'make' && (readyRevision !== liveRevision || readyGuideRevision !== guideRevision)) {
+  if (!isMaking(song) && (readyRevision !== liveRevision || readyGuideRevision !== guideRevision)) {
     setReadyRevision(liveRevision)
     setReadyGuideRevision(guideRevision)
   }

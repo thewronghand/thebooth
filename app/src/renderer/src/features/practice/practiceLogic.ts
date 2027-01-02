@@ -1,9 +1,9 @@
-import { hasNotes, totalSemitones } from '@/features/songs/songLogic'
+import { hasNotes, isMaking, totalSemitones } from '@/features/songs/songLogic'
 import type { Song } from '@/lib/api'
 import { clampSemitones, type PracticeOptions } from './engine/practiceEngine'
 
 export function practiceLock(song: Song): string | null {
-  if (song.job?.kind === 'make') return '만드는 중입니다. 끝난 뒤 연습할 수 있습니다.'
+  if (isMaking(song)) return '만드는 중입니다. 끝난 뒤 연습할 수 있습니다.'
   return song.status.separation === 'ready' ? null : '먼저 만들기를 마쳐 주세요.'
 }
 

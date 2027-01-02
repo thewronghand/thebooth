@@ -31,7 +31,7 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const [requested, setRequested] = useState<string | null>(null)
-  const [requestedKind, setRequestedKind] = useState<'make' | 'export' | 'proxy' | null>(null)
+  const [requestedKind, setRequestedKind] = useState<'make' | 'prepare' | 'export' | 'proxy' | null>(null)
   const [variants, setVariants] = useState<Variant[] | null>(null)
   const revision = useRef(0)
   const completed = useRef(new Set<string>())
@@ -81,11 +81,11 @@ export function useSongController(api: Api, id: string, onSong?: (song: Song | n
     try { const value = await api.updateSong(id, body); setSong(value); return value }
     catch (reason) { setError(errorMessage(reason, '곡 설정을 바꾸지 못했습니다.')); return null }
   }, [api, id, setSong])
-  const start = useCallback(async (...args: [kind: 'make'] | [kind: 'export', form: ExportRequest]) => {
+  const start = useCallback(async (...args: [kind: 'make' | 'prepare'] | [kind: 'export', form: ExportRequest]) => {
     if (inFlight.current) return false
     inFlight.current = true; setPending(true); setError(null)
     try {
-      const response = args[0] === 'make' ? await api.makeSong(id) : await api.exportSong(id, args[1])
+      const response = args[0] === 'export' ? await api.exportSong(id, args[1]) : args[0] === 'make' ? await api.makeSong(id) : await api.prepareSong(id)
       setRequested(response.job_id); setRequestedKind(args[0]); setVariants(args[0] === 'export' ? args[1].variants : null)
       await refresh()
       return true

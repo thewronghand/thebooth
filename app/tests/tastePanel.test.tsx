@@ -347,6 +347,30 @@ it('요청 응답 전에 취소하면 응답으로 받은 작업을 바로 취�
   expect(api.cancelJob).toHaveBeenCalledWith('job-late')
 })
 
+it('곡을 처리하는 동안에는 이유를 달고 [생성]을 끄지만, 이미 만든 맛보기는 들을 수 있다', async () => {
+  results = [result('a1', 'htdemucs')]; api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: null })
+  await mount(); await click(generateButton())
+  props = { ...props, generateLock: '처리 중' }; harness!.rerender(); await settle()
+  expect(generateButton().props).toMatchObject({ disabled: true, reason: '처리 중' })
+  await click(generateButton()); expect(api.startTaste).toHaveBeenCalledOnce()
+  await click(named('맛보기 결과 재생')); expect(FakeContext.all[0].sources.at(-1)!.start).toHaveBeenCalled()
+})
+
+it('밖에서 취소하면 도는 맛보기를 취소하고, 응답 전이었다면 거절돼도 실패가 아니라 취소로 보인다', async () => {
+  api.startTaste.mockResolvedValueOnce({ taste_id: 'a1', job_id: 'job-1' })
+  await mount(); await click(generateButton())
+  commands.current!.cancel(); await settle()
+  expect(api.cancelJob).toHaveBeenCalledWith('job-1')
+  harness!.unmount()
+  let reject!: (reason: Error) => void
+  api.startTaste.mockImplementationOnce(() => new Promise((_done, fail) => { reject = fail }))
+  await mount(); await click(generateButton())
+  commands.current!.cancel(); await settle()
+  reject(new Error('곡을 처리하고 있습니다.')); await settle()
+  expect(onScreen('곡을 처리하고 있습니다.')).toBe(false)
+  expect(api.cancelJob).toHaveBeenCalledOnce()
+})
+
 it('게시 직후 취소로 끝나도 결과가 저장돼 있으면 완료로 보이고 결과를 들을 수 있다', async () => {
   api.startTaste.mockResolvedValue({ taste_id: 'a1', job_id: 'job-x' })
   await mount()

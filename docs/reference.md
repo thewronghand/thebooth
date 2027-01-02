@@ -479,6 +479,7 @@ SSE는 `EventSource`에 헤더를 설정할 수 없어 이벤트 경로에 한�
 | `GET /songs/{id}/timing`, `PUT /songs/{id}/timing` | 타이밍 조회와 여러 블록 일괄 저장·되돌리기 |
 | `GET /songs/{id}/notes` | 보컬 음표(`[시작, 끝, MIDI 번호]` 목록) 조회 |
 | `PUT /songs/{id}/background`, `DELETE /songs/{id}/background` | 곡의 배경 이미지 설정 또는 삭제 |
+| `POST /songs/{id}/prepare` | 가사를 넣는 동안 분리·음표만 먼저 하는 작업 생성 (202, `job_id`). 같은 설정으로 도는 중이면 그 작업, 설정이 다르면 이전 작업을 취소하고 새 작업 |
 | `POST /songs/{id}/make` | 분리·음표·가사 정렬 작업 생성 (202, `job_id`) |
 | `POST /songs/{id}/export` | 여러 키의 MP3·MP4 내보내기 작업 생성 (202, `job_id`) |
 | `POST /songs/{id}/export/estimate` | 같은 본문으로 내보낼 때 걸릴 시간 어림 (`seconds`) |
@@ -616,7 +617,7 @@ MP4에는 ffmpeg가 필요하다. `lyrics`가 `null`(기본값)이거나 `true`�
 있으면 변형의 모든 파일에 `(2)`, `(3)` 등을 붙이며 작업 실행 시 빈 번호를 고른다. 취소되거나
 실패하면 완성된 파일은 작업의 `partial`에 `export_1_mp3` 같은 키로 남는다.
 
-작업 스냅샷에는 `id`, `kind`(`make`, `export` 또는 `pull`), `created_at`, `status`, `stage`, `progress`,
+작업 스냅샷에는 `id`, `kind`(`make`, `prepare`, `export`, `pull` 등), `created_at`, `status`, `stage`, `progress`,
 `message`, `result`, `error`, `detail`, `cancel_requested`, `partial`이 있다. 정렬 실패의 `detail`은
 `kind: "alignment"`와 문제 블록, 구간, 문구, 해결 안내와 기록 경로를 담는다. 부분 성공의 같은 정보는
 곡 정보의 `alignment_issues`에서 제공하며 `resolved_blocks`로 수동 수정 여부를 나타낸다. 상태는 `queued → running → done | failed | cancelled`이며
@@ -625,6 +626,9 @@ SSE 연결은 404다. 단계 식별자는 `load`, `separate`, `pitch`, `align`, 
 `download`, `export`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 곡 작업은 FIFO 순서로 하나씩 실행된다.
 모델 받기(`pull`)와 내보내기(`export`)는 각각 따로 줄을 서서 하나씩 실행되며 곡 작업과 동시에 돌 수 있다.
 녹음 내보내기(`recording_export`)는 곡 작업 줄에 선다.
+`prepare`가 대기·실행 중일 때 `make`를 요청하면 새 작업 대신 같은 `job_id`의 `kind`가 `make`로 바뀌고
+`status` 이벤트가 나간다. 분리·음표가 끝나면 같은 작업에서 정렬이 이어진다. `created_at`도 `make`를 요청한
+시각으로 바뀐다. `prepare`만 하고 아직 `make`를 하지 않은 곡은 곡 정보의 `sound_only`가 `true`다.
 영상 작업은 정렬 캐시가 적중해도 `align` 단계를 보고한다.
 `message`는 단계가 바뀌면 비워지고, 이후 새 `message` 이벤트로 갱신된다. 취소 요청 안내도
 단계가 바뀌면 비워지므로 취소 상태는 `cancel_requested`로 판단한다. 모델 받기의 첫 파일 안내는

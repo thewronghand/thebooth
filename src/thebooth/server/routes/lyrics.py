@@ -80,7 +80,8 @@ def add_song_lyrics(app: FastAPI, state: ServerState) -> None:
     def put_lyrics_editor(song_id: str, body: EditorRequest) -> object:
         with song_library.lock:
             song_library.read(song_id)
-            if state.editing_job(song_id) is not None:
+            active = state.editing_job(song_id)
+            if active is not None and active["kind"] != "prepare":
                 return error("작업 중에는 가사를 바꿀 수 없습니다.", 409)
             try:
                 song = song_library.save_editor(

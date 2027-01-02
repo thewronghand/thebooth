@@ -10,6 +10,7 @@ from thebooth import models, video_options
 from thebooth.portrait import PortraitScreen
 from thebooth.screen_layout import FULL, OutlineArea, ScreenLayout
 from thebooth.slot_media import SlotFiles
+from thebooth.song import MakeSettings
 from thebooth.tone import DARK, Shade
 from thebooth.tracker_color import TrackerColors
 from thebooth.visualizer.common import Slots
@@ -28,6 +29,8 @@ class PreparedJob:
     model_id: str | None = None
     pitch_checkpoint: Path | None = None
     align_checkpoint: Path | None = None
+    # 곡의 설정이 도중에 바뀌어도 이 설정으로 만든다. None이면 시작할 때의 설정을 쓴다
+    make_settings: MakeSettings | None = None
     ffmpeg: Path | None = None
     source_snapshot: tuple[Path, int, int] | None = None
     background: video_options.Background | None = None

@@ -26,6 +26,7 @@ from thebooth import (
     lyrics,
     lyrics_editor,
     make_options,
+    make_prepare,
     prepared_job,
     song_background,
     song_export,
@@ -375,7 +376,7 @@ class Library:
         aligner_factory: make_options.AlignerFactory | None = None,
     ) -> PreparedJob:
         factories = make_options.Factories(separator_factory, pitch_factory, aligner_factory)
-        return song_make.prepare_make(self, song_id, factories)
+        return make_prepare.prepare_make(self, song_id, factories)
 
     def make(
         self,
@@ -389,6 +390,18 @@ class Library:
     ) -> MakeResult:
         factories = make_options.Factories(separator_factory, pitch_factory, aligner_factory)
         return song_make.make(self, song_id, prepared, factories, progress or NullProgress())
+
+    def prepare_sound(self, song_id: str, factories: make_options.Factories) -> PreparedJob:
+        return make_prepare.prepare_sound(self, song_id, factories)
+
+    def make_sound(
+        self,
+        song_id: str,
+        prepared: PreparedJob,
+        factories: make_options.Factories,
+        progress: Progress,
+    ) -> MakeResult:
+        return song_make.make_sound(self, song_id, prepared, factories, progress)
 
     def prepare_export(
         self,

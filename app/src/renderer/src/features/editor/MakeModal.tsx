@@ -1,24 +1,34 @@
 import { Button, Modal } from '@thewrong/ui'
 import { useCallback, useRef, useState } from 'react'
-import { ReasonButton } from '@/components/ReasonButton'
 import { useConfirm } from '@/components/useConfirm'
 import { useParked } from '@/components/useParked'
-import { useRunningCloseToast } from '@/components/runningCloseToast'
 import type { ModelPullBinding } from '@/features/prepare/useModelInstalls'
 import { CLEAN_LYRICS_DRAFT, LyricsEditor, lyricsUnsaved, sameLyricsDraft, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
+import { finishedMakeId } from '@/features/songs/songLogic'
 import type { OpenAlignmentHelp } from '@/features/songs/AlignmentHelp'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
 import { errorMessage, type Api, type JobSnapshot, type Model, type Song } from '@/lib/api'
 import { isTerminal, type JobEventsState } from '@/lib/jobEvents'
-import type { LeaveDecision, LeaveReason, RegisterLeaveGuard } from './leaveGuards'
+import type { RemakeTarget } from './editorProps'
+import type { RegisterLeaveGuard } from './leaveGuards'
+import { MakeFooter, type MakeStep } from './MakeFooter'
 import { makeSettings } from './makeSettings'
+import { SoundStatus } from './SoundStatus'
+import { soundReady, soundState } from './soundState'
 import { TastePanel, type TasteCommands } from './TastePanel'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { useReleaseEffect } from '@/hooks/useReleaseEffect'
-import { useMakeLeaveGuard } from './useMakeLeaveGuard'
+import { useMakeClose } from './useMakeClose'
 import { useMakeForm, useMakeModels } from './useMakeSetup'
 
 const ALREADY_MADE = '이미 이 설정으로 만들어져 있습니다.'
+const TASTE_LOCKED = '곡을 처리하는 동안에는 맛보기를 만들 수 없어요.'
+
+function firstStep(song: Song, first: boolean, remake: RemakeTarget): MakeStep {
+  if (song.job?.kind === 'make') return 'progress'
+  const processed = song.sound_only || song.job?.kind === 'prepare' || song.last_job?.kind === 'prepare'
+  return (first ? processed : remake === 'lyrics') ? 'lyrics' : 'settings'
+}
 
 interface Props {
   api: Api
@@ -28,6 +38,7 @@ interface Props {
   modelPull: ModelPullBinding
   visible: boolean
   first: boolean
+  remake: RemakeTarget
   pending: boolean
   error: string | null
   snapshot: JobSnapshot | null
@@ -35,6 +46,7 @@ interface Props {
   onSaved: (song: Song) => void
   onUpdate: (settings: Partial<Song['make_settings']>) => Promise<Song | null>
   onMake: () => Promise<boolean>
+  onProcess: () => Promise<boolean>
   onCancel: () => void
   onClose: () => void
   onPrepare: () => void
@@ -45,12 +57,12 @@ interface Props {
   registerLeaveGuard?: RegisterLeaveGuard
 }
 
-export function MakeModal({ api, song, models, modelsError, modelPull, visible, first, pending, error, snapshot, job, onSaved, onUpdate, onMake, onCancel, onClose, onPrepare, onFinished, onAlignmentHelp, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
+export function MakeModal({ api, song, models, modelsError, modelPull, visible, first, remake, pending, error, snapshot, job, onSaved, onUpdate, onMake, onProcess, onCancel, onClose, onPrepare, onFinished, onAlignmentHelp, playhead, onBeforeTaste, registerLeaveGuard }: Props) {
   const taste = useRef<TasteCommands>(null)
   const setup = useMakeForm(song, taste)
   const { form } = setup
-  const [step, setStep] = useState<'settings' | 'lyrics' | 'progress'>(() => song.job?.kind === 'make' ? 'progress' : 'settings')
-  const [lyricsMounted, setLyricsMounted] = useState(false)
+  const [step, setStep] = useState(() => firstStep(song, first, remake))
+  const [lyricsMounted, setLyricsMounted] = useState(step === 'lyrics')
   const [lyricsActions, setLyricsActions] = useState<HTMLDivElement | null>(null)
   const [lyricsStep, setLyricsStep] = useState<'paste' | 'ruby'>('paste')
   const [lyricsDraft, setLyricsDraftState] = useState(CLEAN_LYRICS_DRAFT)
@@ -74,17 +86,18 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   const [tastePlayhead] = useState(() => playhead ?? { position: 0, duration: 0 })
   const request = useRef(false)
   const lyricsSubmitting = useRef(false)
-  const [priorJob, setPriorJob] = useState<string | null>(() => song.job?.kind === 'make' ? null : song.last_job?.id ?? null)
+  const [priorJob, setPriorJob] = useState(() => finishedMakeId(song))
   const lyricsPlace = useParked()
   const tastePlace = useParked()
   const { confirm, cancel: cancelConfirmation, dialog } = useConfirm()
+  const lyricsOnly = !first && remake === 'lyrics'
+  const processing = song.job?.kind === 'prepare'
   const running = step === 'progress' && !alignmentFailure
-  const warnCloseWhileRunning = useRunningCloseToast(running && song.job?.kind === 'make')
+  const working = processing ? '곡 처리' : running && song.job?.kind === 'make' ? '만들기' : null
   const settingsChanged = form.modelId !== song.make_settings.model_id || form.pitchExtractor !== song.make_settings.pitch_extractor
-  const needsWork = song.status.separation !== 'ready' || song.status.notes !== 'ready' || (song.has_lyrics && song.status.alignment !== 'ready')
-  const unchanged = !needsWork && !settingsChanged && !dirty
-  const skipBlocked = !needsWork && !settingsChanged && !song.has_lyrics
-  const targetState = JSON.stringify([song.has_lyrics, song.lyrics_revision, song.status, song.make_settings, song.job?.job_id, form.modelId, form.pitchExtractor])
+  const needsWork = !soundReady(song) || (song.has_lyrics && song.status.alignment !== 'ready')
+  const madeReason = !first && !needsWork && !settingsChanged && !dirty ? ALREADY_MADE : null
+  const targetState = JSON.stringify([song.has_lyrics, song.lyrics_revision, song.make_settings, processing ? null : song.job?.job_id, form.modelId, form.pitchExtractor])
   useReleaseEffect(() => {
     if (!visible || pending) cancelConfirmation()
     if (!visible) taste.current?.stop()
@@ -94,90 +107,86 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   }, [api, song.id, targetState, dirty, step, cancelConfirmation])
   const finishedJob = running && snapshot && snapshot.kind === 'make' && isTerminal(snapshot.status) && snapshot.id !== priorJob && song.last_job?.id === snapshot.id ? snapshot : null
   if (finishedJob && finishedJob.status !== 'done') {
-    if (finishedJob.status === 'failed' && song.status.separation === 'ready' && song.status.notes === 'ready' && (finishedJob.detail?.kind === 'alignment' || song.has_lyrics)) {
+    if (finishedJob.status === 'failed' && soundReady(song) && (finishedJob.detail?.kind === 'alignment' || song.has_lyrics)) {
       setAlignmentFailure(true)
     } else {
       setLocalError(finishedJob.error ?? (finishedJob.status === 'cancelled' ? '만들기가 취소되었습니다.' : '만들기에 실패했습니다.'))
-      setStep('settings')
+      if (lyricsOnly) setLyricsMounted(true)
+      setStep(lyricsOnly ? 'lyrics' : 'settings')
     }
   }
-  const choices = useMakeModels(api, modelPull, models, form)
+  const choices = useMakeModels(api, modelPull, models, form, !first && song.has_lyrics)
   const { available, missing } = choices
-  async function saveSettings(withLyrics: boolean): Promise<boolean> {
-    if (!models || missing.length || (withLyrics && !available('whisper-large-v3'))) {
+  async function exclusive(task: () => Promise<void>, ask?: () => Promise<boolean>): Promise<void> {
+    if (request.current || lyricsSubmitting.current || pending) return
+    request.current = true
+    try {
+      if (ask && !await ask()) return
+      setSubmitting(true)
+      await task()
+    } finally { request.current = false; setSubmitting(false) }
+  }
+  async function saveSettings(withLyrics: boolean): Promise<Song | null> {
+    const soundMissing = missing.length > 0 && (settingsChanged || !soundReady(song))
+    if (!models || soundMissing || (withLyrics && !available('whisper-large-v3'))) {
       setLocalError('필요한 모델을 환경 설정에서 받아 주세요.')
-      return false
+      return null
     }
     setLocalError(null)
-    return Boolean(await onUpdate({ model_id: form.modelId, pitch_extractor: form.pitchExtractor }))
+    return onUpdate({ model_id: form.modelId, pitch_extractor: form.pitchExtractor })
   }
   async function start(): Promise<void> {
-    setPriorJob(song.last_job?.id ?? null)
+    setPriorJob(finishedMakeId(song))
     taste.current?.stop()
     if (await onMake()) { setAlignmentFailure(false); setFixingLyrics(false); setStep('progress') }
   }
-  async function retry(): Promise<void> {
-    if (request.current || pending || !models) return
+  const retry = () => exclusive(async () => {
     if (!available('whisper-large-v3')) { setLocalError('필요한 모델을 환경 설정에서 받아 주세요.'); return }
-    request.current = true; setSubmitting(true)
-    try { setLocalError(null); await start() } finally { request.current = false; setSubmitting(false) }
+    setLocalError(null); await start()
+  })
+  async function processSound(): Promise<boolean> {
+    const saved = await saveSettings(false)
+    if (!saved) return false
+    if (soundReady(saved) && saved.job?.kind !== 'prepare') return true
+    taste.current?.cancel()
+    return onProcess()
   }
+  const next = () => exclusive(async () => {
+    taste.current?.stop()
+    if (await processSound()) { setLyricsMounted(true); setStep('lyrics') }
+  })
+  const remakeSound = () => exclusive(async () => { if (await saveSettings(song.has_lyrics)) await start() })
   function editLyrics(): void {
     setAlignmentFailure(false); setFixingLyrics(true); setLyricsMounted(true); setStep('lyrics')
   }
-  async function withoutLyrics(): Promise<void> {
-    if (request.current || pending || skipBlocked) return
-    request.current = true; setSubmitting(true)
-    try {
-      if ((dirty || song.has_lyrics) && !await confirm({ title: '가사 없이 만들기', message: song.has_lyrics ? '저장된 가사를 지우고 가사 없이 만들까요?' : '입력한 가사를 버리고 가사 없이 만들까요?', action: '가사 없이 만들기' })) return
-      if (!await saveSettings(false)) return
-      if (song.has_lyrics) {
-        try { onSaved(await api.saveLyricsEditor(song.id, { text: '', language: song.make_settings.lyrics_lang, ruby: false, format: 'auto', blocks: [] })) }
-        catch (reason) { setLocalError(errorMessage(reason, '가사를 지우지 못했습니다.')); return }
-      }
-      setLyricsClearedWith(song.has_lyrics)
-      await start()
-    } finally { request.current = false; setSubmitting(false) }
-  }
-  function leaveBlocked(): string | null {
-    if (lyricsSubmitting.current || submitting) return '가사를 저장하는 중이라 지금은 이동할 수 없어요. 저장이 끝난 뒤 다시 시도해 주세요.'
-    if (pending) return '요청을 처리하는 중이라 지금은 이동할 수 없어요. 잠시 후 다시 시도해 주세요.'
-    return request.current ? '' : null
-  }
-  async function confirmLeave(reason: LeaveReason = 'navigate'): Promise<LeaveDecision> {
-    const close = reason === 'close'
-    const blocked = leaveBlocked()
-    if (blocked !== null) return { blocked }
-    return !dirty || await confirm({ title: '만들기 닫기', message: `저장하지 않은 가사가 있습니다. 버리고 ${close ? '닫을까요?' : '이동할까요?'}`, action: close ? '버리고 닫기' : '버리고 이동' })
-  }
-  useMakeLeaveGuard(registerLeaveGuard, {
-    blocked: leaveBlocked,
-    ask: confirmLeave,
-    busy: () => lyricsSubmitting.current || submitting || pending || request.current,
-    unsaved: dirty
+  const withoutLyrics = () => exclusive(async () => {
+    if (!await saveSettings(false)) return
+    if (song.has_lyrics) {
+      try { onSaved(await api.saveLyricsEditor(song.id, { text: '', language: song.make_settings.lyrics_lang, ruby: false, format: 'auto', blocks: [] })) }
+      catch (reason) { setLocalError(errorMessage(reason, '가사를 지우지 못했습니다.')); return }
+    }
+    setLyricsClearedWith(song.has_lyrics)
+    await start()
+  }, async () => !(dirty || song.has_lyrics) || confirm({ title: '가사 없이 만들기', message: song.has_lyrics ? '저장된 가사를 지우고 가사 없이 만들까요?' : '입력한 가사를 버리고 가사 없이 만들까요?', action: '가사 없이 만들기' }))
+  const close = useMakeClose({
+    requestRef: request, lyricsSubmittingRef: lyricsSubmitting, submitting, pending, visible, dirty, working, confirm, registerLeaveGuard, onCancel,
+    onLeave: () => { if (alignmentFailure || fixingLyrics) onFinished(!gpuFailure); else onClose() }
   })
-  async function close(): Promise<void> {
-    if (request.current || lyricsSubmitting.current || submitting || pending || !visible) return
-    request.current = true
-    try {
-      if (dirty && !await confirm({ title: '만들기 닫기', message: '저장하지 않은 가사가 있습니다. 닫을까요?', action: '닫기' })) return
-      const done = () => { if (alignmentFailure || fixingLyrics) onFinished(!gpuFailure); else onClose() }
-      if (running && song.job?.kind === 'make') { warnCloseWhileRunning({ label: '만들기', onClose: done, onCancelJob: onCancel }); return }
-      done()
-    } finally { request.current = false }
-  }
   const dismissible = !submitting && !pending
-  const editor = lyricsMounted && <LyricsEditor api={api} song={song} busy={pending} submitBlocked={unchanged ? ALREADY_MADE : null} reuseSavedForMake visible={visible && step === 'lyrics'} onSaved={onSaved} beforeSave={() => saveSettings(true)} onMake={start} onDraftChange={setLyricsDraft} onSubmittingChange={(value) => { lyricsSubmitting.current = value; setSubmitting(value) }} submitLabel="만들기" actionsTarget={lyricsActions} onStepChange={setLyricsStep} />
-  const tastePanel = step !== 'progress' && <TastePanel ref={taste} api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} onBeforePlay={() => onBeforeTaste?.()} />
+  const editor = lyricsMounted && <LyricsEditor api={api} song={song} busy={pending || submitting} submitBlocked={madeReason} reuseSavedForMake visible={visible && step === 'lyrics'} onSaved={onSaved} beforeSave={async () => await saveSettings(true) !== null} onMake={start} onDraftChange={setLyricsDraft} onSubmittingChange={(value) => { lyricsSubmitting.current = value; setSubmitting(value) }} submitLabel="만들기" actionsTarget={lyricsActions} onStepChange={setLyricsStep} />
+  const tastePanel = step !== 'progress' && !lyricsOnly && <TastePanel generateLock={processing ? TASTE_LOCKED : null} ref={taste} api={api} song={song} models={models} selectedModel={form.modelId} position={tastePlayhead.position} duration={tastePlayhead.duration} onBeforePlay={() => onBeforeTaste?.()} />
+  const footer = running ? undefined : <MakeFooter step={step} first={first} failed={alignmentFailure ? { lyricsToFix: !gpuFailure } : null} rubyStep={lyricsStep === 'ruby'} busy={pending || submitting} modelsLoading={!models} modelsMissing={missing.length > 0} madeReason={madeReason} setLyricsActions={setLyricsActions}
+    onClose={close} onEditLyrics={editLyrics} onRetry={() => void retry()} onLeaveFailed={() => onFinished(!gpuFailure)} onNext={() => void next()} onBack={() => setStep('settings')} onSkip={() => void withoutLyrics()} onRemake={() => void remakeSound()} />
   return <>
     {dialog}
     {lyricsPlace.keep(editor)}
     {tastePlace.keep(tastePanel)}
-    <Modal open={visible} onClose={() => { if (dismissible) void close() }} dismissible={dismissible} title={step === 'lyrics' ? '가사 넣기' : first ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
-      footer={step === 'progress' && !alignmentFailure ? undefined : <div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4">{step === 'progress' ? <span /> : <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => void close()}>닫기</Button>}<div className="flex gap-2">{alignmentFailure && <>{!gpuFailure && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={editLyrics}>가사 고치기</Button>}<Button variant="secondary" appearance="outlined" disabled={!models || pending || submitting} onClick={() => void retry()}>다시 시도</Button><Button disabled={pending || submitting} onClick={() => onFinished(!gpuFailure)}>편집기로</Button></>}{step === 'settings' && <Button disabled={!models || Boolean(missing.length) || pending || submitting} onClick={() => { taste.current?.stop(); setLyricsMounted(true); setStep('lyrics') }}>다음</Button>}{step === 'lyrics' && <>{lyricsStep === 'paste' && <Button variant="secondary" appearance="outlined" disabled={pending || submitting} onClick={() => setStep('settings')}>이전</Button>}{lyricsStep === 'paste' && <ReasonButton variant="secondary" appearance="outlined" disabled={pending || submitting || skipBlocked} reason={skipBlocked ? ALREADY_MADE : null} onClick={() => void withoutLyrics()}>건너뛰기</ReasonButton>}<div ref={setLyricsActions} className="flex gap-2" /></>}</div></div>}>
+    <Modal open={visible} onClose={() => { if (dismissible) close() }} dismissible={dismissible} title={step === 'lyrics' ? '가사 넣기' : first ? '만들기' : '다시 만들기'} widthPx={step === 'lyrics' ? 960 : 680}
+      footer={footer}>
       <div className="space-y-5 px-5 pb-5">
         {(localError || error) && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{localError ?? error} {localError?.includes('모델') && <Button appearance="link" color="inherit" onClick={onPrepare}>환경 설정</Button>}</p>}
-        {step === 'settings' && makeSettings({ song, models, modelsError, disabled: pending, onPrepare }, setup, choices)}
+        {first && step !== 'progress' && <SoundStatus state={soundState(song, job)} busy={pending || submitting} onCancel={onCancel} onRetry={() => void exclusive(async () => { await processSound() })} />}
+        {step === 'settings' && makeSettings({ song, models, modelsError, disabled: pending || submitting, onPrepare }, setup, choices)}
         {step !== 'progress' && tastePlace.show(tastePanel, step !== 'settings')}
         {lyricsMounted && lyricsPlace.show(editor, step !== 'lyrics')}
         {step === 'progress' && <SongJobProgress state={job} fallback={snapshot} onCancel={onCancel} onAlignmentHelp={onAlignmentHelp} />}

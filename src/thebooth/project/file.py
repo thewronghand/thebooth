@@ -40,7 +40,15 @@ BROKEN_BACKGROUND = "프로젝트의 배경 이미지를 읽을 수 없습니다
 BROKEN_SLOT_MEDIA = "프로젝트에 담긴 칸의 사진이나 영상을 읽을 수 없습니다."
 # 작업 공간마다 따로 두고 프로젝트 파일에는 담지 않는 곡 기록
 _MEDIA_FIELDS = ("slot_media", "landscape_media")
-_WORKSPACE_FIELDS = {"id", "added_at", "source", "project", "background", *_MEDIA_FIELDS}
+_WORKSPACE_FIELDS = {
+    "id",
+    "added_at",
+    "source",
+    "project",
+    "background",
+    "sound_only",
+    *_MEDIA_FIELDS,
+}
 
 
 class _Model(BaseModel):
