@@ -4,23 +4,23 @@ import { errorMessage } from '@/lib/api'
 import type { MixerSession, MixerSource } from './useMixerEngine'
 import type { MixerSettings, SetMixerError } from './useMixerSettings'
 
-export function useOriginalTrack({ api, song, method }: MixerSource, { engine, load, session }: MixerSession, { controls, dropOriginal }: MixerSettings, setError: SetMixerError): boolean {
+export function useOriginalTrack({ api, song }: MixerSource, { engine, load, session }: MixerSession, { controls, dropOriginal }: MixerSettings, setError: SetMixerError): boolean {
   const [loadedSession, setLoadedSession] = useState<object | null>(null)
   const loading = load === 'ready' && controls.original.enabled && loadedSession !== session
   useAbortableEffect((signal) => {
     if (!loading) return
-    void engine.current?.loadTrack(api, song.id, 'original', method, signal)
+    void engine.current?.loadTrack(api, song.id, 'original', signal)
       .then(() => { if (!signal.aborted) setLoadedSession(session) })
       .catch((reason: unknown) => {
         if (signal.aborted) return
         dropOriginal()
         setError('original', errorMessage(reason, '원곡을 불러오지 못했습니다.'))
       })
-  }, [api, song.id, method, engine, loading, session, dropOriginal, setError])
+  }, [api, song.id, engine, loading, session, dropOriginal, setError])
   return loading
 }
 
-export function useGuideTrack({ api, song, method }: MixerSource, session: MixerSession, { controls, dropGuide, setTrack, saveGuide }: MixerSettings, setError: SetMixerError) {
+export function useGuideTrack({ api, song }: MixerSource, session: MixerSession, { controls, dropGuide, setTrack, saveGuide }: MixerSettings, setError: SetMixerError) {
   const { engine, load, readyGuideRevision, playKey, playKeyRef, guideRequestRef, loadedGuideKey, markGuideLoaded } = session
   const [failure, setFailure] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -29,7 +29,7 @@ export function useGuideTrack({ api, song, method }: MixerSource, session: Mixer
   if (load === 'ready' && readyGuideRevision === null && controls.guide.enabled) dropGuide()
   const trackKey = readyGuideRevision === null ? null : `${readyGuideRevision}@${playKey}`
   if (load === 'ready' && loadedGuideKey !== null && (trackKey === null || (keyLoading === null && loadedGuideKey !== trackKey))) markGuideLoaded(null)
-  const run = useMemo(() => JSON.stringify([song.id, method, load, readyGuideRevision, trackKey, keyLoading, controls.guide.enabled, attempt]), [song.id, method, load, readyGuideRevision, trackKey, keyLoading, controls.guide.enabled, attempt])
+  const run = useMemo(() => JSON.stringify([song.id, load, readyGuideRevision, trackKey, keyLoading, controls.guide.enabled, attempt]), [song.id, load, readyGuideRevision, trackKey, keyLoading, controls.guide.enabled, attempt])
   if (failure !== null && failure !== run) setFailure(null)
   const autoLoading = load === 'ready' && trackKey !== null && keyLoading === null && controls.guide.enabled && loadedGuideKey !== trackKey && failure !== run
   useAbortableEffect((signal) => {
@@ -44,12 +44,12 @@ export function useGuideTrack({ api, song, method }: MixerSource, session: Mixer
     if (!controls.guide.enabled || failure === run) return
     const abort = new AbortController()
     guideRequestRef.current?.abort(); guideRequestRef.current = abort
-    void current.loadTrack(api, song.id, 'guide', method, abort.signal, playKeyRef.current)
+    void current.loadTrack(api, song.id, 'guide', abort.signal, playKeyRef.current)
       .then(() => { if (!abort.signal.aborted && engine.current === current) { markGuideLoaded(trackKey); setError('guide', null) } })
       .catch((reason: unknown) => { if (!abort.signal.aborted) { setFailure(run); setError('guide', errorMessage(reason, '가이드를 불러오지 못했습니다.')) } })
       .finally(() => { if (guideRequestRef.current === abort) { guideRequestRef.current = null; setRequesting(false) } })
     signal.addEventListener('abort', () => abort.abort())
-  }, [api, song.id, method, engine, load, readyGuideRevision, trackKey, keyLoading, controls.guide.enabled, attempt, setError, loadedGuideKey, markGuideLoaded, failure, run, guideRequestRef, playKeyRef])
+  }, [api, song.id, engine, load, readyGuideRevision, trackKey, keyLoading, controls.guide.enabled, attempt, setError, loadedGuideKey, markGuideLoaded, failure, run, guideRequestRef, playKeyRef])
 
   async function toggle(): Promise<void> {
     if (controls.guide.enabled) { guideRequestRef.current?.abort(); setTrack('guide', { enabled: false }); saveGuide(false); return }
@@ -60,7 +60,7 @@ export function useGuideTrack({ api, song, method }: MixerSource, session: Mixer
     if (!current.hasTrack('guide') || loadedGuideKey !== trackKey) {
       const abort = new AbortController(); guideRequestRef.current = abort; setRequesting(true)
       try {
-        await current.loadTrack(api, song.id, 'guide', method, abort.signal, playKeyRef.current)
+        await current.loadTrack(api, song.id, 'guide', abort.signal, playKeyRef.current)
         if (abort.signal.aborted || engine.current !== current) return
         markGuideLoaded(trackKey)
       } catch (reason) { if (!abort.signal.aborted) setError('guide', errorMessage(reason, '가이드를 불러오지 못했습니다.')); return }

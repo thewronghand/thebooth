@@ -28,10 +28,10 @@ from tests.test_song_library import make_library, song_client
 from tests.test_video_source import run
 from thebooth import backdrop_color, failures, project, slot_backdrop, song_slot_media
 from thebooth.backdrop_color import Floats, contrast, follow, luminance
+from thebooth.export_settings import PortraitSettings, ScreenSettings
 from thebooth.portrait import covered_slots, portrait_slots
 from thebooth.project import workspace
 from thebooth.screen_layout import DUO, MediaSlot
-from thebooth.song import PortraitSettings, ScreenSettings
 from thebooth.tone import Tone
 from thebooth.tracker_color import SlotBackdrop
 from thebooth.visualizer.common import VisualizerStyle

@@ -58,6 +58,7 @@ ROUTES: tuple[Callable[[FastAPI, ServerState], None], ...] = (
     preview.add_preview_video,
     preview.add_visualizer_scene,
     making.add_make,
+    making.add_export_estimate,
     making.add_export,
     tastes.add_taste_job,
     tastes.add_taste_results,

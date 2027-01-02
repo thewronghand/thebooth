@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING
 
 from thebooth import models, song_notes, song_shade, tools, video_options
 from thebooth.export_plan import PRACTICE_LABEL, boxed, shows_screen, subtitled
+from thebooth.export_settings import ExportSettings
 from thebooth.make_options import VideoRenderer
 from thebooth.portrait import portrait_screen
 from thebooth.prepared_job import SLOT_FILE_CHANGED, SLOT_FILE_MISSING, PreparedJob
 from thebooth.screen_layout import ScreenLayout, choose_layout
 from thebooth.slot_media import SlotFiles
-from thebooth.song import ExportSettings, Song, require_source
+from thebooth.song import Song, require_source
 from thebooth.song_notes import NOTE_EDITS
 from thebooth.video_options import (
     VIDEO_FFMPEG_MISSING,
@@ -235,6 +236,17 @@ def _check_unchanged(lib: Library, song: Song, prepared: PreparedJob) -> None:
             or current.has_lyrics_extra != song.has_lyrics_extra
         ):
             raise ValueError("곡이 변경되었습니다. 먼저 만들기를 하세요.")
+
+
+def sketch(
+    lib: Library, song_id: str, options: ExportSettings, orientation: Orientation
+) -> tuple[Song, PreparedJob]:
+    """만들 파일을 정하는 데 필요한 것만 모은다. 배경 영상의 내용은 확인하지 않는다."""
+    upright = "mp4" in options.formats and orientation == "portrait"
+    with lib.lock:
+        song = lib.read(song_id)
+        _, prepared = _collect(lib, song, options, renders=False, upright=upright)
+    return song, prepared
 
 
 def prepare_export(

@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from thebooth import cache, lyrics, song_notes, song_status, song_timing
-from thebooth.audio import Audio
 from thebooth.export_plan import shows_screen
+from thebooth.export_settings import ExportSettings, with_mixer_key
 from thebooth.prepared_job import PreparedJob
-from thebooth.song import ExportSettings, Song, require_source, with_mixer_key
+from thebooth.song import Song, require_source
 from thebooth.stems import Stems
 
 if TYPE_CHECKING:
@@ -122,10 +122,8 @@ def read_inputs(
         return ExportInputs(song, units, aligned, overrides, bar_notes, practice_notes)
 
 
-def load_sound(
-    lib: Library, song: Song, source: Path, before: tuple[int, int]
-) -> tuple[Audio, Stems]:
-    """원곡과 분리 결과를 읽는다. before는 해시를 확인하기 전 원곡의 크기와 수정 시각."""
+def load_sound(lib: Library, song: Song, source: Path, before: tuple[int, int]) -> Stems:
+    """원곡과 길이가 같은 분리 결과. before는 해시를 확인하기 전 원곡의 크기와 수정 시각."""
     audio_sha_before = require_source(song).audio_sha256
     mix = lib.load_source_audio(song)
     if require_source(song).audio_sha256 != audio_sha_before:
@@ -139,4 +137,4 @@ def load_sound(
     stems = cache.load_stems(lib.folder(song.id) / "stems")
     if stems is None or not (stems.vocals.shape == stems.accompaniment.shape == mix.shape):
         raise ValueError("분리 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
-    return mix, stems
+    return stems

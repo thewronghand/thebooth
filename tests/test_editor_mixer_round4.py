@@ -48,11 +48,11 @@ def test_deleting_song_during_render_does_not_recreate_song(
         else:
             real_mix = pipeline.mix_audio
 
-            def slow_segment(mix: audio.Audio, part: Stems, steps: int, method: Any) -> audio.Audio:
+            def slow_segment(mix: audio.Audio, part: Stems, steps: int, *rest: Any) -> audio.Audio:
                 if mix.shape[1] < full_size:
                     entered.set()
                     assert release.wait(5)
-                return real_mix(mix, part, steps, method)
+                return real_mix(mix, part, steps, *rest)
 
             monkeypatch.setattr(pipeline, "mix_audio", slow_segment)
         base = f"/songs/{song_id}"
@@ -105,11 +105,11 @@ def test_key_rechecks_snapshot_after_excerpt_render(
         full_size = stems.vocals.shape[1]
         real_mix = pipeline.mix_audio
 
-        def slow_segment(mix: audio.Audio, part: Stems, steps: int, method: Any) -> audio.Audio:
+        def slow_segment(mix: audio.Audio, part: Stems, steps: int, *rest: Any) -> audio.Audio:
             if mix.shape[1] < full_size:
                 entered.set()
                 assert release.wait(5)
-            return real_mix(mix, part, steps, method)
+            return real_mix(mix, part, steps, *rest)
 
         monkeypatch.setattr(pipeline, "mix_audio", slow_segment)
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -223,11 +223,11 @@ def test_key_rechecks_note_fingerprint_after_excerpt(
         note_key = song.results.notes
         real_mix = pipeline.mix_audio
 
-        def slow(mix: audio.Audio, part: Stems, steps: int, method: Any) -> audio.Audio:
+        def slow(mix: audio.Audio, part: Stems, steps: int, *rest: Any) -> audio.Audio:
             if mix.shape[1] < size:
                 entered.set()
                 assert release.wait(5)
-            return real_mix(mix, part, steps, method)
+            return real_mix(mix, part, steps, *rest)
 
         monkeypatch.setattr(pipeline, "mix_audio", slow)
         with ThreadPoolExecutor(max_workers=1) as pool:

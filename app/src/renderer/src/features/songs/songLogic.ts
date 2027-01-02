@@ -1,5 +1,4 @@
-import { THEMES } from '@/features/theme/theme'
-import type { AlignmentIssues, ExportDefaults, ExportFormat, ExportRequest, ExportSettings, Gender, Model, Orientation, Song, SongSummary, Variant, VideoBackground, VisualizerStyle } from '@/lib/api'
+import type { AlignmentIssues, ExportDefaults, ExportFormat, ExportRequest, ExportSettings, ExportTrack, Gender, Model, Orientation, Song, SongSummary, Variant, VideoBackground, VisualizerStyle } from '@/lib/api'
 
 export function unresolvedAlignmentCount(song: SongSummary): number {
   const issues = song.alignment_issues
@@ -43,11 +42,6 @@ export function misalignedLines(issue: AlignmentIssues): string {
   return lineRanges([...issue.failed_blocks, ...issue.short_blocks])
 }
 
-export const MR_METHODS = {
-  stems: { label: '스템', hint: '분리 모델이 만든 반주를 그대로 MR로 써요. 보통 더 깨끗해요.' },
-  subtract: { label: '원곡에서 보컬 빼기', hint: '원곡에서 분리한 보컬을 빼요. 모델이 놓친 잔향 같은 소리까지 MR에 남아요.' }
-} as const
-
 export function totalSemitones(variant: Variant): number {
   return variant.key + (variant.gender === 'm2f' ? 5 : variant.gender === 'f2m' ? -5 : 0)
 }
@@ -62,6 +56,10 @@ export function genderName(gender: Gender): string | null {
 
 export function toggleFormat(formats: ExportSettings['formats'], format: ExportFormat, on: boolean): ExportFormat[] {
   return (['mp3', 'mp4', 'boothplay'] as const).filter((item) => item === format ? on : formats.includes(item))
+}
+
+export function toggleTrack(tracks: ExportTrack[], track: ExportTrack, on: boolean): ExportTrack[] {
+  return (['mr', 'vocals'] as const).filter((item) => item === track ? on : tracks.includes(item))
 }
 
 export function variantLabel(variant: Variant): string {
@@ -83,19 +81,17 @@ export function removeVariant(variants: Variant[], variant: Variant): Variant[] 
 }
 
 export function initialExport(defaults: ExportDefaults | null): ExportSettings {
-  const initial: ExportSettings = { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, mr_method: 'stems', save_vocals: false, output_dir: '', resolution: '1280x720', box: null, box_opacity: 60 }
-  return defaults ? { ...initial, ...defaults, formats: [...(defaults.formats ?? initial.formats)], variants: (defaults.variants ?? initial.variants).map((variant) => ({ ...variant })) } : initial
+  const initial: ExportSettings = { formats: ['mp3'], variants: [{ key: 0, gender: null }], guide: false, guide_level_db: -6, tracks: ['mr'], output_dir: '', resolution: '1280x720', box: null, box_opacity: 60 }
+  if (!defaults) return initial
+  const kept = { ...defaults }
+  delete kept.mr_method
+  delete kept.save_vocals
+  return { ...initial, ...kept, formats: [...(defaults.formats ?? initial.formats)], variants: (defaults.variants ?? initial.variants).map((variant) => ({ ...variant })) }
 }
 
 export function exportRequest(form: ExportSettings, style: VisualizerStyle, orientation: Orientation): ExportRequest {
   const { box, background, ...other } = form
-  return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], variants: form.variants.map(({ key, gender }) => ({ key, gender })), file_name: form.file_name?.trim() || null, visualizer_style: style, orientation }
-}
-
-export function screenThemeSummary({ screen_theme: theme, screen_dots: dots }: ExportSettings, withDots: boolean): string | null {
-  const named = THEMES.find(({ value }) => value === theme)
-  const parts = [...(named ? [`${named.label} 테마`] : []), ...(withDots && dots != null ? [dots ? '도트' : '도트 끔'] : [])]
-  return parts.join(' · ') || null
+  return { ...other, ...(box == null ? {} : { box }), ...(background == null ? {} : { background }), formats: [...form.formats], tracks: form.tracks.length ? [...form.tracks] : ['mr'], variants: form.variants.map(({ key, gender }) => ({ key, gender })), file_name: form.file_name?.trim() || null, visualizer_style: style, orientation }
 }
 
 export function selectedBackground(form: ExportSettings, song: Song): VideoBackground {
@@ -124,7 +120,7 @@ export function showsScreen(form: ExportSettings): boolean {
 }
 
 export function madePerKey(form: ExportSettings): boolean {
-  return form.save_vocals || form.formats.some((format) => format !== 'boothplay')
+  return form.formats.some((format) => format !== 'boothplay')
 }
 
 export interface ScreenProblem { message: string; settings: boolean }
@@ -152,6 +148,7 @@ export function exportProblem(song: SongSummary, form: ExportSettings, models: M
   if (song.status.separation !== 'ready') return '먼저 보컬 분리를 만들어 주세요.'
   if (form.guide && song.status.notes !== 'ready') return '가이드에 필요한 음표를 먼저 만들어 주세요.'
   if (!form.formats.length) return '내보낼 형식을 선택해 주세요.'
+  if (madePerKey(form) && !form.tracks.length) return '보컬이나 MR을 선택해 주세요.'
   if (showsScreen(form)) {
     const reason = screenProblem(song, models, form.formats.includes('mp4') ? 'mp4' : 'boothplay', form.lyrics !== false)
     if (reason) return reason.message

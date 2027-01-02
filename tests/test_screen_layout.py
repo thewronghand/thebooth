@@ -19,6 +19,7 @@ from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
 from tests.test_visualizer import _real_ffmpeg
 from thebooth import library, project, song_background, tools, video, video_command
+from thebooth.export_settings import LAYOUT_FIELDS, ExportSettings, ScreenSettings
 from thebooth.note import Note
 from thebooth.screen_layout import (
     COLLAGE,
@@ -35,7 +36,6 @@ from thebooth.screen_layout import (
     Split,
     choose_layout,
 )
-from thebooth.song import LAYOUT_FIELDS, ExportSettings, ScreenSettings
 from thebooth.song_export import Drawing
 from thebooth.song_preview import PreviewScreen
 from thebooth.subtitle_look import SubtitleLook

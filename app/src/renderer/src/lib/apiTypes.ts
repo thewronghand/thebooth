@@ -48,11 +48,13 @@ export interface ExportDefaults {
   formats?: ExportFormat[]
   mr_method?: MrMethod
   save_vocals?: boolean
+  tracks?: ('mr' | 'vocals')[]
   output_dir?: string
   output_dir_picked?: boolean
   file_name?: string
   lyrics?: boolean | null
 }
+export interface ExportEstimate { seconds: number }
 export type ExportFormat = 'mp3' | 'mp4' | 'boothplay'
 export interface ExportResult { variants: ExportedVariant[] }
 export interface ExportedVariant { key?: number; gender?: Gender; label: string; paths: Record<string, string> }
@@ -346,6 +348,7 @@ export interface Responses {
   'POST /fs/probe': FolderProbe
   'POST /songs/{song_id}/make': JobStarted
   'POST /songs/{song_id}/export': JobStarted
+  'POST /songs/{song_id}/export/estimate': ExportEstimate
   'GET /songs/{song_id}/waveform': WaveformRange | Waveform
   'GET /songs/{song_id}/notes': SongNotes
   'PUT /songs/{song_id}/notes': SongNotes

@@ -67,8 +67,8 @@ def test_span_progress_moves_inner_progress_into_its_span_without_going_back() -
 
 def test_key_spans_split_one_key_by_the_steps_it_has(tmp_path: Path) -> None:
     assert _key_spans(options(tmp_path), FULL) == {"audio": (0, KEY_UNITS)}
-    full = _key_spans(options(tmp_path, formats=["mp3", "mp4"], save_vocals=True), FULL)
-    assert list(full) == ["audio", "vocals", "subtitles", "video"]
+    full = _key_spans(options(tmp_path, formats=["mp3", "mp4"]), FULL)
+    assert list(full) == ["audio", "subtitles", "video"]
     starts = [start for start, _ in full.values()]
     ends = [end for _, end in full.values()]
     assert starts[0] == 0 and ends[-1] == KEY_UNITS

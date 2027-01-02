@@ -14,6 +14,7 @@ from thebooth.screen_layout import (
 from thebooth.server.contract.common import UNUSED, MrMethod, SongStatus, Variant
 from thebooth.server.contract.jobs import AlignmentIssues, JobSnapshot
 from thebooth.slot_media import MediaKind
+from thebooth.stems import Track
 from thebooth.tone import Tone, ToneChoice
 from thebooth.tracker_color import TrackerColors
 from thebooth.video_options import Background as VideoBackground
@@ -96,6 +97,7 @@ class ExportDefaults(TypedDict):
     formats: NotRequired[list[ExportFormat]]
     mr_method: NotRequired[MrMethod]
     save_vocals: NotRequired[bool]
+    tracks: NotRequired[list[Track]]
     output_dir: NotRequired[str]
     output_dir_picked: NotRequired[bool]
     file_name: NotRequired[str]

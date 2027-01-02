@@ -6,6 +6,7 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from thebooth.export_settings import PortraitSettings
 from thebooth.screen_layout import (
     SMALL_AREAS,
     MediaSlot,
@@ -15,7 +16,6 @@ from thebooth.screen_layout import (
     choose_layout,
 )
 from thebooth.slot_media import SlotFiles
-from thebooth.song import PortraitSettings
 from thebooth.tone import DARK, LIGHT, Shade
 from thebooth.tracker_color import TrackerColors
 from thebooth.video_options import Background

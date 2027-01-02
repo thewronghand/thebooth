@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -24,7 +25,7 @@ from thebooth.make_options import (
 from thebooth.model_memory import release_after
 from thebooth.progress import NullProgress, Progress
 from thebooth.separators import separator_for
-from thebooth.stems import MrMethod, Stems, make_mr
+from thebooth.stems import MR_ONLY, MrMethod, Stems, Track, make_mr, mix_tracks
 from thebooth.subtitle_look import DEFAULT_LOOK, SubtitleLook
 from thebooth.video_options import (
     DEFAULT_BACKDROP,
@@ -96,8 +97,15 @@ def extract_notes(
     return melody.to_notes(curve.track), curve
 
 
-def mix_audio(mix: audio.Audio, stems: Stems, semitones: int, method: MrMethod) -> audio.Audio:
-    return audio.shift_key(make_mr(mix, stems, method), semitones)
+def mix_audio(
+    mix: audio.Audio,
+    stems: Stems,
+    semitones: int,
+    method: MrMethod,
+    tracks: Collection[Track] = MR_ONLY,
+) -> audio.Audio:
+    picked = mix_tracks(make_mr(mix, stems, method), stems.vocals, tracks)
+    return audio.shift_key(picked, semitones)
 
 
 def add_guide(

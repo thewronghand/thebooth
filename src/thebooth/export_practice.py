@@ -17,11 +17,12 @@ from thebooth import (
     subtitles,
 )
 from thebooth.export_plan import Screen, portrait_look, subtitle_look, subtitled
+from thebooth.export_settings import ExportSettings
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
 from thebooth.screen_layout import MediaSlot
 from thebooth.slot_media import SlotFiles
-from thebooth.song import ExportSettings, Song
+from thebooth.song import Song
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.tone import Shade
 from thebooth.visualizer.common import LEVEL_RATE, Scene, VisualizerStyle
@@ -160,6 +161,14 @@ def _content(
     )
 
 
+def needs_proxy(lib: Library, song: Song, prepared: PreparedJob) -> bool:
+    """배경으로 쓸 미리보기 영상이 아직 없어 먼저 만들어야 하는지."""
+    return (
+        prepared.background == "source"
+        and preview_video.status(lib.folder(song.id), lib.read(song.id)) != "ready"
+    )
+
+
 def write(
     lib: Library,
     song: Song,
@@ -173,10 +182,7 @@ def write(
 
     assert prepared.ffmpeg is not None
     folder = lib.folder(song.id)
-    proxy = (
-        prepared.background == "source"
-        and preview_video.status(folder, lib.read(song.id)) != "ready"
-    )
+    proxy = needs_proxy(lib, song, prepared)
     spans = _spans(reporter, proxy=proxy)
     if proxy:
         with export_files.work_errors():
@@ -188,7 +194,7 @@ def write(
         kinds: tuple[Literal["mr", "vocals"], ...] = ("mr", "vocals")
         for kind in kinds:
             reporter.check_cancelled()
-            wav, gain = playback.track(lib, song, kind, options.mr_method)
+            wav, gain = playback.track(lib, song, kind, "stems")
             tracks[kind] = practice_file.encode(
                 wav, gain, tmp / f"{kind}.m4a", prepared.ffmpeg, spans[kind]
             )

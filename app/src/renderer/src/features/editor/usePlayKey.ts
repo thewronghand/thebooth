@@ -10,7 +10,7 @@ import type { MixerSettings, SetMixerError } from './useMixerSettings'
 
 const ORIGINAL_KEY: Variant = { key: 0, gender: null }
 
-export function usePlayKey({ api, song, method, visible }: MixerSource, mix: MixerSession, { controls, key, gender, keepKey }: MixerSettings, guideLoading: boolean, setError: SetMixerError) {
+export function usePlayKey({ api, song, visible }: MixerSource, mix: MixerSession, { controls, key, gender, keepKey }: MixerSettings, guideLoading: boolean, setError: SetMixerError) {
   const { engine, session, load, preview, readyRevision, readyGuideRevision, playKey, playKeyRef, keyJob, setKeyJob, keyRequestRef, switchKey, finishKeyJob } = mix
   const [lastJob, setLastJob] = useState<KeyJob | null>(null)
   const [readyKeys, setReadyKeys] = useState<number[]>([])
@@ -19,10 +19,10 @@ export function usePlayKey({ api, song, method, visible }: MixerSource, mix: Mix
   const latest = useLatestRef({ controls, readyGuideRevision, keepKey })
   useAbortableEffect((signal) => {
     if (!visible || load !== 'ready') return
-    void Promise.resolve().then(() => api.playbackKeys(song.id, method, signal))
+    void Promise.resolve().then(() => api.playbackKeys(song.id, signal))
       .then((result) => { if (!signal.aborted) setReadyKeys(result.semitones.filter((value) => Number.isInteger(value))) })
       .catch(() => { if (!signal.aborted) setReadyKeys([]) })
-  }, [api, song.id, method, visible, load, readyRevision, keysAttempt])
+  }, [api, song.id, visible, load, readyRevision, keysAttempt])
   const savedTotal = totalSemitones(song.export_defaults?.variants?.[0] ?? ORIGINAL_KEY)
   const canApply = (total: number) => load === 'ready' && Number.isInteger(total) && Math.abs(total) <= 12 && preview === 'idle' && !guideLoading
   if (autoSession !== session && load === 'ready' && savedTotal !== 0 && readyKeys.includes(savedTotal) && canApply(savedTotal)) {
@@ -40,7 +40,7 @@ export function usePlayKey({ api, song, method, visible }: MixerSource, mix: Mix
     const guideRevisionNow = latest.current.readyGuideRevision
     const withGuide = latest.current.controls.guide.enabled && current.hasTrack('guide') && guideRevisionNow !== null
     const names: TrackName[] = withGuide ? ['mr', 'vocals', 'guide'] : ['mr', 'vocals']
-    void current.replaceTracks(api, song.id, names, method, total, abort.signal)
+    void current.replaceTracks(api, song.id, names, total, abort.signal)
       .then((replaced) => {
         if (!replaced || engine.current !== current) return
         if (!withGuide) current.removeTrack('guide')
@@ -51,7 +51,7 @@ export function usePlayKey({ api, song, method, visible }: MixerSource, mix: Mix
       })
       .catch((reason: unknown) => { if (!abort.signal.aborted) setError('key', errorMessage(reason, keyFailure(total))) })
       .finally(() => { if (keyRequestRef.current === abort) { keyRequestRef.current = null; finishKeyJob(keyJob) } })
-  }, [api, song.id, method, engine, keyJob, keyRequestRef, switchKey, finishKeyJob, setError, latest])
+  }, [api, song.id, engine, keyJob, keyRequestRef, switchKey, finishKeyJob, setError, latest])
 
   function request(job: KeyJob): void {
     setLastJob(job)

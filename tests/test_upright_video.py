@@ -20,9 +20,9 @@ from tests.test_song_library import make_library, options, renderer, song_client
 from tests.test_video_source import run
 from tests.test_visualizer_live import exporting
 from thebooth import export_files, library, video
+from thebooth.export_settings import ExportRequest, Variant
 from thebooth.melody import Note
 from thebooth.screen_layout import PORTRAIT, MediaSlot, ScreenLayout
-from thebooth.song import ExportRequest, Variant
 from thebooth.song_export import Drawing
 from thebooth.tone import DARK
 from thebooth.upright_video import UPRIGHT_FRAME, fitting

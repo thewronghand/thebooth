@@ -6,10 +6,11 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from thebooth import lyrics, video_options
+from thebooth.export_settings import ExportSettings
 from thebooth.portrait import PortraitScreen, covered_slots
 from thebooth.prepared_job import PreparedJob
 from thebooth.screen_layout import ScreenLayout
-from thebooth.song import ExportSettings, Song, subtitle_extras
+from thebooth.song import Song, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.visualizer.common import Scene, VisualizerStyle, drawn_in_dots
 
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
 KEY_UNITS = 1000  # 내보내기 진행에서 키 하나의 몫
 # 키 안 단계의 대략 걸리는 시간 비중. 있는 단계끼리 KEY_UNITS를 나눈다.
-EXPORT_WEIGHTS = {"audio": 8, "vocals": 5, "subtitles": 1, "video": 86}
+EXPORT_WEIGHTS = {"audio": 8, "subtitles": 1, "video": 86}
 PRACTICE_LABEL = "폰용 연습 파일"
 
 
@@ -30,7 +31,7 @@ def shows_screen(options: ExportSettings) -> bool:
 
 def has_keys(options: ExportSettings) -> bool:
     """키마다 따로 만드는 파일이 있는지. 폰용 연습 파일은 곡마다 하나다."""
-    return options.save_vocals or "mp3" in options.formats or "mp4" in options.formats
+    return "mp3" in options.formats or "mp4" in options.formats
 
 
 def subtitled(options: ExportSettings, layout: ScreenLayout) -> bool:
@@ -81,8 +82,6 @@ def portrait_look(
 def key_spans(options: ExportSettings, layout: ScreenLayout) -> dict[str, tuple[int, int]]:
     """키 하나 안에서 단계마다 차지하는 진행 구간(시작, 끝)."""
     steps = ["audio"]
-    if options.save_vocals:
-        steps.append("vocals")
     if "mp4" in options.formats:
         if subtitled(options, layout):
             steps.append("subtitles")

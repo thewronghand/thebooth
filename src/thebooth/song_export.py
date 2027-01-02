@@ -1,9 +1,9 @@
-"""내보내기: 키마다 MP3·보컬·자막·MP4를, 곡마다 폰용 연습 파일을 만든다."""
+"""내보내기: 키마다 MP3·자막·MP4를, 곡마다 폰용 연습 파일을 만든다."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from thebooth import (
     audio,
     cache,
+    export_estimate,
     export_files,
     export_practice,
     keys,
@@ -21,6 +22,7 @@ from thebooth import (
     video_slots,
 )
 from thebooth.audio import Audio
+from thebooth.export_estimate import Stopwatch
 from thebooth.export_files import ExportedVariant, ExportResult
 from thebooth.export_inputs import ExportInputs, load_sound, read_inputs
 from thebooth.export_plan import (
@@ -32,12 +34,13 @@ from thebooth.export_plan import (
     subtitle_look,
     subtitled,
 )
+from thebooth.export_settings import ExportSettings, Variant
 from thebooth.lyric_words import lyric_words
 from thebooth.make_options import VideoRenderer
 from thebooth.prepared_job import PreparedJob
 from thebooth.progress import Progress, SpanProgress
 from thebooth.screen_layout import MediaSlot, OutlineArea, ScreenLayout
-from thebooth.song import ExportSettings, Song, Variant, require_source
+from thebooth.song import Song, require_source
 from thebooth.stems import Stems
 from thebooth.tracker_color import TrackerPaint
 from thebooth.video_options import SlotLayer
@@ -93,13 +96,13 @@ class _Export:
     prepared: PreparedJob
     drawing: Drawing
     reporter: Progress
-    mix: Audio
     stems: Stems
     guide_notes: list[Note] | None
     screen: Screen
     # MP4로 그리는 화면
     video: VideoScreen
     spans: dict[str, tuple[int, int]]
+    watch: Stopwatch
     # MP4의 칸에 넣을 파일을 칸 크기로 만들어 둔 것
     layers: dict[MediaSlot, SlotLayer] = field(default_factory=dict)
 
@@ -192,51 +195,30 @@ def _screen(inputs: ExportInputs, prepared: PreparedJob, stems: Stems, folder: P
     )
 
 
-def _shifted_mix(job: _Export, semitones: int) -> Audio:
-    """이 키의 반주(가이드를 켰으면 멜로디를 얹은 것)."""
+def _key_sound(job: _Export, semitones: int) -> tuple[Audio, export_estimate.SoundKind]:
+    """이 키로 내보낼 소리(가이드를 켰으면 멜로디를 얹은 것)와, 만든 방법."""
     from thebooth import playback  # playback이 library를 가져오므로 여기서 가져온다
 
-    mix, options = job.mix, job.options
+    stems, options = job.stems, job.options
     # 편집기 믹서에서 이 키로 곡 전체를 들어 봤다면 그 결과를 다시 쓴다
-    # (키 변경이 내보내기에서 가장 오래 걸린다)
+    # (키 변경이 내보내기에서 가장 오래 걸린다). 더한 소리는 믹서가 만들어 두지 않는다.
     reused = (
-        playback.load_cached(job.lib, job.song, "mr", options.mr_method, semitones)
-        if semitones
+        playback.load_cached(job.lib, job.song, options.tracks[0], "stems", semitones)
+        if semitones and len(options.tracks) == 1
         else None
     )
+    cached = reused is not None and reused.shape == stems.vocals.shape
     shifted = (
         reused
-        if reused is not None and reused.shape == mix.shape
-        else pipeline.mix_audio(mix, job.stems, semitones, options.mr_method)
+        if reused is not None and cached
+        else pipeline.mix_audio(stems.accompaniment, stems, semitones, "stems", options.tracks)
     )
     del reused
     if job.guide_notes is not None:
         shifted = pipeline.add_guide(
-            shifted, job.guide_notes, job.stems.vocals, semitones, options.guide_level_db
+            shifted, job.guide_notes, stems.vocals, semitones, options.guide_level_db
         )
-    return shifted
-
-
-def _write_vocals(job: _Export, key: _Key, tmp: Path) -> None:
-    from thebooth import playback  # playback이 library를 가져오므로 여기서 가져온다
-
-    vocal = tmp / "vocals.mp3"
-    vocals, semitones = job.stems.vocals, key.semitones
-    cached_vocals = (
-        playback.load_cached(job.lib, job.song, "vocals", job.options.mr_method, semitones)
-        if semitones
-        else None
-    )
-    audio.write_mp3(
-        vocal,
-        cached_vocals
-        if cached_vocals is not None and cached_vocals.shape == vocals.shape
-        else audio.shift_key(vocals, semitones),
-    )
-    del cached_vocals
-    job.reporter.check_cancelled()
-    key.publish(vocal, "vocals", job.reporter)
-    job.reporter.advance(key.base + job.spans["vocals"][1])
+    return shifted, export_estimate.sound_kind(semitones, cached=cached)
 
 
 def _write_subtitles(job: _Export, key: _Key, ass: Path) -> None:
@@ -283,7 +265,7 @@ def _live_layer(
     return drawing.live_frames.open(request)
 
 
-def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
+def _write_mp4(job: _Export, key: _Key, tmp: Path, sound: Path) -> None:
     options, prepared, reporter = job.options, job.prepared, job.reporter
     ass = tmp / "subtitles.ass" if subtitled(options, job.video.layout) else None
     if ass is not None:
@@ -291,10 +273,10 @@ def _write_mp4(job: _Export, key: _Key, tmp: Path, mr: Path) -> None:
     reporter.message(f"{key.number}/{len(options.variants)} · {key.label} · MP4 렌더 중")
     mp4 = tmp / "video.mp4"
     start, end = job.spans["video"]
-    with _live_layer(job, key.semitones, mr) as live:
+    with _live_layer(job, key.semitones, sound) as live:
         pipeline.render_video(
             ass,
-            mr,
+            sound,
             mp4,
             prepared.ffmpeg,
             SpanProgress(reporter, key.base + start, end - start),
@@ -321,27 +303,28 @@ def _export_key(job: _Export, index: int, variant: Variant) -> ExportedVariant:
         options.output_dir,
         options.file_name or job.song.title,
         variant,
+        tracks=options.tracks,
         upright=job.prepared.upright_video,
     )
     paths: dict[str, Path] = {}
     semitones = keys.total_semitones(variant.gender, variant.key)
     key = _Key(index + 1, label, semitones, index * KEY_UNITS, targets, paths)
-    shifted = _shifted_mix(job, semitones)
+    shifted, sound_kind = _key_sound(job, semitones)
     # 작업 파일(오디오·자막·ffmpeg 출력)은 보호 폴더(문서 등) 밖인 앱 캐시에서 만든다.
     # 내보내기 폴더에는 export_files.publish만 쓴다. 성공·실패·취소 모두 with를 나가며 지운다.
     # 작업 폴더의 입출력 실패는 줄인 문구로 바꾼다(캐시 경로·원문은 stderr에만).
     with export_files.work_errors(), export_files.workspace(job.lib.cache_root) as work:
         tmp = Path(work)
-        mr = tmp / "audio.mp3"
-        audio.write_mp3(mr, shifted)
+        sound = tmp / "audio.mp3"
+        audio.write_mp3(sound, shifted)
         reporter.check_cancelled()
         if "mp3" in options.formats:
-            key.publish(mr, "mp3", reporter)
+            key.publish(sound, "mp3", reporter)
         reporter.advance(key.base + job.spans["audio"][1])
-        if options.save_vocals:
-            _write_vocals(job, key, tmp)
+        job.watch.lap(sound_kind)
         if "mp4" in options.formats:
-            _write_mp4(job, key, tmp, mr)
+            _write_mp4(job, key, tmp, sound)
+            job.watch.lap(export_estimate.video_kind(options, job.prepared))
     reporter.advance(key.base + KEY_UNITS)
     reporter.check_cancelled()
     return {"key": variant.key, "gender": variant.gender, "label": label, "paths": paths}
@@ -375,6 +358,8 @@ def _with_layers(job: _Export) -> Iterator[_Export]:
                 Path(work),
                 job.reporter,
             )
+        # 칸 파일 준비는 키 수와 무관하게 한 번이다
+        job.watch.lap(export_estimate.video_kind(job.options, prepared), runs=0)
         yield replace(job, layers=layers)
 
 
@@ -388,6 +373,7 @@ def _write_files(job: _Export) -> ExportResult:
         completed.append(_export_key(job, index, variant))
     if practice:
         reporter.message(f"{PRACTICE_LABEL} 만드는 중")
+        kind = export_estimate.practice_kind(job.lib, job.song, job.prepared)
         path = export_practice.write(
             job.lib,
             job.song,
@@ -397,6 +383,7 @@ def _write_files(job: _Export) -> ExportResult:
             job.drawing.visualizer_style,
             SpanProgress(reporter, len(variants) * KEY_UNITS, KEY_UNITS),
         )
+        job.watch.lap(kind)
         completed.append({"label": PRACTICE_LABEL, "paths": {"boothplay": path}})
         reporter.saved(f"export_{len(completed)}_boothplay", path)
         reporter.advance((len(variants) + 1) * KEY_UNITS)
@@ -427,6 +414,7 @@ def export(
         and drawing.video_renderer is None
     ):
         raise ValueError(VISUALIZER_NEEDS_APP)
+    watch = Stopwatch()
     reporter.check_cancelled()
     lib.recheck(prepared)
     with lib.lock:
@@ -439,7 +427,7 @@ def export(
     export_files.cleanup(export_files.work_root(lib.cache_root))
     inputs = read_inputs(lib, song_id, options, prepared, guide_revision)
     song = inputs.song
-    mix, stems = load_sound(lib, song, source, (source_stat.st_size, source_stat.st_mtime_ns))
+    stems = load_sound(lib, song, source, (source_stat.st_size, source_stat.st_mtime_ns))
     screen = _screen(inputs, prepared, stems, lib.folder(song_id))
     guide_notes = None
     if options.guide:
@@ -455,12 +443,16 @@ def export(
             prepared=prepared,
             drawing=drawing,
             reporter=reporter,
-            mix=mix,
             stems=stems,
             guide_notes=guide_notes,
             screen=screen,
             video=drawn,
             spans=key_spans(options, drawn.layout),
+            watch=watch,
         )
     ) as job:
-        return _write_files(job)
+        result = _write_files(job)
+    # 비율을 적지 못해도 만든 파일은 그대로다
+    with suppress(OSError):
+        export_estimate.record(lib.export_rates_path, watch.rates(screen.duration))
+    return result

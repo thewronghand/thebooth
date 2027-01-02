@@ -433,3 +433,24 @@ def test_the_app_reader_fixture_is_what_this_writer_makes(
     path = tmp_path / "now.boothplay"
     practice_fixture.build(path, tmp_path, **chosen)
     assert opened(path) == opened(fixture)
+
+
+def test_sound_settings_do_not_change_the_practice_sound(
+    tmp_path: Path, fake_encoder: None
+) -> None:
+    lib, song = made(tmp_path)
+    stems = lib.folder(song.id) / "stems"
+    np.save(stems / "accompaniment.npy", np.load(stems / "accompaniment.npy") * 0.25)
+    sounds = []
+    for chosen in (
+        {},
+        {"tracks": ["vocals"]},
+        {"tracks": ["mr", "vocals"]},
+        {"mr_method": "subtract", "save_vocals": True},
+    ):
+        settings = options(out(tmp_path), formats=["boothplay"], **chosen)
+        (item,) = save(lib, song, settings).variants
+        _manifest, files = opened(item["paths"]["boothplay"])
+        sounds.append({name: data for name, data in files.items() if data.startswith(b"sound:")})
+    assert len(sounds[0]) >= 2
+    assert all(sound == sounds[0] for sound in sounds)

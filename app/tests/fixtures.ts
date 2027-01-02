@@ -20,7 +20,7 @@ export function exportDefaults(changes: Partial<ExportDefaults> = {}): ExportDef
 }
 
 export function exportedDefaults(changes: Partial<ExportSettings & ExportDefaults> = {}): ExportSettings & ExportDefaults {
-  return { ...exportDefaults(), formats: ['mp4'], variants: [{ key: 0, gender: null }], mr_method: 'stems', save_vocals: false, output_dir: '/tmp', ...changes }
+  return { ...exportDefaults(), formats: ['mp4'], variants: [{ key: 0, gender: null }], tracks: ['mr'], mr_method: 'stems', save_vocals: false, output_dir: '/tmp', ...changes }
 }
 
 export function alignmentIssues(changes: Partial<AlignmentIssues> = {}): AlignmentIssues {

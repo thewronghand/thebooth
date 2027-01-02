@@ -41,27 +41,28 @@ from thebooth import (
 from thebooth.export_files import (
     ExportResult,
 )
-from thebooth.prepared_job import PreparedJob
-from thebooth.progress import NullProgress, Progress
-from thebooth.song import (
-    ID_RE,
+from thebooth.export_settings import (
     MIXER_FIELDS,
-    UNTITLED,
     Countdown,
     ExportRequest,
     ExportSettings,
     LyricScale,
+    ScreenSettings,
+    TitleCard,
+    Variant,
+)
+from thebooth.prepared_job import PreparedJob
+from thebooth.progress import NullProgress, Progress
+from thebooth.song import (
+    ID_RE,
+    UNTITLED,
     MakeSettings,
     ProjectLink,
     ResultKeys,
-    ScreenSettings,
     Song,
     SongNotFound,
     SongStatus,
-    StrictModel,
-    TitleCard,
     UnreadableSong,
-    Variant,
     require_source,
 )
 from thebooth.song_background import PreparedBackground
@@ -71,6 +72,7 @@ from thebooth.song_notes import NOTE_EDITS, VocalNotes
 from thebooth.song_status import ActiveJob, SongDetail, SongSummary
 from thebooth.song_sweep import sweep_source_temp, sweep_visualizer_previews
 from thebooth.song_timing import TimingBlock
+from thebooth.strict_model import StrictModel
 from thebooth.timing_batch import TimingProblem, TimingUpdate
 from thebooth.video_options import Orientation
 from thebooth.visualizer.payload import VisualizerScene
@@ -121,6 +123,8 @@ class Library:
         self.root = root.absolute()
         self.cache_root = cache_root
         self.models_root = models_root
+        # 이 기기에서 내보내기 단계마다 걸린 비율
+        self.export_rates_path = self.root.parent / "export-rates.json"
         self.lock = threading.RLock()
         self._guide_revisions: dict[str, int] = {}
         # 곡마다 믹서 값(MIXER_FIELDS)이 마지막으로 바뀐 리비전

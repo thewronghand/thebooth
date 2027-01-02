@@ -219,7 +219,7 @@ def test_result_reuse_and_invalidation(tmp_path: Path) -> None:
         other = taste_done(client, song_id, 5, "melband-roformer")
         assert other != first and other.startswith("melband-roformer-500-20-")
         assert len(separator.lengths) == 3
-        # MR 방식이 바뀌면 옛 결과는 유효하지 않고 다시 만든다.
+        # 전 버전에서 「원곡에서 보컬 빼기」로 저장한 곡도 같은 소리라 다시 만들지 않는다.
         lib = make_library(tmp_path)
         song = lib.read(song_id)
         song.export_defaults = library.ExportSettings(
@@ -229,11 +229,14 @@ def test_result_reuse_and_invalidation(tmp_path: Path) -> None:
             output_dir=tmp_path,
         )
         lib.save(song)
-        assert all(not row["valid"] for row in items(client, song_id))
-        subtract = taste_done(client, song_id, 5)
-        assert subtract != first and len(separator.lengths) == 4
-        row = next(row for row in items(client, song_id) if row["taste_id"] == subtract)
-        assert row["mr_method"] == "subtract" and row["valid"]
+        assert all(row["valid"] for row in items(client, song_id))
+        assert start(client, song_id, 5).json() == {"taste_id": first, "job_id": None}
+        assert len(separator.lengths) == 3
+        # 전 버전이 그 방식으로 만들어 둔 결과는 쓰지 않는다.
+        meta = lib.folder(song_id) / "taste" / first / "meta.json"
+        meta.write_text(meta.read_text("utf-8").replace('"stems"', '"subtract"'), "utf-8")
+        assert not next(r for r in items(client, song_id) if r["taste_id"] == first)["valid"]
+        assert taste_done(client, song_id, 5) == first and len(separator.lengths) == 4
         # 원곡이 바뀌면(지문) 같은 구간·모델·방식이어도 다시 만든다.
         song = lib.read(song_id)
         assert song.source is not None
@@ -474,12 +477,8 @@ def test_invalid_result_audio_is_not_served(tmp_path: Path) -> None:
         assert client.get(url, headers=HEADERS, params={"kind": "mr"}).status_code == 200
         lib = make_library(tmp_path)
         song = lib.read(song_id)
-        song.export_defaults = library.ExportSettings(
-            formats=["mp3"],
-            variants=[library.Variant(key=0)],
-            mr_method="subtract",
-            output_dir=tmp_path,
-        )
+        assert song.source is not None
+        song.source.sha256 = "0" * 64
         lib.save(song)
         for kind in ("mr", "vocals", "mix"):
             assert client.get(url, headers=HEADERS, params={"kind": kind}).status_code == 404

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type Model, type Song } from '@/lib/api'
 import { isSourceFile, SOURCE_EXTENSIONS } from '@/features/songs/songSetup'
-import { exportProblem, selectedBackground } from '@/features/songs/songLogic'
+import { exportProblem, initialExport, selectedBackground } from '@/features/songs/songLogic'
 import { exportedDefaults, modelOf, songOf } from './fixtures'
 
 const ffmpeg: Model = modelOf({ id: 'ffmpeg', arch: 'ffmpeg', purpose: 'tool', description: '', details: null, license: '', size: 1, installed: true, supported: true })
@@ -23,8 +23,8 @@ describe('영상 원본 내보내기', () => {
   })
   it('오디오 곡의 원본 영상 선택은 자동 배경으로 돌린다', () => {
     const song: Song = songOf({ ...base, source: { ...source, video: false }, export_defaults: { ...defaults, background: 'source' } })
-    expect(exportProblem(song, { ...defaults, background: 'source' }, [ffmpeg])).toContain('원본 영상')
-    expect(selectedBackground({ ...defaults, background: 'source' }, song)).toBe('solid')
-    expect(selectedBackground({ ...defaults, background: 'source' }, { ...song, background: { filename: 'background.png', original_name: '사진.png' } })).toBe('image')
+    expect(exportProblem(song, { ...initialExport(defaults), background: 'source' }, [ffmpeg])).toContain('원본 영상')
+    expect(selectedBackground({ ...initialExport(defaults), background: 'source' }, song)).toBe('solid')
+    expect(selectedBackground({ ...initialExport(defaults), background: 'source' }, { ...song, background: { filename: 'background.png', original_name: '사진.png' } })).toBe('image')
   })
 })

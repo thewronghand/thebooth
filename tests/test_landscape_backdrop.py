@@ -18,11 +18,11 @@ from tests.test_slot_media import Pictured, clip, fake_clip, photo, stored, unch
 from tests.test_song_library import make_library, options, renderer, song_client
 from tests.test_tracker_backdrop import MEASURED, measured
 from thebooth import library, project, song_slot_media
+from thebooth.export_settings import ExportSettings, ScreenSettings
 from thebooth.prepared_job import SLOT_FILE_CHANGED, SLOT_FILE_MISSING
 from thebooth.project import workspace
 from thebooth.screen_layout import FULL, MediaSlot
 from thebooth.slot_media import MediaScreen
-from thebooth.song import ExportSettings, ScreenSettings
 from thebooth.song_export import Drawing
 
 __all__ = ["fake_clip", "fake_encoder", "measured", "pictured", "unchecked_pictures"]

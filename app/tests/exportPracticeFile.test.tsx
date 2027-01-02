@@ -27,12 +27,11 @@ describe('내보내기의 폰용 연습 파일', () => {
   })
   it('이것만 고르면 화면 설정을 쓰고 파일 이름에 키를 붙이지 않는다', () => {
     const only = draw(form({ formats: ['boothplay'] }))
-    expect(only).not.toContain('<fieldset disabled="" aria-label="영상 설정"')
+    expect(only).not.toContain('<fieldset disabled="" aria-label="화면"')
     expect(only).not.toContain('id="export-file-suffix"')
     const withSound = draw(form({ formats: ['mp3'] }))
-    expect(withSound).toContain('<fieldset disabled="" aria-label="영상 설정"')
+    expect(withSound).toContain('<fieldset disabled="" aria-label="화면"')
     expect(withSound).toContain('id="export-file-suffix"')
-    expect(draw(form({ formats: ['boothplay'], save_vocals: true }))).toContain('id="export-file-suffix"')
   })
   it('쓸 수 없는 이유를 이 파일 이름으로 말한다', () => {
     const only = form({ formats: ['boothplay'] })

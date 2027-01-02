@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from thebooth import library, make_options, playback, video_options
 from thebooth.screen_layout import AnyLayout, MediaSlot, OutlineArea
+from thebooth.stems import MR_ONLY, Track
 from thebooth.timing_batch import TimingUpdate
 from thebooth.tone import ToneChoice
 from thebooth.visualizer.common import (
@@ -239,7 +240,7 @@ class PreviewSubtitlesRequest(BaseModel):
     visualizer_style: VisualizerStyle = "smooth"
     screen_dots: bool | None = None
     media_slots: list[MediaSlot] | None = None
-    # 내보내기 미리보기는 「가사 포함」을 끄면 가사를 뺀다
+    # 내보내기 미리보기는 가사 없이 만들 화면이면 가사를 뺀다
     lyrics: bool = True
 
 
@@ -273,6 +274,7 @@ class KeyPreviewRequest(library.StrictModel):
     start: float = Field(ge=0)
     duration: float = Field(default=20, gt=0, le=20)
     mr_method: Literal["stems", "subtract"] = "stems"
+    tracks: list[Track] = Field(default_factory=lambda: list(MR_ONLY), min_length=1, max_length=2)
     guide: bool = False
     guide_db: float = Field(
         default=make_options.GUIDE_LEVEL_DEFAULT_DB,

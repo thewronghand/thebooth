@@ -35,8 +35,10 @@ describe('곡 보관함 표시와 내보내기', () => {
   })
   it('지난 내보내기 설정을 복사해 요청 본문으로 만든다', () => {
     const defaults = exportedDefaults({ formats: ['mp3', 'mp4'], variants: [{ key: 2, gender: 'f2m' }], guide: true, guide_level_db: -8, mr_method: 'subtract', save_vocals: true, output_dir: '/tmp/out', resolution: '1920x1080', box: false, box_opacity: 70 })
+    const { mr_method: method, save_vocals: vocals, ...kept } = defaults
+    expect([method, vocals]).toEqual(['subtract', true])
     const form = initialExport(defaults)
-    expect(exportRequest(form, 'rpg', 'landscape')).toEqual({ ...defaults, background: undefined, file_name: null, visualizer_style: 'rpg', orientation: 'landscape' })
+    expect(exportRequest(form, 'rpg', 'landscape')).toEqual({ ...kept, tracks: ['mr'], background: undefined, file_name: null, visualizer_style: 'rpg', orientation: 'landscape' })
     expect(exportRequest({ ...form, file_name: '  연습 버전 ' }, 'smooth', 'landscape').file_name).toBe('연습 버전')
     expect(exportRequest({ ...form, file_name: '   ' }, 'smooth', 'landscape').file_name).toBeNull()
     const colors = { square: 'auto', third: 'pink' } as const

@@ -18,6 +18,7 @@ from tests.test_screen_layout import TALL_VALUES, pictured
 from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
 from thebooth import library, subtitles
+from thebooth.export_settings import ExportSettings, PortraitSettings, ScreenSettings
 from thebooth.screen_layout import (
     CINEMA,
     CINEMA_PLAIN,
@@ -44,7 +45,6 @@ from thebooth.screen_layout import (
     ScreenLayout,
     Split,
 )
-from thebooth.song import ExportSettings, PortraitSettings, ScreenSettings
 from thebooth.song_export import Drawing
 from thebooth.song_preview import PreviewScreen
 from thebooth.subtitle_look import SubtitleLook

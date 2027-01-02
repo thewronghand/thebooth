@@ -3,8 +3,9 @@ import { subtitlesDrawOutlines } from '@/features/editor/outlines'
 import { uprightSettings } from '@/features/editor/portraitSettings'
 import { screenFiles, withoutFilledViews, type SlotFiles } from '@/features/editor/slotMedia'
 import { LAYOUT_NAMES, splitViews, visualizerLabel, visualizerSlots, type VisualizerSlots } from '@/features/editor/visualizer'
+import { THEMES, currentLook } from '@/features/theme/theme'
 import type { BoxTone, ExportSettings, Orientation, Song } from '@/lib/api'
-import { boxEnabled, hasAlignedLyrics, hasNotes, screenThemeSummary, selectedBackground } from './songLogic'
+import { boxEnabled, hasAlignedLyrics, hasNotes, selectedBackground } from './songLogic'
 
 function withoutNulls<Values extends object>(values: Values): { [Key in keyof Values]?: NonNullable<Values[Key]> } {
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null)) as { [Key in keyof Values]?: NonNullable<Values[Key]> }
@@ -15,7 +16,7 @@ export function exportScreen(song: Song, form: ExportSettings, orientation: Orie
   return { ...(orientation === 'portrait' ? uprightSettings(chosen) : chosen), lyrics: form.lyrics !== false }
 }
 
-const BOX_TONES: Record<BoxTone, string> = { dark: '어두운', light: '밝은', auto: '배경에 맞춘' }
+const TONES: Record<BoxTone, string> = { dark: 'Dark', light: 'Light', auto: 'Auto' }
 const BACKGROUNDS = { source: '원본 영상', image: '배경 이미지', solid: '단색' }
 
 interface Drawn { size: string; layout: MonitorSettings['layout']; tone: BoxTone; views: VisualizerSlots; files: SlotFiles; lyricScale: number; off: NonNullable<MonitorSettings['outlinesOff']> }
@@ -34,25 +35,34 @@ function landscapeDrawn(song: Song, form: ExportSettings): Drawn {
   return { size: form.resolution.replace('x', '×'), layout, tone: form.box_tone ?? 'dark', views: { ...visualizerSlots(form), ...splitViews(layout, form) }, files: {}, lyricScale: form.lyric_scale ?? 100, off: form.outlines_off ?? [] }
 }
 
-export function videoSummary(song: Song, form: ExportSettings, orientation: Orientation): string {
+export interface SummaryRow { label: string; value: string }
+export interface VideoSummary { size: string; theme: string; details: SummaryRow[] }
+
+function rows(values: Record<string, string | false | null | undefined>): SummaryRow[] {
+  return Object.entries(values).flatMap(([label, value]) => value ? [{ label, value }] : [])
+}
+
+export function videoSummary(song: Song, form: ExportSettings, orientation: Orientation): VideoSummary {
   const { size, layout, tone, views, files, lyricScale, off } = orientation === 'portrait' ? uprightDrawn(song, form) : landscapeDrawn(song, form)
   const background = selectedBackground(form, song)
   const boxed = boxEnabled(form, background !== 'solid')
-  const boxLabel = layout ? tone === 'dark' ? '다크' : '라이트' : boxed ? `${BOX_TONES[tone]} 박스 ${form.box_opacity}%` : '박스 없음'
-  const visualizer = visualizerLabel(views)
   const withLyrics = hasAlignedLyrics(song) && form.lyrics !== false
-  const withVisualizer = visualizer !== '' && hasNotes(song)
+  const visualizer = hasNotes(song) ? visualizerLabel(views) : ''
+  const toned = Boolean(layout || visualizer || (withLyrics && boxed))
   const outlined = subtitlesDrawOutlines({ layout, background, lyrics: withLyrics, box: boxed, views, files, off })
-  return [
+  const themeName = form.screen_theme ?? currentLook().theme
+  const lyrics = [lyricScale !== 100 && `${lyricScale}%`, form.ruby && song.has_ruby && '루비', form.countdown && '카운트다운'].filter(Boolean).join(', ')
+  return {
     size,
-    layout && LAYOUT_NAMES[layout],
-    BACKGROUNDS[background],
-    (layout || withLyrics || withVisualizer) && boxLabel,
-    (layout || withLyrics || withVisualizer || form.title_card) && screenThemeSummary(form, withVisualizer || outlined),
-    withLyrics && lyricScale !== 100 && `가사 ${lyricScale}%`,
-    withLyrics && form.ruby && song.has_ruby && '루비',
-    withLyrics && form.countdown && '카운트다운',
-    form.title_card && '곡 정보 카드',
-    withVisualizer && (layout || boxed ? visualizer : `${visualizer}(${BOX_TONES[tone]} 바탕 ${form.box_opacity}%)`)
-  ].filter(Boolean).join(' · ')
+    theme: [THEMES.find(({ value }) => value === themeName)?.label, toned && TONES[tone]].filter(Boolean).join(' '),
+    details: rows({
+      레이아웃: layout && LAYOUT_NAMES[layout],
+      배경: BACKGROUNDS[background],
+      박스: !layout && withLyrics && (boxed ? `${form.box_opacity}%` : '없음'),
+      가사: withLyrics && lyrics,
+      '곡 정보 카드': form.title_card && '켬',
+      도트: (visualizer || outlined) && form.screen_dots != null && (form.screen_dots ? '켬' : '끔'),
+      비주얼라이저: visualizer && (layout || boxed ? visualizer : `${visualizer} (바탕 ${form.box_opacity}%)`)
+    })
+  }
 }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import FastAPI
 
-from thebooth import library, models, write_access
+from thebooth import export_estimate, library, models, write_access
 from thebooth.progress import Progress
 from thebooth.server.responses import error
 from thebooth.server.state import ServerState
@@ -49,6 +49,20 @@ def add_make(app: FastAPI, state: ServerState) -> None:
             job_id = queue.submit("make", run)
             song_jobs[song_id] = job_id
             return {"job_id": job_id}
+
+
+def add_export_estimate(app: FastAPI, state: ServerState) -> None:
+    @app.post("/songs/{song_id}/export/estimate")
+    def estimate_export(song_id: str, body: library.ExportRequest) -> object:
+        try:
+            seconds = export_estimate.estimate(
+                state.song_library, song_id, body.settings(), body.orientation
+            )
+        except (library.SongNotFound, library.UnreadableSong):
+            raise
+        except (models.ModelNotInstalledError, ValueError, OSError) as exc:
+            return error(str(exc), 400)
+        return {"seconds": seconds}
 
 
 def add_export(app: FastAPI, state: ServerState) -> None:

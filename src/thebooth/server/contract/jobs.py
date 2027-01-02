@@ -63,6 +63,11 @@ class ExportResult(TypedDict):
     variants: list[ExportedVariant]
 
 
+class ExportEstimate(TypedDict):
+    # 걸릴 시간(초)
+    seconds: float
+
+
 class PreviewVideoResult(TypedDict):
     song_id: str
     ready: Literal[True]

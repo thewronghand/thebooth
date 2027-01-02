@@ -1,6 +1,6 @@
 import { Button, Slider, Switch, Tooltip } from '@thewrong/ui'
 import { Spinner } from '@/components/Spinner'
-import { MR_METHODS, totalSemitones } from '@/features/songs/songLogic'
+import { totalSemitones } from '@/features/songs/songLogic'
 import type { Song } from '@/lib/api'
 import { keyName, keyProgress, playableKeys } from './keyLogic'
 import { KeySwitcher } from './KeySwitcher'
@@ -32,8 +32,7 @@ export function Mixer({ mixer, song, compact, position, duration, keyOpen, onKey
         <KeySwitcher mixer={mixer} atEnd={atEnd} open={keyOpen} onOpenChange={onKeyOpenChange} />
       </div>
     </fieldset>
-    <div className="flex flex-wrap gap-x-3 text-slate-600" role="status">
-      <Tooltip content={MR_METHODS[mixer.method].hint}><span>MR: {MR_METHODS[mixer.method].label}</span></Tooltip>
+    <div className="flex min-h-4 flex-wrap gap-x-3 text-slate-600" role="status">
       {exportLevel && (song.status.separation === 'ready' || mixer.load === 'ready') && <span>{exportLevel}</span>}
       {(mixer.load === '1/2' || mixer.load === '2/2') && <span>믹서 준비 중 {mixer.load}</span>}
       {mixer.guideLoading && <span>가이드를 불러오는 중</span>}

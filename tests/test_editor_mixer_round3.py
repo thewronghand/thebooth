@@ -55,9 +55,9 @@ def test_key_reduction_matches_full_export_and_cache_reuses_whole_key(
         original = pipeline.mix_audio
         lengths: list[tuple[int, int]] = []
 
-        def observe(mix: audio.Audio, part: Stems, semitones: int, method: Any) -> audio.Audio:
+        def observe(mix: audio.Audio, part: Stems, semitones: int, *rest: Any) -> audio.Audio:
             lengths.append((mix.shape[1], semitones))
-            return original(mix, part, semitones, method)
+            return original(mix, part, semitones, *rest)
 
         monkeypatch.setattr(pipeline, "mix_audio", observe)
         url = f"/songs/{song_id}/preview/key"

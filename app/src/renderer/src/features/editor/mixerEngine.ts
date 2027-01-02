@@ -1,4 +1,4 @@
-import type { Api, MrMethod, PlaybackData, PreviewKeyRequest } from '@/lib/api'
+import type { Api, PlaybackData, PreviewKeyRequest } from '@/lib/api'
 
 export type TrackName = 'mr' | 'vocals' | 'guide' | 'original'
 export interface TrackControls { db: number; enabled: boolean }
@@ -66,21 +66,21 @@ export class MixerEngine implements PlaybackClock {
     try { if (this.closed) throw new Error('믹서가 닫혔습니다.'); return await task() }
     finally { release() }
   }
-  async loadTrack(api: Api, id: string, name: TrackName, method: MrMethod, signal: AbortSignal, semitones = 0): Promise<void> {
+  async loadTrack(api: Api, id: string, name: TrackName, signal: AbortSignal, semitones = 0): Promise<void> {
     const load = async () => {
       if (signal.aborted) return
-      const decoded = await this.decode(await api.mixerTrack(id, name, method, signal, semitones))
+      const decoded = await this.decode(await api.mixerTrack(id, name, signal, semitones))
       if (this.closed || signal.aborted) return
       this.install(name, decoded)
     }
     await (name === 'original' ? load() : this.serial(load))
   }
-  async replaceTracks(api: Api, id: string, names: TrackName[], method: MrMethod, semitones: number, signal: AbortSignal): Promise<boolean> {
+  async replaceTracks(api: Api, id: string, names: TrackName[], semitones: number, signal: AbortSignal): Promise<boolean> {
     return this.serial(async () => {
       const decoded: [TrackName, { buffer: AudioBuffer; gain: number }][] = []
       for (const name of names) {
         if (signal.aborted) return false
-        decoded.push([name, await this.decode(await api.mixerTrack(id, name, method, signal, semitones))])
+        decoded.push([name, await this.decode(await api.mixerTrack(id, name, signal, semitones))])
       }
       if (this.closed || signal.aborted) return false
       const when = this.nextStart()

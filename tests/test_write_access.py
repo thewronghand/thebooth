@@ -395,16 +395,14 @@ def test_export_tools_write_only_in_app_cache(
     monkeypatch.setattr(audio, "write_mp3", write_mp3)
     monkeypatch.setattr(pipeline, "write_subtitles", write_subtitles)
     monkeypatch.setattr(export_files, "publish", publish)
-    settings = options(
-        out, formats=["mp3", "mp4"], save_vocals=True, variants=[{"key": 0}, {"key": 1}]
-    )
+    settings = options(out, formats=["mp3", "mp4"], variants=[{"key": 0}, {"key": 1}])
     prepared = lib.prepare_export(song_id, settings, video_renderer=render)
     lib.export(song_id, settings, prepared, Drawing(video_renderer=render))
     work_root = tmp_path / "cache" / "exports"
-    assert len(tool_outputs) == 8  # 키 2개 × (MR·보컬·자막·영상)
+    assert len(tool_outputs) == 6  # 키 2개 × (소리·자막·영상)
     for path in tool_outputs:
         assert path.is_relative_to(work_root) and not path.is_relative_to(out), path
-    assert sorted(out.iterdir()) == sorted(published) and len(published) == 8
+    assert sorted(out.iterdir()) == sorted(published) and len(published) == 6
     assert not list(work_root.iterdir())
 
 

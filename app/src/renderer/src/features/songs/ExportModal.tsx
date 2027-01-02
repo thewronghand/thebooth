@@ -37,7 +37,7 @@ interface Props {
 
 export function ExportModal({ song, models, busy, visible, error, job, snapshot, variants, onClose, onPrepare, onCancel, onExport, api, playhead, onBeforePreview, onRetryProxy }: Props) {
   const [savedFolder] = useState(() => song.export_defaults?.output_dir ?? '')
-  const [form, setForm] = useState<ExportSettings>(() => ({ ...initialExport(song.export_defaults), output_dir: song.export_defaults?.output_dir_picked ? savedFolder : '', file_name: song.title, lyrics: song.has_lyrics && song.status.alignment === 'ready' ? song.export_defaults?.lyrics ?? true : false }))
+  const [form, setForm] = useState<ExportSettings>(() => ({ ...initialExport(song.export_defaults), output_dir: song.export_defaults?.output_dir_picked ? savedFolder : '', file_name: song.title }))
   const [previewStart] = useState(() => initialTasteStart(playhead?.position ?? 0, playhead?.duration ?? 0))
   const [scene] = useState(() => previewScene(playhead?.position ?? 0, playhead?.duration ?? 0))
   const [orientation, setOrientation] = useState<Orientation>('landscape')
@@ -92,12 +92,12 @@ export function ExportModal({ song, models, busy, visible, error, job, snapshot,
   }
   return <div className="contents" onDragOver={(event) => { event.preventDefault(); event.stopPropagation() }} onDrop={(event) => { event.preventDefault(); event.stopPropagation() }}>
     {dialog}
-    <Modal open={visible} onClose={close} title="내보내기" widthPx={560}
-      footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button variant="secondary" appearance="outlined" onClick={close}>닫기</Button>{progress ? !active && <Button onClick={() => setProgress(false)}>새로 내보내기</Button> : <div ref={setActions} className="flex gap-2" />}</div>}>
+    <Modal open={visible} onClose={close} title="내보내기" size="xlarge"
+      footer={<div className="flex justify-between gap-2 border-t border-slate-200 px-5 py-4"><Button variant="secondary" appearance="outlined" onClick={close}>닫기</Button>{progress ? !active && <Button onClick={() => setProgress(false)}>새로 내보내기</Button> : <div ref={setActions} />}</div>}>
       <AnimatedHeight><div className="space-y-5 px-5 pb-5">
         {error && <p className="text-sm text-rose-700" role="alert">{error}</p>}
         {progress ? <SongJobProgress state={{ ...job, snapshot: exportSnapshot, error: (job.snapshot?.kind ?? song.job?.kind) === 'export' ? job.error : null }} fallback={exportSnapshot} variants={variants} onCancel={onCancel} /> : <>
-          {folderHelp && <WriteHelpView help={folderHelp}><p>저장 폴더에 쓸 수 없어 내보내지 않았어요. 아래 [폴더 선택]으로 다른 폴더를 골라 주세요.</p></WriteHelpView>}
+          {folderHelp && <WriteHelpView help={folderHelp}><p>저장 폴더에 쓸 수 없어 내보내지 않았어요. [폴더 선택]으로 다른 폴더를 골라 주세요.</p></WriteHelpView>}
           <ExportForm song={song} models={models} busy={busy} onPrepare={onPrepare} onExport={(value) => void exportNow(value)} value={form} onChange={setForm} orientation={orientation} onOrientation={setOrientation} actionsTarget={actions} checkFolder={api ? checkChosen : undefined} api={api} previewStart={previewStart} scene={scene} onRetryProxy={onRetryProxy} onBeforePreview={onBeforePreview} />
         </>}
       </div></AnimatedHeight>

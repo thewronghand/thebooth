@@ -53,7 +53,7 @@ class FakeContext {
   async resume() { if (FakeContext.hold) await new Promise<void>((resolve) => FakeContext.pending.push(resolve)) }
   async close() { this.closed = true }
 }
-const song: Song = songOf({ id: '20261113-abcdef', title: '곡', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'x', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: exportDefaults({ guide_level_db: -6, mr_method: 'subtract' }), note_count: 2, last_job: null })
+const song: Song = songOf({ id: '20261113-abcdef', title: '곡', unreadable: false, status: { separation: 'ready', notes: 'ready', alignment: 'none' }, has_lyrics: false, job: null, background: null, source: songSource({ filename: 'source.wav', original_name: 'source.wav', sha256: 'x', size: 1 }), make_settings: { model_id: 'htdemucs', pitch_extractor: 'fcpe', lyrics_lang: 'ko' }, has_lyrics_extra: false, export_defaults: exportDefaults({ guide_level_db: -6 }), note_count: 2, last_job: null })
 const bytes = (n: number) => Uint8Array.of(n).buffer
 let harness: HookHarness | undefined
 let visible: boolean
@@ -101,9 +101,9 @@ it('44.1kHz 시계에서 같은 시각에 시작하고 페이더·배율·음소
   const context = FakeContext.all[0]
   expect(context.options).toEqual({ sampleRate: 44100 })
   const abort = new AbortController()
-  await engine.loadTrack(api, song.id, 'mr', 'subtract', abort.signal)
-  await engine.loadTrack(api, song.id, 'vocals', 'subtract', abort.signal)
-  await engine.loadTrack(api, song.id, 'guide', 'subtract', abort.signal)
+  await engine.loadTrack(api, song.id, 'mr', abort.signal)
+  await engine.loadTrack(api, song.id, 'vocals', abort.signal)
+  await engine.loadTrack(api, song.id, 'guide', abort.signal)
   engine.setControls({ mr: { db: 6, enabled: true }, vocals: { db: 0, enabled: false }, guide: { db: -6, enabled: true }, original: { db: 0, enabled: false } })
   engine.setReduction(-3)
   expect(context.gains[0].gain.value).toBeCloseTo(10 ** (-3 / 20))
@@ -213,7 +213,7 @@ it('키 미리듣기는 재생하던 위치에서 시작하고 끝나면 그 위
   expect(latestPlaying).toBe(true)
   mixer.seek(15); await flush()
   await mixer.hearKey({ key: 2, gender: 'm2f' }); await flush()
-  expect(api.previewKey).toHaveBeenCalledWith(song.id, { semitones: 2, gender: 'm2f', start: 15, duration: 20, mr_method: 'subtract', guide: false, guide_db: -6 }, expect.any(AbortSignal))
+  expect(api.previewKey).toHaveBeenCalledWith(song.id, { semitones: 2, gender: 'm2f', start: 15, duration: 20, guide: false, guide_db: -6 }, expect.any(AbortSignal))
   const context = FakeContext.all[0]
   const source = context.sources.at(-1)!
   source.onended?.(); await flush()
@@ -227,10 +227,10 @@ it('가이드와 키 요청이 겹쳐도 앞선 디코드가 끝난 뒤 다음 �
   const context = FakeContext.all[0]
   context.holdDecode = true
   const signal = new AbortController().signal
-  const first = engine.loadTrack(api, song.id, 'guide', 'stems', signal)
+  const first = engine.loadTrack(api, song.id, 'guide', signal)
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
   expect(context.waitDecode).not.toBeNull()
-  const second = engine.loadPreview(api, song.id, { semitones: 1, gender: null, start: 0, duration: 20, mr_method: 'stems', guide: true, guide_db: -6 }, signal)
+  const second = engine.loadPreview(api, song.id, { semitones: 1, gender: null, start: 0, duration: 20, guide: true, guide_db: -6 }, signal)
   await Promise.resolve(); await Promise.resolve()
   expect(api.previewKey).not.toHaveBeenCalled()
   context.holdDecode = false; context.waitDecode?.()
@@ -326,7 +326,7 @@ it('가이드가 꺼진 상태에서 dB만 바꾸면 감소량을 재요청하�
   mixer.setTrack('guide', { db: -3 }); await flush(); await vi.advanceTimersByTimeAsync(600); await flush()
   expect(api.previewPeak).toHaveBeenCalledTimes(1)
   await mixer.toggleGuide(); await flush(); await vi.advanceTimersByTimeAsync(250); await flush()
-  expect(api.previewPeak).toHaveBeenLastCalledWith(song.id, 'subtract', true, -3, expect.any(AbortSignal), 0)
+  expect(api.previewPeak).toHaveBeenLastCalledWith(song.id, true, -3, expect.any(AbortSignal), 0)
   mixer.toggleMute('vocals'); mixer.toggleMute('mr'); mixer.toggleMute('original'); await flush(); await vi.advanceTimersByTimeAsync(500); await flush()
   expect(api.previewPeak).toHaveBeenCalledTimes(2)
 })
@@ -337,7 +337,7 @@ it('켠 가이드만 키 미리듣기에 넣고 선택한 dB를 보내며, 음�
   for (const guide of [true, false]) {
     await mixer.toggleGuide(); await flush()
     await mixer.hearKey({ key: 2, gender: null }); await flush()
-    expect(api.previewKey).toHaveBeenLastCalledWith(song.id, { semitones: 2, gender: null, start: 0, duration: 20, mr_method: 'subtract', guide, guide_db: -3 }, expect.any(AbortSignal))
+    expect(api.previewKey).toHaveBeenLastCalledWith(song.id, { semitones: 2, gender: null, start: 0, duration: 20, guide, guide_db: -3 }, expect.any(AbortSignal))
     mixer.stopPreview(); await flush()
   }
 })
@@ -422,7 +422,7 @@ describe('보컬·MR·원곡 음소거', () => {
   const toggle = (name: LaneName) => laneMutes(mixer).onToggle(name)
   const hold = () => {
     const held: { signal?: AbortSignal; release: () => void; fail: () => void } = { release: () => {}, fail: () => {} }
-    ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockImplementationOnce((_id: string, _name: string, _method: string, signal: AbortSignal) => new Promise((resolve, reject) => { held.signal = signal; held.release = () => resolve({ data: bytes(1), gain: 1.2 }); held.fail = () => reject(new Error('원곡')) }))
+    ;(api.mixerTrack as ReturnType<typeof vi.fn>).mockImplementationOnce((_id: string, _name: string, signal: AbortSignal) => new Promise((resolve, reject) => { held.signal = signal; held.release = () => resolve({ data: bytes(1), gain: 1.2 }); held.fail = () => reject(new Error('원곡')) }))
     return held
   }
 
@@ -954,11 +954,11 @@ describe('편집기 안 키 변환', () => {
     for (let i = 0; i < 8 && mixer.playKey !== 2; i += 1) await flush()
     await flush()
     expect(findElement(render(), (item) => item.props['aria-label'] === '가이드')!.props.disabled).toBe(false)
-    expect(track.mock.calls.slice(-2).map((call: unknown[]) => [call[1], call[4]])).toEqual([['mr', 2], ['vocals', 2]])
+    expect(track.mock.calls.slice(-2).map((call: unknown[]) => [call[1], call[3]])).toEqual([['mr', 2], ['vocals', 2]])
     expect(mixer.playKey).toBe(2); expect(mixer.keyLoading).toBeNull()
     expect(mixer.readyKeys).toContain(2); expect(keys.mock.calls.length).toBeGreaterThan(1)
     await vi.advanceTimersByTimeAsync(300); await flush()
-    expect((api.previewPeak as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[5]).toBe(2)
+    expect((api.previewPeak as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[4]).toBe(2)
     await mixer.hearKey({ key: 2, gender: null })
     expect(api.previewKey).not.toHaveBeenCalled()
   })
@@ -969,7 +969,7 @@ describe('편집기 안 키 변환', () => {
     const track = api.mixerTrack as ReturnType<typeof vi.fn>
     mixer.makeKey({ key: -3, gender: null })
     for (let i = 0; i < 8 && mixer.playKey !== -3; i += 1) await flush()
-    expect(track.mock.calls.slice(-3).map((call: unknown[]) => [call[1], call[4]])).toEqual([['mr', -3], ['vocals', -3], ['guide', -3]])
+    expect(track.mock.calls.slice(-3).map((call: unknown[]) => [call[1], call[3]])).toEqual([['mr', -3], ['vocals', -3], ['guide', -3]])
     await flush()
     expect(track.mock.calls.filter((call: unknown[]) => call[1] === 'guide')).toHaveLength(2)
   })
@@ -1005,7 +1005,7 @@ describe('편집기 안 키 변환', () => {
     const track = api.mixerTrack as ReturnType<typeof vi.fn>
     const base = track.getMockImplementation() as (id: string, name: string) => Promise<unknown>
     let release: () => void = () => undefined
-    track.mockImplementation(async (id: string, name: string, _method: string, _signal: AbortSignal, semitones: number) => {
+    track.mockImplementation(async (id: string, name: string, _signal: AbortSignal, semitones: number) => {
       if (name === 'vocals' && semitones === 2) await new Promise<void>((resolve) => { release = resolve })
       return base(id, name)
     })
@@ -1025,7 +1025,7 @@ describe('편집기 안 키 변환', () => {
     const track = api.mixerTrack as ReturnType<typeof vi.fn>
     const base = track.getMockImplementation() as (id: string, name: string) => Promise<unknown>
     const held = new Map<number, () => void>()
-    track.mockImplementation(async (id: string, name: string, _method: string, _signal: AbortSignal, semitones: number) => {
+    track.mockImplementation(async (id: string, name: string, _signal: AbortSignal, semitones: number) => {
       if (name === 'vocals' && (semitones === 1 || semitones === 2)) await new Promise<void>((resolve) => held.set(semitones, resolve))
       return base(id, name)
     })
