@@ -69,7 +69,7 @@ export interface Health { ok: boolean; version: string }
 export type JobResult = MakeResult | ExportResult | PreviewVideoResult | TasteJobResult | RecordingAnalysis | RecordingFile | string
 export interface JobSnapshot {
   id: string
-  kind: 'make' | 'export' | 'pull' | 'proxy' | 'taste' | 'recording' | 'recording_export'
+  kind: 'make' | 'prepare' | 'export' | 'pull' | 'proxy' | 'taste' | 'recording' | 'recording_export'
   created_at: string
   status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
   stage: JobStage | null
@@ -179,7 +179,7 @@ export interface Song extends SongSummary {
   project_state: ProjectState
 }
 export interface SongBackground { filename: string; original_name: string }
-export interface SongJob { job_id: string; kind: 'make' | 'export' | 'proxy'; status: 'queued' | 'running' }
+export interface SongJob { job_id: string; kind: 'make' | 'prepare' | 'export' | 'proxy'; status: 'queued' | 'running' }
 export interface SongNotes { notes: VocalNote[]; auto: VocalNote[]; edited: boolean }
 export interface SongResults { separation: Record<string, string | number> | null; notes: Record<string, string | number> | null }
 export interface SongSource { filename: string; original_name: string; sha256: string; size: number; video: boolean }
@@ -346,6 +346,7 @@ export interface Responses {
   'GET /projects/legacy': SongSummary[]
   'POST /projects/migrate': ProjectPath
   'POST /fs/probe': FolderProbe
+  'POST /songs/{song_id}/prepare': JobStarted
   'POST /songs/{song_id}/make': JobStarted
   'POST /songs/{song_id}/export': JobStarted
   'POST /songs/{song_id}/export/estimate': ExportEstimate

@@ -198,6 +198,7 @@ const songApi = ({ request }: Transport) => ({
   deleteBackground: (id: string) => request('DELETE /songs/{song_id}/background', { song_id: id }),
   setSlotMedia: (id: string, slot: MediaSlot, path: string, screen: MediaScreen) => request('PUT /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { json: { path }, query: { screen } }),
   deleteSlotMedia: (id: string, slot: MediaSlot, screen: MediaScreen) => request('DELETE /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { query: { screen } }),
+  prepareSong: (id: string) => request('POST /songs/{song_id}/prepare', { song_id: id }),
   makeSong: (id: string) => request('POST /songs/{song_id}/make', { song_id: id }),
   exportSong: (id: string, body: ExportRequest) => request('POST /songs/{song_id}/export', { song_id: id }, { json: body }),
   estimateExport: (id: string, body: ExportRequest, signal?: AbortSignal) => request('POST /songs/{song_id}/export/estimate', { song_id: id }, { json: body, signal })

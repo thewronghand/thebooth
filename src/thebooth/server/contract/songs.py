@@ -26,7 +26,7 @@ type ExportFormat = Literal["mp3", "mp4", "boothplay"]
 
 class SongJob(TypedDict):
     job_id: str
-    kind: Literal["make", "export", "proxy"]
+    kind: Literal["make", "prepare", "export", "proxy"]
     status: Literal["queued", "running"]
 
 

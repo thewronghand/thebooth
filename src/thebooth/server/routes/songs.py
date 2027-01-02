@@ -180,6 +180,7 @@ def add_song_delete(app: FastAPI, state: ServerState) -> None:
             try:
                 deleted = song_library.delete(song_id)
                 song_jobs.pop(song_id, None)
+                state.sound_choices.pop(song_id, None)
                 proxy_jobs.pop(song_id, None)
                 taste_jobs.pop(song_id, None)
                 return {"deleted_path": str(deleted)}
