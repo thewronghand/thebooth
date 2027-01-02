@@ -25,7 +25,7 @@ export function ExportScreenPanel({ song, form, orientation, onOrientation, prev
   return <fieldset disabled={!shown} aria-label="화면" className={`${PANEL} space-y-3 disabled:opacity-50`}>
     <div className={PANEL_HEADER}>
       <h3 className={HEADING}>화면</h3>
-      <LockTip reason={makesVideo ? null : '영상 (MP4)를 고르면 정할 수 있습니다.'}><SegmentedControl aria-label="영상 방향" disabled={!makesVideo} value={orientation} options={ORIENTATIONS} onValueChange={onOrientation} /></LockTip>
+      <LockTip reason={makesVideo ? null : '영상 (MP4)를 고르면 정할 수 있습니다.'}><SegmentedControl aria-label="영상 방향" className={shown && !makesVideo ? 'opacity-50' : undefined} disabled={!makesVideo} value={orientation} options={ORIENTATIONS} onValueChange={onOrientation} /></LockTip>
     </div>
     {preview ? <ExportPreview api={preview.api} song={song} form={form} orientation={orientation} position={preview.position} onRetryProxy={preview.onRetryProxy} /> : <div className="aspect-video w-full rounded bg-slate-200" />}
     <div className="flex flex-wrap items-center gap-2">

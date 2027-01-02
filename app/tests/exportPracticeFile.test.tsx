@@ -33,6 +33,10 @@ describe('내보내기의 폰용 연습 파일', () => {
     expect(withSound).toContain('<fieldset disabled="" aria-label="화면"')
     expect(withSound).toContain('id="export-file-suffix"')
   })
+  it('만들 파일 이름에 고른 소리를 붙여 보인다', () => {
+    const suffix = (tracks: ExportSettings['tracks'], keys = 1) => draw(form({ formats: ['mp3'], tracks, variants: [{ key: 0, gender: null }, { key: 2, gender: null }].slice(0, keys) })).match(/id="export-file-suffix"[^>]*>([^<]*)</)?.[1]
+    expect([suffix(['mr']), suffix(['vocals']), suffix(['mr', 'vocals']), suffix(['vocals'], 2)]).toEqual(['- 원키', '- 원키 보컬', '- 원키 보컬+MR', '- 원키 보컬 외 1개'])
+  })
   it('쓸 수 없는 이유를 이 파일 이름으로 말한다', () => {
     const only = form({ formats: ['boothplay'] })
     expect(exportProblem(song, only, [ffmpeg])).toBeNull()

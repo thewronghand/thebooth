@@ -3,6 +3,7 @@ import { TASTE_SECONDS } from '@/features/editor/tasteSegment'
 import { useUnmount } from '@/hooks/useUnmount'
 import { errorMessage, type Api, type ExportSettings, type ExportTrack } from '@/lib/api'
 import { GuidePreviewPlayer } from './guidePreviewPlayer'
+import { previewTracks } from './songLogic'
 
 export interface GuidePreviewPatch { tracks?: ExportTrack[]; guide_db?: number }
 export type GuidePreviewState = 'idle' | 'loading' | 'playing'
@@ -20,7 +21,7 @@ export function useGuidePreview(api: Api | undefined, songId: string, start: num
     const abort = new AbortController(); request.current = abort
     try {
       const { key, gender } = form.variants[0] ?? { key: 0, gender: null }
-      const data = await api.previewKey(songId, { semitones: key, gender, start, duration: TASTE_SECONDS, tracks: form.tracks, guide: true, guide_db: form.guide_level_db, ...patch }, abort.signal)
+      const data = await api.previewKey(songId, { semitones: key, gender, start, duration: TASTE_SECONDS, tracks: previewTracks(form), guide: true, guide_db: form.guide_level_db, ...patch }, abort.signal)
       if (id !== latest.current) return
       player.current ??= new GuidePreviewPlayer()
       const current = player.current

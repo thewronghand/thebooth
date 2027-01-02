@@ -62,6 +62,11 @@ export function toggleTrack(tracks: ExportTrack[], track: ExportTrack, on: boole
   return (['mr', 'vocals'] as const).filter((item) => item === track ? on : tracks.includes(item))
 }
 
+export function trackMark(tracks: ExportTrack[]): string {
+  if (!tracks.includes('vocals')) return ''
+  return tracks.includes('mr') ? ' 보컬+MR' : ' 보컬'
+}
+
 export function variantLabel(variant: Variant): string {
   const signed = (value: number) => value > 0 ? `+${value}` : `${value}`
   const base = variant.gender === 'm2f' ? '남→여 +5' : variant.gender === 'f2m' ? '여→남 -5' : ''
@@ -121,6 +126,14 @@ export function showsScreen(form: ExportSettings): boolean {
 
 export function madePerKey(form: ExportSettings): boolean {
   return form.formats.some((format) => format !== 'boothplay')
+}
+
+export function practiceOnly(form: ExportSettings): boolean {
+  return form.formats.length > 0 && !madePerKey(form)
+}
+
+export function previewTracks(form: ExportSettings): ExportTrack[] {
+  return practiceOnly(form) ? ['mr'] : form.tracks
 }
 
 export interface ScreenProblem { message: string; settings: boolean }

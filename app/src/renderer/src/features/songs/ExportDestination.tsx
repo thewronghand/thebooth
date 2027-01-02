@@ -6,7 +6,7 @@ import type { ExportSettings } from '@/lib/api'
 import { bridge } from '@/lib/bridge'
 import type { WriteHelp } from '@/lib/folderCheck'
 import { HEADING, type SetExport } from './exportSection'
-import { madePerKey, variantLabel } from './songLogic'
+import { madePerKey, trackMark, variantLabel } from './songLogic'
 
 interface Props {
   songTitle: string
@@ -19,7 +19,7 @@ interface Props {
 function keySuffix(form: ExportSettings): string | null {
   const [first, ...others] = form.variants
   if (!first || !madePerKey(form)) return null
-  return `- ${variantLabel(first)}${others.length ? ` 외 ${others.length}개` : ''}`
+  return `- ${variantLabel(first)}${trackMark(form.tracks)}${others.length ? ` 외 ${others.length}개` : ''}`
 }
 
 export function ExportDestination({ songTitle, form, setForm, onError, checkFolder }: Props) {

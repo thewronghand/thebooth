@@ -4,13 +4,14 @@ import { TASTE_SECONDS } from '@/features/editor/tasteSegment'
 import type { ExportSettings } from '@/lib/api'
 import type { SetExport } from './exportSection'
 import { IconAction } from './IconAction'
+import { previewTracks } from './songLogic'
 import type { useGuidePreview } from './useGuidePreview'
 
 const keepTypedMinus = (db: number): number | string => Object.is(db, -0) ? '-0' : db
 
 function playProblem(ready: boolean, form: ExportSettings): string | null {
   if (!ready) return '가이드에 사용할 음표가 없습니다.'
-  return form.tracks.length ? null : '보컬이나 MR을 먼저 선택해 주세요.'
+  return previewTracks(form).length ? null : '보컬이나 MR을 먼저 선택해 주세요.'
 }
 
 interface Props {

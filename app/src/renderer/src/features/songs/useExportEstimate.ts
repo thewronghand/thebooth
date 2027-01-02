@@ -15,14 +15,16 @@ export function estimateLabel(seconds: number): string {
 
 export function useExportEstimate(api: Api | undefined, songId: string, request: ExportRequest | null, proxy: string | null): string | null {
   const body = request && JSON.stringify(request)
-  const [seconds, setSeconds] = useState<number | null>(null)
+  const question = JSON.stringify([songId, body, proxy])
+  const [answered, setAnswered] = useState<{ question: string; seconds: number | null } | null>(null)
   useAbortableEffect((signal) => {
     if (!api || body === null) return
     timeout(() => {
       api.estimateExport(songId, JSON.parse(body) as ExportRequest, signal)
         .then((answer) => answer.seconds, () => null)
-        .then((next) => { if (!signal.aborted) setSeconds(next) })
+        .then((next) => { if (!signal.aborted) setAnswered({ question, seconds: next }) })
     }, SETTLE_MS, signal)
-  }, [api, songId, body, proxy])
+  }, [api, songId, body, question])
+  const seconds = answered?.question === question ? answered.seconds : null
   return body === null || seconds === null ? null : estimateLabel(seconds)
 }

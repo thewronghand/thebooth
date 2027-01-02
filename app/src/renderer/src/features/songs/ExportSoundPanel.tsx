@@ -4,7 +4,7 @@ import { ExportCard } from './ExportCard'
 import { ExportGuide } from './ExportGuide'
 import { ExportKeys } from './ExportKeys'
 import { HEADING, PANEL, PANEL_HEADER, type SetExport } from './exportSection'
-import { madePerKey, toggleTrack } from './songLogic'
+import { practiceOnly, toggleTrack } from './songLogic'
 import type { useGuidePreview } from './useGuidePreview'
 
 const TRACKS: readonly { value: ExportTrack; name: string; hint: string }[] = [
@@ -21,7 +21,7 @@ interface Props {
 }
 
 export function ExportSoundPanel({ form, setForm, onError, guideReady, preview }: Props) {
-  const practiceOnly = form.formats.length > 0 && !madePerKey(form)
+  const locked = practiceOnly(form)
   function choose(track: ExportTrack, on: boolean): void {
     const tracks = toggleTrack(form.tracks, track, on)
     setForm((previous) => ({ ...previous, tracks }))
@@ -31,9 +31,9 @@ export function ExportSoundPanel({ form, setForm, onError, guideReady, preview }
   return <section aria-label="음성" className={`${PANEL} space-y-5`}>
     <div className="space-y-3">
       <div className={PANEL_HEADER}><h3 className={HEADING}>음성</h3></div>
-      <LockTip fill reason={practiceOnly ? '폰용 연습 파일에는 보컬과 MR이 모두 들어갑니다.' : null}>
+      <LockTip fill reason={locked ? '폰용 연습 파일에는 보컬과 MR이 모두 들어갑니다.' : null}>
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="내보낼 소리">
-          {TRACKS.map(({ value, name, hint }) => <ExportCard key={value} name={name} hint={hint} checked={form.tracks.includes(value)} disabled={practiceOnly} onChange={(on) => choose(value, on)} />)}
+          {TRACKS.map(({ value, name, hint }) => <ExportCard key={value} name={name} hint={hint} checked={form.tracks.includes(value)} disabled={locked} onChange={(on) => choose(value, on)} />)}
         </div>
       </LockTip>
     </div>

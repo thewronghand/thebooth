@@ -358,8 +358,11 @@ def _with_layers(job: _Export) -> Iterator[_Export]:
                 Path(work),
                 job.reporter,
             )
-        # 칸 파일 준비는 키 수와 무관하게 한 번이다
-        job.watch.lap(export_estimate.video_kind(job.options, prepared), runs=0)
+        videos = export_estimate.slot_videos(job.options, prepared)
+        if videos:
+            job.watch.lap("slot-video", runs=videos)
+        else:
+            job.watch.lap(export_estimate.prepare_kind(prepared), runs=0)
         yield replace(job, layers=layers)
 
 
@@ -434,6 +437,7 @@ def export(
         guide_notes = song_notes.saved_notes(lib, song)
         if guide_notes is None:
             raise ValueError("음표 결과를 읽을 수 없습니다. 먼저 만들기를 하세요.")
+    watch.lap(export_estimate.prepare_kind(prepared))
     with _with_layers(
         _Export(
             lib=lib,

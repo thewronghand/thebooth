@@ -222,6 +222,19 @@ describe('영상 내보내기 설정', () => {
     expect(audio.sources.every((source) => source.stopped === 1)).toBe(true)
     expect(button(harness.tree, '내보내기').props).toMatchObject({ disabled: true, reason: '보컬이나 MR을 선택해 주세요.' })
   })
+  it('소리를 모두 끄고 연습 파일만 골라도 MR로 미리듣고 내보낼 수 있다', async () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    const previewKey = vi.fn(async () => clip())
+    const guided = { ...song, has_lyrics: true, status: { ...song.status, alignment: 'ready' as const }, export_defaults: { ...settings, guide: true } }
+    harness = new HookHarness(() => useInlineExportHarness({ song: guided, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {}, api: { previewKey } as unknown as Api }))
+    await harness.flush()
+    const pick = async (name: string, on: boolean) => { (format(harness!.tree, name).props.onChange as (on: boolean) => void)(on); await settle() }
+    await pick('MR', false); await pick('폰용 연습 파일', true); await pick('영상 (MP4)', false)
+    expect(button(harness.tree, '내보내기').props.disabled).toBe(false)
+    expect(iconAction(harness.tree, '가이드 음량 미리듣기')!.props).toMatchObject({ disabled: false, reason: null })
+    ;(iconAction(harness.tree, '가이드 음량 미리듣기')!.props.onClick as () => void)(); await settle()
+    expect(previewKey).toHaveBeenLastCalledWith(song.id, expect.objectContaining({ tracks: ['mr'] }), expect.any(AbortSignal))
+  })
   it('음표가 없으면 가이드 미리듣기를 누를 수 없다', async () => {
     const noNotes = { ...song, note_count: 0, export_defaults: { ...settings, guide: true } }
     harness = new HookHarness(() => useInlineExportHarness({ song: noNotes, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport: () => {}, api: {} as Api }))

@@ -11,16 +11,17 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from thebooth.export_settings import LAYOUT_FIELDS, without_legacy_style
+from thebooth.export_settings import LAYOUT_FIELDS, ExportSettings, without_legacy_style
 from thebooth.library import NOTE_EDITS, Library
 from thebooth.screen_layout import MediaSlot
 from thebooth.slot_media import SlotFiles, SlotMedia, check_landscape, check_slots
 from thebooth.song import PROJECT_ID_RE, SHA_RE, Song
+from thebooth.stems import MR_ONLY
 from thebooth.video_options import MAX_IMAGE_BYTES
 from thebooth.visualizer.common import SMALL_STYLES
 
 FORMAT = "thebooth-project"
-VERSION = 3
+VERSION = 4
 SUFFIX = ".booth"
 # 작업 공간에서 그대로 옮겨 담는 작은 파일. 처리 결과 중 작은 것(음표·정렬)도 담아
 # 분리만 다시 하면 정렬을 다시 돌리지 않아도 되게 한다.
@@ -127,6 +128,8 @@ def read(path: Path) -> ProjectFile:
 def _version(song: Song, files: dict[str, str]) -> int:
     """담은 내용을 모르는 앱이 그것을 버리지 않게, 담았을 때만 버전을 올린다."""
     defaults = song.export_defaults
+    if isinstance(defaults, ExportSettings) and defaults.tracks != list(MR_ONLY):
+        return 4
     if song.slot_media or song.landscape_media:
         return 3
     if defaults is not None and (

@@ -37,7 +37,7 @@
 MP4는 영상을 재생하는 기기에서 띄우는 용도입니다. 매장 TJ 반주기에서는 영상이 재생되지 않는 것을 확인했습니다.
 
 <p>
-  <img src="docs/images/export.png" alt="내보내기 창 — 영상·음성, 키 목록, 멜로디 가이드, MR 방식" width="49%">
+  <img src="docs/images/export.png" alt="내보내기 창 — 만들 파일, 화면 미리보기, 보컬·MR 선택, 키 목록, 멜로디 가이드, 예상 시간" width="49%">
   <img src="docs/images/video-frame.png" alt="내보낸 가사 영상의 한 장면 — 글자가 채워지는 자막과 음정 그래프" width="49%">
 </p>
 

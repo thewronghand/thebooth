@@ -46,6 +46,10 @@ describe('내보낼 영상의 방향', () => {
     ;(element(harness!.tree, (item) => item.props.children === '내보내기').props.onClick as () => void)()
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ orientation: 'landscape' }))
   })
+  it('화면은 쓰지만 영상을 만들지 않으면 방향만 흐리게 한다', async () => {
+    const dim = async (formats: ExportSettings['formats']) => { await form(formats).flush(); const { className } = choice().props; harness!.unmount(); return className }
+    expect([await dim(['boothplay']), await dim(['mp3']), await dim(['mp4'])]).toEqual(['opacity-50', undefined, undefined])
+  })
   it('세로를 고르면 세로 크기와 화면을 요약하고, 그 방향으로 미리 보고 내보낸다', async () => {
     const onExport = vi.fn()
     await form(['mp4', 'mp3'], 'portrait', onExport).flush()

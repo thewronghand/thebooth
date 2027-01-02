@@ -27,7 +27,7 @@ from thebooth.playback_files import (
     track_name,
     write_wav,
 )
-from thebooth.stems import MR_ONLY, MrMethod, Stems, Track, make_mr
+from thebooth.stems import MR_ONLY, TRACKS, MrMethod, Stems, Track
 
 KEY_CACHE_COUNT = 6
 KEY_MARGIN_SECONDS = 1.0
@@ -176,7 +176,7 @@ def track(
     if kind == "original":
         # 원곡 파일 자체를 읽으므로 '원곡에서 보컬 빼기'와 같은 기준으로 지문을 만든다
         method = "subtract"
-    if kind in ("mr", "original") and method == "subtract":
+    if kind in ("mr", "original", "mix") and method == "subtract":
         _check_recovered_source(lib, song)
     need_guide = kind == "guide"
     key_method = None if kind == "vocals" else method
@@ -200,14 +200,10 @@ def track(
         samples = melody.guide_track(notes, stems.vocals, semitones, 0.0)[:1]
     elif kind == "original":
         samples = _source_mix(lib, song, stems)
-    elif method == "stems":
-        samples = (
-            audio.shift_key(stems.accompaniment, semitones) if semitones else stems.accompaniment
-        )
     else:
-        samples = make_mr(_source_mix(lib, song, stems), stems, method)
-        if semitones:
-            samples = audio.shift_key(samples, semitones)
+        mix = stems.accompaniment if method == "stems" else _source_mix(lib, song, stems)
+        tracks = TRACKS if kind == "mix" else MR_ONLY
+        samples = pipeline.mix_audio(mix, stems, semitones, method, tracks)
     temp, gain = write_wav(lib.root, samples)
     try:
         with lib.lock:
@@ -242,7 +238,7 @@ def cached_keys(lib: library.Library, song: library.Song, method: MrMethod) -> l
 def find_cached(
     lib: library.Library,
     song: library.Song,
-    kind: Track,
+    kind: TrackKind,
     method: MrMethod,
     semitones: int,
 ) -> tuple[Path, float] | None:
@@ -262,7 +258,7 @@ def find_cached(
 def load_cached(
     lib: library.Library,
     song: library.Song,
-    kind: Track,
+    kind: TrackKind,
     method: MrMethod,
     semitones: int,
 ) -> audio.Audio | None:
@@ -310,14 +306,16 @@ def reduction(
         hit = memo.get(signature) if memo is not None else None
         if hit is not None:
             return hit
+    # 키를 바꾼 곡 전체 소리는 파일로 남겨 다시 쓴다. 가이드 음량만 바꿀 때마다 곡 전체 키
+    # 변환을 다시 돌지 않게 한다.
+    shifted = None
+    if semitones:
+        kind: TrackKind = tracks[0] if len(tracks) == 1 else "mix"
+        track(lib, song, kind, method, semitones)
+        shifted = load_cached(lib, song, kind, method, semitones)
+    with lib.lock:
+        _verify(lib, song, method, guide, fingerprint)
         stems, notes = _data(lib, song, guide, copy_stems=True)
-    # 키를 바꿨으면 편집기가 만들어 둔 같은 키의 소리를 다시 쓴다. 가이드 음량만 바꿀 때마다
-    # 곡 전체 키 변환을 다시 돌지 않게 한다(없으면 직접 만든다).
-    shifted = (
-        load_cached(lib, song, tracks[0], method, semitones)
-        if semitones and len(tracks) == 1
-        else None
-    )
     if shifted is not None and shifted.shape == stems.vocals.shape:
         result = shifted
     else:

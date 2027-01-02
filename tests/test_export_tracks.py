@@ -15,7 +15,7 @@ from tests.test_lyrics_pipeline import FakeAligner
 from tests.test_pipeline import FakeSeparator, _song
 from tests.test_server import HEADERS
 from tests.test_song_library import lyric_file, make_library, make_song, options, song_client
-from thebooth import audio, cache, library, pipeline, playback, project
+from thebooth import audio, cache, library, pipeline, playback, project, song_notes
 from thebooth.stems import Stems
 
 OLD_SETTINGS: dict[str, Any] = {"mr_method": "subtract", "save_vocals": True}
@@ -172,3 +172,66 @@ def test_key_preview_plays_the_chosen_tracks(tmp_path: Path) -> None:
             sound, gain = unpack(response)
             plain = expected(stems, tracks, 0)[:, : sound.shape[1]]
             np.testing.assert_allclose(sound, plain, atol=gain / 32767 + 1e-6)
+
+
+@pytest.mark.parametrize("tracks", [["mr"], ["vocals"], ["mr", "vocals"]])
+def test_guide_level_alone_does_not_shift_the_whole_song_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tracks: list[str]
+) -> None:
+    lib, song, stems = uneven(tmp_path)
+    plain = expected(stems, tracks, 2)
+
+    def lengths_given(module: Any, name: str) -> list[int]:
+        real, lengths = getattr(module, name), list[int]()
+
+        def spy(sound: audio.Audio, *args: Any) -> Any:
+            lengths.append(sound.shape[1])
+            return real(sound, *args)
+
+        monkeypatch.setattr(module, name, spy)
+        return lengths
+
+    mixed, shifted = lengths_given(pipeline, "mix_audio"), lengths_given(audio, "shift_key")
+    notes = song_notes.saved_notes(lib, song)
+    assert notes
+    with song_client(tmp_path) as client:
+        for db in (-6, 6, -12):
+            body = {"semitones": 2, "start": 0, "duration": 0.2, "tracks": tracks}
+            body |= {"guide": True, "guide_db": db}
+            response = client.post(f"/songs/{song.id}/preview/key", headers=HEADERS, json=body)
+            assert response.status_code == 200, response.text
+            full = pipeline.add_guide(plain, notes, stems.vocals, 2, db)
+            reduction = -20 * np.log10(audio.peak_gain(full))
+            assert float(response.headers["X-Thebooth-Reduction"]) == pytest.approx(
+                reduction, abs=0.01
+            )
+    whole = stems.vocals.shape[1]
+    assert shifted.count(whole) == 1 and mixed.count(whole) <= 1
+
+
+def test_only_the_latest_mixed_key_is_kept(tmp_path: Path) -> None:
+    lib, song, _stems = uneven(tmp_path)
+    for semitones in (1, 2, 3):
+        playback.reduction(lib, song, "stems", False, 0, None, semitones, ("mr", "vocals"))
+    names = [path.name for path in (lib.folder(song.id) / ".playback").glob("mixer-*.wav")]
+    assert len(names) == 1 and names[0].startswith("mixer-mix-k+3-")
+
+
+@pytest.mark.parametrize(
+    ("tracks", "version"), [(["mr"], 1), (["vocals"], 4), (["mr", "vocals"], 4)]
+)
+def test_project_with_chosen_tracks_asks_old_apps_to_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tracks: list[str], version: int
+) -> None:
+    lib, song, _stems = uneven(tmp_path)
+    export(lib, song, options(tmp_path, tracks=tracks))
+    target = tmp_path / "곡.booth"
+    project.save(lib, song.id, target)
+    assert json.loads(target.read_text(encoding="utf-8"))["version"] == version
+    assert project.state(lib, lib.read(song.id))["dirty"] is False
+    monkeypatch.setattr(project.file, "VERSION", 3)
+    if version <= 3:
+        project.file.read(target)
+        return
+    with pytest.raises(ValueError, match="앱을 업데이트해 주세요"):
+        project.file.read(target)

@@ -36,12 +36,24 @@ describe('내보내기 예상 시간', () => {
     await change(request({ tracks: ['vocals'] })); await change(request({ tracks: ['mr', 'vocals'] })); await wait()
     expect(ask.mock.calls.map(([, body]) => body.tracks)).toEqual([['mr'], ['mr', 'vocals']])
     expect(ask.mock.calls[0][2]?.aborted).toBe(true)
+    expect(state.shown).toBeNull()
     answers[1](40); await wait()
     expect(state.shown).toBe('약 40초')
     answers[0](10); await wait()
     expect(state.shown).toBe('약 40초')
     harness!.rerender(); await harness!.flush(); await wait()
     expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('설정을 바꾸면 새 답이 올 때까지 옛 값을 보이지 않는다', async () => {
+    const seconds = [40, 90]
+    const { state, wait, change } = start(vi.fn<Api['estimateExport']>(async () => ({ seconds: seconds.shift()! })))
+    await harness!.flush(); await wait()
+    expect(state.shown).toBe('약 40초')
+    await change(request({ tracks: ['vocals'] }))
+    expect(state.shown).toBeNull()
+    await wait()
+    expect(state.shown).toBe('약 1분 30초')
   })
 
   it('내보낼 수 없거나 어림하지 못하면 비운다', async () => {
