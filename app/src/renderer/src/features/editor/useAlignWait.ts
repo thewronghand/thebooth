@@ -18,6 +18,10 @@ export interface AlignWait {
   start: () => void
 }
 
+function settledJobId(song: Song): string | undefined {
+  return song.job?.kind === 'prepare' ? undefined : song.last_job?.id
+}
+
 type Session = Pick<ReturnType<typeof useSongController>, 'start' | 'current'>
 
 export function useAlignWait(song: Song, session: Session): AlignWait & { make: () => Promise<MakeStarted> } {
@@ -30,7 +34,7 @@ export function useAlignWait(song: Song, session: Session): AlignWait & { make: 
   async function hold(now: Song): Promise<MakeStarted> {
     const processed = soundReady(now) && now.job?.kind !== 'prepare'
     if (!processed && !await session.start('prepare')) return false
-    alignWaits.hold(song.id, now.last_job?.id)
+    alignWaits.hold(song.id, settledJobId(now))
     return 'held'
   }
   async function make(): Promise<MakeStarted> {
@@ -39,7 +43,7 @@ export function useAlignWait(song: Song, session: Session): AlignWait & { make: 
     if (aligns && phase.kind !== 'done' && (waitable || held)) return hold(now)
     const waited = alignWaits.take(song.id)
     const started = await session.start('make')
-    if (!started && waited) alignWaits.hold(song.id, now.last_job?.id)
+    if (!started && waited) alignWaits.hold(song.id, settledJobId(now))
     return started
   }
   function start(): void {

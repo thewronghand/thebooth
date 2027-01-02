@@ -35,6 +35,7 @@ const separator = modelOf({ purpose: 'vocal-separation' })
 const whisper = (installed: boolean): Model => modelOf({ id: 'whisper-large-v3', arch: 'whisper', purpose: 'alignment', installed })
 const prepared = snapshot({ id: 'sound', kind: 'prepare', status: 'done' })
 const unmade = songOf()
+const preparing = snapshot({ id: 'prepare', kind: 'prepare', status: 'running' })
 const processed = songOf({ status: READY, sound_only: true, last_job: prepared })
 const made = songOf({ status: { ...READY, alignment: 'ready' }, has_lyrics: true, last_job: snapshot({ id: 'old', status: 'done' }) })
 const idleWork = (edits: object = {}) => ({ edits: { dirty: false, pending: false, ...edits }, screen: { opacity: { typing: false }, pending: false, saving: false }, titles: { typing: false, pending: false }, inputs: { drafted: false } }) as unknown as EditorWork
@@ -118,7 +119,7 @@ it.each([{ kind: 'waiting' }, { kind: 'running', progress: 0.5 }] as const)('소
 })
 
 it('소리를 처리하는 중이면 창에서 진행을 보이다가, 준비되면 편집기로 보내고 다 받으면 시작한다', async () => {
-  await open({ ...unmade, job: { job_id: 'prepare', kind: 'prepare', status: 'running' } }, snapshot({ id: 'prepare', kind: 'prepare', status: 'running' }))
+  await open({ ...unmade, job: { job_id: 'prepare', kind: 'prepare', status: 'running' }, last_job: preparing }, preparing)
   await submitLyrics()
   expect(modalProps()).toBeDefined(); expect(footer()).toBeUndefined()
   expect(inModal((item) => item.type === SongJobProgress)).toBeDefined()
@@ -130,7 +131,7 @@ it('소리를 처리하는 중이면 창에서 진행을 보이다가, 준비되
 })
 
 it.each(['failed', 'cancelled'] as const)('기다리던 소리 처리가 %s로 끝나면 기다림을 끝내고 가사 화면으로 돌아온다', async (status) => {
-  await open({ ...unmade, job: { job_id: 'prepare', kind: 'prepare', status: 'running' } })
+  await open({ ...unmade, job: { job_id: 'prepare', kind: 'prepare', status: 'running' }, last_job: preparing })
   await submitLyrics(); await finishSound(status)
   expect(held()).toBe(false); expect(frame()?.props.title).toBe('가사 넣기'); expect(inModal((item) => item.type === SoundStatus)?.props.state).toMatchObject({ phase: status })
   await closeMake(); await pull({ kind: 'done' })
@@ -228,7 +229,7 @@ describe('편집기를 나가면', () => {
     await pull({ kind: 'done' }); expect(started).toEqual(['make'])
   })
   it('소리 처리 중에 다시 열면 창에서 진행을 이어 보이고, 처리가 사라졌으면 가사 화면을 보이되 기다림은 남긴다', async () => {
-    const busy: Song = { ...unmade, has_lyrics: true, job: { job_id: 'prepare', kind: 'prepare', status: 'running' } }
+    const busy: Song = { ...unmade, has_lyrics: true, job: { job_id: 'prepare', kind: 'prepare', status: 'running' }, last_job: preparing }
     alignWaits.hold(song.id); await open(busy)
     expect(footer()).toBeUndefined(); expect(inModal((item) => item.type === SongJobProgress)).toBeDefined()
     leave(); await open({ ...busy, job: null })
