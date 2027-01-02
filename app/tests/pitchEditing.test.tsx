@@ -21,6 +21,9 @@ import { usePitchEditor } from '@/features/editor/usePitchEditor'
 import { usePitchFlatten, type PitchFlatten } from '@/features/editor/usePitchFlatten'
 import { LyricsEditor } from '@/features/songs/LyricsEditor'
 import { timingBlock } from './fixtures'
+import { startHolds } from '@/features/editor/startHolds'
+import type { AlignWait } from '@/features/editor/useAlignWait'
+import { AlignWaitLine } from '@/features/onboarding/AlignWaitLine'
 
 const AUTO: VocalNote[] = [[1, 2, 60], [3, 4, 62]]
 const HIGHER: VocalNote[] = [[1, 2, 61], [3, 4, 62]]
@@ -31,13 +34,14 @@ let song: Song
 let busy: boolean
 let guard: LeaveGuard
 let saved: SongNotes
+let alignWait: AlignWait | undefined
 const onChanged = vi.fn()
 const saveNotes = vi.fn()
 const saveTimingBlocks = vi.fn()
 const getNotes = vi.fn()
 
 beforeEach(() => {
-  song = base; busy = false; saved = { notes: AUTO, auto: AUTO, edited: false }
+  alignWait = undefined; song = base; busy = false; saved = { notes: AUTO, auto: AUTO, edited: false }
   onChanged.mockReset(); confirmToast.mockReset()
   getNotes.mockReset().mockImplementation(async () => saved)
   saveNotes.mockReset().mockImplementation(async (_id: string, notes: VocalNote[] | null) => ({ notes: notes ?? AUTO, auto: AUTO, edited: notes !== null }))
@@ -51,7 +55,7 @@ afterEach(() => { harness?.unmount(); harness = undefined; vi.unstubAllGlobals()
 async function flush(): Promise<void> { for (let turn = 0; turn < 4; turn += 1) await harness!.flush() }
 async function mount(): Promise<void> {
   const api = { getWaveform: vi.fn().mockResolvedValue({ duration: 10, points: 2, values: [[0, 0], [0, 0]] }), getEditorTiming: vi.fn().mockResolvedValue({ blocks: [row] }), getNotes, saveNotes, saveTimingBlocks, audioUrl: () => '' } as unknown as Api
-  harness = new HookHarness(() => EditorScreen({ api, song, busy, visible: true, initialIndex: 0, reloadKey: null, jobProgress: null, onBack: () => {}, onSaved: () => {}, onChanged, onMake: async () => true, onOpenMake: () => {}, onOpenExport: () => {}, registerLeaveGuard: (next: LeaveGuard) => { guard = next; return Object.assign(() => {}, { changed: () => {} }) } }))
+  harness = new HookHarness(() => EditorScreen({ api, song, busy, visible: true, initialIndex: 0, reloadKey: null, jobProgress: null, alignWait, onBack: () => {}, onSaved: () => {}, onChanged, onMake: async () => true, onOpenMake: () => {}, onOpenExport: () => {}, registerLeaveGuard: (next: LeaveGuard) => { guard = next; return Object.assign(() => {}, { changed: () => {} }) } }))
   await flush()
 }
 type TimelineProps = Parameters<typeof Timeline>[0]
@@ -260,4 +264,28 @@ it('저장해 둔 고친 음정이 있으면 자동 음정과 같게 평탄화�
 it('평탄화에서 알린 오류가 화면에 보인다', async () => {
   await mount(); pitch().onReport('평탄화하지 못했습니다.'); await flush()
   expect(alert()).toBe('평탄화하지 못했습니다.')
+})
+
+it('가사 모델을 기다리는 줄을 편집기 위쪽에 보이고, 저장하지 않은 음정이 있으면 만들기를 시작하지 않다가 풀리면 시작한다', async () => {
+  const start = vi.fn()
+  const wait: AlignWait = { held: true, waitable: true, ready: false, phase: { kind: 'running', progress: 0.62 }, resume: () => {}, start }
+  const line = () => findElement(harness!.tree, (item) => item.type === AlignWaitLine)
+  await mount(); expect(line()).toBeUndefined()
+  alignWait = wait; harness!.rerender(); await flush()
+  expect(line()?.props).toMatchObject({ phase: wait.phase, unsaved: false }); expect(start).not.toHaveBeenCalled()
+  await editNotes(HIGHER)
+  alignWait = { ...wait, ready: true, phase: { kind: 'done' } }; harness!.rerender(); await flush()
+  expect(line()?.props.unsaved).toBe(true); expect(start).not.toHaveBeenCalled()
+  await click('실행 취소'); expect(start).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['편집기 닫기', async () => { void guard.ask('navigate'); await flush() }],
+  ['내보내기', () => click('내보내기')]
+] as const)('편집기 자체의 「%s」 확인 창이 떠 있는 동안은 저절로 시작하지 않게 막고, 답하면 푼다', async (title, ask) => {
+  await mount(); await editTiming(); await ask()
+  const shown = findElement(harness!.tree, (item) => item.type === Modal && item.props.title === title && item.props.open === true)!
+  expect(startHolds.freeTurn()).toBeNull()
+  ;(shown.props.onClose as () => void)(); await flush()
+  expect(startHolds.freeTurn()).not.toBeNull()
 })

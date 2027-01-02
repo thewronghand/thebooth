@@ -4,6 +4,7 @@ import { showNotice } from '@/components/notice'
 import { useChoice } from '@/components/useChoice'
 import type { LeaveDecision, LeaveReason } from '@/features/editor/leaveGuards'
 import { projectFileName } from '@/features/editor/projectSave'
+import { startHolds } from '@/features/editor/startHolds'
 import { recordingDesk } from '@/features/practice/recording/recordingDesk'
 import { useLatestRef } from '@/hooks/useLatestRef'
 import { useUnmount } from '@/hooks/useUnmount'
@@ -87,9 +88,14 @@ export function useLeaveFlow({ session, settings, onSettled }: LeaveFlowOptions)
   }
   async function leaveThen(next: Next, reason: LeaveReason = 'navigate'): Promise<LeaveOutcome> {
     if (asking.current && session.currentId()) return 'blocked'
-    const outcome = await confirm(next, reason)
-    settled.current()
-    return outcome
+    const allowStart = startHolds.hold()
+    let closing = false
+    try {
+      const outcome = await confirm(next, reason)
+      closing = reason === 'close' && outcome === 'left'
+      settled.current()
+      return outcome
+    } finally { if (!closing) allowStart() }
   }
   function blocked(): boolean {
     return asking.current || (session.project()?.saving() ?? false) || leaveGuards.busy()
