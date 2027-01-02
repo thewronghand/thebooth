@@ -25,6 +25,7 @@ import { TastePanel } from '@/features/editor/TastePanel'
 import { useAutoProxy } from '@/features/editor/useAutoProxy'
 import { LyricsEditor, type LyricsDraftStatus } from '@/features/songs/LyricsEditor'
 import { SongJobProgress } from '@/features/songs/SongJobProgress'
+import { isFirstMake } from '@/features/songs/songLogic'
 
 type MakeProps = Parameters<typeof MakeModal>[0]
 const NONE = { separation: 'none', notes: 'none', alignment: 'none' } as const
@@ -78,7 +79,7 @@ describe('처리 상태 줄', () => {
     expect(state(active('prepare'), snapshot({ id: 'other', kind: 'taste', stage: 'pitch' }))).toMatchObject({ label: '곡 처리 중' })
   })
   it('끝나면 완료, 실패하면 오류, 취소하면 취소됨이고, 아직 시작하지 않았으면 없다', () => {
-    expect(state({ ...unmade, status: READY, last_job: prepare({ status: 'done' }) }, null)).toEqual({ phase: 'done' })
+    expect(state({ ...unmade, status: READY, sound_only: true, last_job: prepare({ status: 'done' }) }, null)).toEqual({ phase: 'done' })
     expect(state({ ...unmade, last_job: prepare({ status: 'failed', error: '분리 실패' }) }, null)).toEqual({ phase: 'failed', error: '분리 실패' })
     expect(state({ ...unmade, last_job: prepare({ status: 'cancelled' }) }, null)).toEqual({ phase: 'cancelled' })
     expect(state(unmade, null)).toBeNull()
@@ -109,12 +110,12 @@ describe('첫 만들기', () => {
     expect(named('다음')?.props.disabled).toBe(false)
   })
   it('이미 끝난 결과가 있으면 「다음」이 다시 돌리지 않는다', async () => {
-    current = { ...unmade, status: READY, last_job: prepare({ status: 'done' }) }
+    current = { ...unmade, status: READY, sound_only: true, last_job: prepare({ status: 'done' }) }
     await openModal(); await click('이전'); await click('다음')
     expect(calls).toEqual(['update']); expect(frame().props.title).toBe('가사 넣기')
   })
   it('처리가 끝난 뒤에도 건너뛰어 편집기로 갈 수 있다', async () => {
-    current = { ...unmade, status: READY, last_job: prepare({ status: 'done' }) }
+    current = { ...unmade, status: READY, sound_only: true, last_job: prepare({ status: 'done' }) }
     await openModal()
     expect(named('건너뛰기')?.props.disabled).toBe(false); expect(lyrics().props.submitBlocked).toBeNull()
     await click('건너뛰기')
@@ -124,14 +125,16 @@ describe('첫 만들기', () => {
     current = active('prepare'); job = prepare(); await openModal()
     const panel = () => need(modal!.tree, (item) => item.type === TastePanel)
     expect(panel().props.generateLock).toBe('곡을 처리하는 동안에는 맛보기를 만들 수 없어요.')
-    await change({ ...unmade, status: READY, last_job: prepare({ status: 'done' }) }, prepare({ status: 'done' }))
+    await change({ ...unmade, status: READY, sound_only: true, last_job: prepare({ status: 'done' }) }, prepare({ status: 'done' }))
     expect(panel().props.generateLock).toBeNull()
   })
   it('처리 중이거나 끝난 곡을 다시 열면 가사 화면에서 시작한다', async () => {
     current = active('prepare'); job = prepare(); await openModal()
     expect(frame().props.title).toBe('가사 넣기'); modal!.unmount(); modal = undefined
-    current = { ...unmade, status: READY, last_job: prepare({ status: 'done' }) }; job = null; await openModal()
-    expect(frame().props.title).toBe('가사 넣기')
+    current = { ...unmade, status: READY, sound_only: true, last_job: prepare({ status: 'done' }) }; job = null; await openModal()
+    expect(frame().props.title).toBe('가사 넣기'); modal!.unmount(); modal = undefined
+    current = { ...current, last_job: null }; await openModal()
+    expect(frame().props.title).toBe('가사 넣기'); expect(isFirstMake(current)).toBe(true)
   })
   it('실패하거나 취소해도 입력한 가사와 화면이 남고, 「다시 시도」로 처리만 다시 시작한다', async () => {
     current = active('prepare'); job = prepare(); await openModal(); await draft()
@@ -221,7 +224,7 @@ it('함정 a: 처리가 끝나거나 실패해도 만들기 창은 첫 만들기
     await (make()!.props.onProcess as () => Promise<boolean>)(); expect(calls.at(-1)).toBe('prepare')
     await pass(active('prepare'), prepare())
     const ended = prepare({ status })
-    await pass({ ...unmade, status: status === 'done' ? READY : NONE, last_job: ended }, ended)
+    await pass({ ...unmade, status: status === 'done' ? READY : NONE, sound_only: true, last_job: ended }, ended)
     expect(make()?.props.first, status).toBe(true)
     ;(make()!.props.onClose as () => void)(); await content!.flush()
     ;(screen().props.onOpenMake as () => void)(); await content!.flush()
@@ -257,7 +260,7 @@ it('함정 e: 처리가 끝나도 만들기 창이 열려 있으면 미리보기
   const done = prepare({ status: 'done' })
   let song: Song = active('prepare', { ...unmade, source: songSource({ video: true }) }); let makeOpen = true
   const hook = new HookHarness(() => { useAutoProxy(song, { visible: true, busy: song.job !== null, makeOpen, onStartProxy }); return null }); await hook.flush()
-  song = { ...song, job: null, status: READY, last_job: done }; hook.rerender(); await hook.flush()
+  song = { ...song, job: null, status: READY, sound_only: true, last_job: done }; hook.rerender(); await hook.flush()
   expect(onStartProxy).not.toHaveBeenCalled()
   makeOpen = false; hook.rerender(); await hook.flush()
   expect(onStartProxy).toHaveBeenCalledOnce()

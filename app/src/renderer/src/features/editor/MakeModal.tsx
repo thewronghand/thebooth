@@ -26,7 +26,7 @@ const TASTE_LOCKED = '곡을 처리하는 동안에는 맛보기를 만들 수 �
 
 function firstStep(song: Song, first: boolean, remake: RemakeTarget): MakeStep {
   if (song.job?.kind === 'make') return 'progress'
-  const processed = song.job?.kind === 'prepare' || song.last_job?.kind === 'prepare'
+  const processed = song.sound_only || song.job?.kind === 'prepare' || song.last_job?.kind === 'prepare'
   return (first ? processed : remake === 'lyrics') ? 'lyrics' : 'settings'
 }
 
@@ -147,8 +147,9 @@ export function MakeModal({ api, song, models, modelsError, modelPull, visible, 
   async function processSound(): Promise<boolean> {
     const saved = await saveSettings(false)
     if (!saved) return false
+    if (soundReady(saved) && saved.job?.kind !== 'prepare') return true
     taste.current?.cancel()
-    return (soundReady(saved) && saved.job?.kind !== 'prepare') || onProcess()
+    return onProcess()
   }
   const next = () => exclusive(async () => {
     taste.current?.stop()

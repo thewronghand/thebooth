@@ -178,6 +178,7 @@ def test_make_joins_the_running_prepare(
     assert early.start("make") == job
     snapshot = early.job(job)
     assert (before["kind"], snapshot["kind"]) == ("prepare", "make")
+    assert snapshot["created_at"] > before["created_at"]
     assert early.request("GET", early.base, 200)["job"]["kind"] == "make"
 
     early.lyrics("다른 가사", 409)
@@ -278,6 +279,22 @@ def test_changed_settings_replace_the_running_prepare(
     early.finish(new)
     assert early.status["separation"] == early.status["notes"] == "ready"
     assert separator.calls == 2 and _vocal_level(early) == pytest.approx(0.2)
+
+
+def test_a_song_remembers_that_only_the_sound_is_made(
+    early: Early, separator: HeldSeparator
+) -> None:
+    separator.release.release(10)
+    record = early.lib.folder(early.song_id) / "song.json"
+    early.finish(early.start("prepare"))
+    assert early.lib.read(early.song_id).sound_only
+    assert early.request("GET", early.base, 200)["sound_only"] is True
+    early.finish(early.start("make"))
+    assert early.request("GET", early.base, 200)["sound_only"] is False
+    assert "sound_only" not in record.read_text(encoding="utf-8")
+    early.settings(model_id=OTHER_MODEL)
+    early.finish(early.start("prepare"))
+    assert not early.lib.read(early.song_id).sound_only
 
 
 def test_settings_changed_without_a_new_request_leave_a_stale_result(

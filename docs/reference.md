@@ -625,7 +625,8 @@ MP4에는 ffmpeg가 필요하다. `lyrics`가 `null`(기본값)이거나 `true`�
 SSE 연결은 404다. 단계 식별자는 `load`, `separate`, `pitch`, `align`, `render`, `write`,
 `download`, `export`다. 진행률은 0~1 또는 알 수 없을 때 `null`이다. 작업은 FIFO 순서로 하나씩 실행된다.
 `prepare`가 대기·실행 중일 때 `make`를 요청하면 새 작업 대신 같은 `job_id`의 `kind`가 `make`로 바뀌고
-`status` 이벤트가 나간다. 분리·음표가 끝나면 같은 작업에서 정렬이 이어진다.
+`status` 이벤트가 나간다. 분리·음표가 끝나면 같은 작업에서 정렬이 이어진다. `created_at`도 `make`를 요청한
+시각으로 바뀐다. `prepare`만 하고 아직 `make`를 하지 않은 곡은 곡 정보의 `sound_only`가 `true`다.
 영상 작업은 정렬 캐시가 적중해도 `align` 단계를 보고한다.
 `message`는 단계가 바뀌면 비워지고, 이후 새 `message` 이벤트로 갱신된다. 취소 요청 안내도
 단계가 바뀌면 비워지므로 취소 상태는 `cancel_requested`로 판단한다. 모델 받기의 첫 파일 안내는

@@ -197,6 +197,7 @@ export interface SongSummary {
   job: SongJob | null
   alignment_issues: AlignmentIssues | null
   results: SongResults
+  sound_only: boolean
   background: SongBackground | null
   slot_media: Partial<Record<MediaSlot, SlotMedia>>
   landscape_media: Partial<Record<MediaSlot, SlotMedia>>

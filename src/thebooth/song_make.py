@@ -382,6 +382,12 @@ def make_sound(
     lib: Library, song_id: str, prepared: PreparedJob, factories: Factories, reporter: Progress
 ) -> MakeResult:
     """가사 없이 할 수 있는 분리와 음표만 만든다. 정렬과 미리보기 영상은 make가 한다."""
+    with lib.lock:
+        reporter.check_cancelled()
+        song = lib.read(song_id)
+        if song.results.separation is None and song.results.notes is None:
+            song.sound_only = True
+            lib.save(song)
     work, _, _ = _make_sound(lib, song_id, prepared, factories, reporter)
     song_notes.follow_lyrics(lib, song_id)
     return {
@@ -395,6 +401,11 @@ def make(
     lib: Library, song_id: str, prepared: PreparedJob, factories: Factories, reporter: Progress
 ) -> MakeResult:
     work, mix, stems = _make_sound(lib, song_id, prepared, factories, reporter)
+    with lib.lock:
+        current = lib.read(song_id)
+        if current.sound_only:
+            current.sound_only = False
+            lib.save(current)
     if (
         work.song.has_lyrics
         and work.alignment_key is not None

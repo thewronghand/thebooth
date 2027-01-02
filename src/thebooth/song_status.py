@@ -65,6 +65,7 @@ class SongSummary(LyricsFacts):
     has_lyrics: bool
     has_lyrics_extra: bool
     results: dict[str, object]
+    sound_only: bool
     export_defaults: dict[str, object] | None
     status: SongStatus
     job: ActiveJob | None
@@ -316,6 +317,7 @@ def summary(lib: Library, song: Song, *, check_notes: bool = False) -> SongSumma
         "has_lyrics": song.has_lyrics,
         "has_lyrics_extra": song.has_lyrics_extra,
         "results": song.results.model_dump(mode="json"),
+        "sound_only": song.sound_only,
         "export_defaults": (
             song.export_defaults.model_dump(mode="json") if song.export_defaults else None
         ),

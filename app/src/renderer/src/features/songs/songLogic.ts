@@ -14,9 +14,8 @@ export function isMaking(song: Pick<SongSummary, 'job'>): boolean {
   return song.job?.kind === 'make' || song.job?.kind === 'prepare'
 }
 
-export function isFirstMake(song: Pick<Song, 'status' | 'job' | 'last_job'>): boolean {
-  const kind = song.job && song.job.kind !== 'proxy' ? song.job.kind : song.last_job?.kind
-  return isUnmade(song) || kind === 'prepare'
+export function isFirstMake(song: Pick<SongSummary, 'status' | 'sound_only'>): boolean {
+  return isUnmade(song) || song.sound_only
 }
 
 export function finishedMakeId(song: Pick<Song, 'job' | 'last_job'>): string | null {

@@ -222,6 +222,7 @@ class JobQueue:
                 return False
             job.kind = kind
             job.follow = follow
+            job.created_at = datetime.now(UTC).isoformat()
             self._emit(job, "status")
             return True
 

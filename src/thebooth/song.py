@@ -147,6 +147,8 @@ class Song(StrictModel):
     has_lyrics: bool
     has_lyrics_extra: bool
     results: ResultKeys
+    # 가사를 넣는 동안 분리와 음표만 만들고 만들기는 아직 하지 않은 곡. 아니면 직렬화하지 않는다.
+    sound_only: bool = Field(default=False, exclude_if=lambda value: not value)
     export_defaults: ExportSettings | ScreenSettings | None = None
 
     @field_validator("export_defaults", mode="before")
