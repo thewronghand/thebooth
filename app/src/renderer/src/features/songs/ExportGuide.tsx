@@ -36,7 +36,7 @@ export function ExportGuide({ form, setForm, ready, preview }: Props) {
     <fieldset disabled={!form.guide} className="flex items-center gap-2 disabled:opacity-50">
       <label htmlFor="guide-level">음량</label>
       <Slider id="guide-level" min={-30} max={6} step={0.5} snapPoints={[0]} value={form.guide_level_db} onValueChange={setLevel} formatValue={(value) => `${value} dB`} className="min-w-0 flex-1" />
-      <DecimalInput variant="box" size="small" containerProps={{ className: 'w-20' }} aria-label="가이드 음량 숫자" allowNegative decimalPlaces={1} min={-30} max={6} step={0.5} value={keepTypedMinus(form.guide_level_db)} onValueChange={(value) => setLevel(Number(value))} />
+      <DecimalInput variant="box" size="small" containerProps={{ className: 'w-20' }} aria-label="가이드 음량 숫자" allowNegative decimalPlaces={1} min={-30} max={6} step={0.5} showStepButtons value={keepTypedMinus(form.guide_level_db)} onValueChange={(value) => setLevel(Number(value))} />
       <span>dB</span>
       {preview && (preview.state === 'idle'
         ? <IconAction label="가이드 음량 미리듣기" description={`첫 번째 키로 ${TASTE_SECONDS}초를 들려줘요.`} icon="play" disabled={problem !== null} reason={problem} onClick={preview.play} />
