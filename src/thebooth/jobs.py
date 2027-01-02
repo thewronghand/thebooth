@@ -233,7 +233,9 @@ class JobQueue:
 
     def recent(self) -> list[JobSnapshot]:
         with self.condition:
-            return [self._snapshot(job) for job in list(self._jobs.values())[-50:][::-1]]
+            jobs = list(self._jobs.values())
+            older = [job for job in jobs[:-50] if job.status not in TERMINAL]
+            return [self._snapshot(job) for job in [*older, *jobs[-50:]][::-1]]
 
     def events_after(self, job_id: str, after: int) -> list[JobEvent]:
         with self.condition:

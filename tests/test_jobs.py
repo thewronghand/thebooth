@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -7,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from thebooth import failures
 from thebooth.jobs import EVENT_LIMIT, JobQueue, JobSnapshot
 from thebooth.progress import JobCancelled, Progress
 from thebooth.video import RenderError
@@ -85,6 +87,29 @@ def test_model_pull_and_song_job_do_not_wait_for_each_other(busy: str, other: st
     finally:
         release.set()
         queue.shutdown()
+
+
+def test_recent_keeps_long_pull_behind_many_song_jobs() -> None:
+    queue = JobQueue()
+    release = threading.Event()
+    try:
+        pull = queue.submit("pull", lambda _progress: release.wait(5))
+        finished = [queue.submit("make", lambda _progress: None) for _ in range(51)]
+        wait_for(queue, finished[-1], "done")
+        assert [job["id"] for job in queue.recent()] == [*finished[:0:-1], pull]
+    finally:
+        release.set()
+        queue.shutdown()
+
+
+def test_error_report_starts_a_line_after_unfinished_progress_bar(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("THEBOOTH_ERROR_LINES", "1")
+    sys.stderr.write("\rAlign:  45%|####")
+    failures.report_failure(OSError("private"), "warning")
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[-1].startswith(failures.ERROR_PREFIX)
 
 
 def test_shutdown_stops_both_lanes() -> None:
