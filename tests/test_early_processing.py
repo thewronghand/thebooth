@@ -308,6 +308,18 @@ def test_a_prepare_without_results_leaves_no_mark(early: Early, separator: HeldS
     assert not early.lib.read(early.song_id).sound_only
 
 
+def test_a_failed_save_leaves_no_mark(
+    early: Early, separator: HeldSeparator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_args: object) -> None:
+        raise OSError(28, "No space left")
+
+    monkeypatch.setattr(cache, "save_stems", full)
+    separator.release.release()
+    early.finish(early.start("prepare"), "failed")
+    assert not early.lib.read(early.song_id).sound_only
+
+
 def test_a_project_file_does_not_carry_the_mark(early: Early, separator: HeldSeparator) -> None:
     separator.release.release(10)
     early.finish(early.start("prepare"))

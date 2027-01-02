@@ -223,14 +223,15 @@ def _make_stems(work: _Work, mix: Audio) -> Stems:
             # 취소한 쪽이 곡 잠금 안에서 취소하므로, 잠금 안에서 봐야 취소된 결과를 쓰지 않는다.
             work.reporter.check_cancelled()
             current = lib.read(work.song.id)
-            # 첫 결과면 만들기가 음표까지 마칠 때 지운다.
-            if current.results.separation is None and current.results.notes is None:
-                current.sound_only = True
+            first = current.results.separation is None and current.results.notes is None
             # 두 파일을 교체하는 중 중단되면 옛 기록과 새 파일이 섞여 ready가 되지 않게 한다.
             current.results.separation = None
             lib.save(current)
             cache.save_stems(folder / "stems", stems)
             current.results.separation = work.separation_key
+            if first:
+                # 만들기가 음표까지 마치면 지운다.
+                current.sound_only = True
             lib.save(current)
     return stems
 
