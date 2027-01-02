@@ -1122,6 +1122,7 @@ it('편집 미리보기에만 고르기 버튼을 자막보다 위, 전체 화�
   Object.assign(document, { documentElement: { requestFullscreen: async () => {} } })
   ;(element(parent!.tree, (item) => item.props.label === '전체 화면').props.onClick as () => void)(); await parent!.flush()
   expect(element(parent!.tree, (item) => item.props.label === '전체 화면 끝내기')).toBeDefined()
+  expect(element(parent!.tree, (item) => item.props['data-stage-full'] === '')).toBeDefined()
   expect(findElement(parent!.tree, (item) => item.type === PickButtons)).toBeUndefined()
   expect(await shown(false)).not.toContain('LiveVisualizer')
   const practice = await shown(false, { squareView: 'radar' })

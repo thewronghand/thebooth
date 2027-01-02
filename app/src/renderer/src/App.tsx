@@ -94,10 +94,10 @@ export default function App() {
     {error && <p className="fixed inset-x-4 bottom-4 z-10 mx-auto max-w-lg rounded-xl bg-amber-50 p-4 text-sm text-amber-900 shadow-lg" role="alert">{error}</p>}
     <StartScreen api={api} busy={opening.busy} onNew={() => void opening.create()} onOpenDialog={() => void opening.openDialog()} onOpenPath={(path) => void opening.openProject(path)} onSettings={showGeneral} onPrepare={showEnvironment} legacyDeferred={legacyDeferred} onDeferLegacy={() => setLegacyDeferred(true)} onOpenSong={(id) => { if (!opening.busy) opening.openEditor(id) }} onMigratingChange={opening.changeMigrating} onFolderSetupChange={opening.changeFolderGate} videoWait={opening.videoWait} />
   </main>
-  return <div data-main-screen="" className="min-h-(--view-height) bg-surface text-slate-900">
+  return <div data-main-screen="" className="min-h-(--view-height) bg-surface pb-(--dock-height) text-slate-900">
     {opening.dialogs}
     {leave.dialog}
-    {opening.videoWait && <div ref={dock} className="fixed inset-x-0 bottom-0 z-45 bg-surface p-2"><div className="mx-auto max-w-5xl">{opening.videoWait}</div></div>}
+    {opening.videoWait && <div ref={dock} className="fixed inset-x-0 bottom-0 z-45 bg-surface p-2 in-[:root:has([data-stage-full])]:hidden"><div className="mx-auto max-w-5xl">{opening.videoWait}</div></div>}
     <header><div className="mx-auto flex max-w-5xl items-start justify-between gap-8 px-8 pt-8">
       <div className="flex min-w-0 items-center gap-3">
         <AppIcon className="size-10 shrink-0" />

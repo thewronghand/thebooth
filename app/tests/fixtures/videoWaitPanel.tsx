@@ -104,6 +104,13 @@ async function run() {
   await waitFor('기다림 패널', () => panel() !== null)
   await pause(300)
   const editor = look('편집')
+  const stage = document.createElement('div')
+  stage.dataset.stageFull = ''
+  document.body.append(stage)
+  await pause(300)
+  const fullScreen = { shown: shown(panel()!), taken: window.innerHeight - screenBottom('편집') }
+  stage.remove()
+  await pause(300)
   const choice = (name: string) => [...document.querySelectorAll<HTMLElement>('[aria-label="화면 전환"] label')].find((item) => shown(item) && item.textContent?.trim() === name)
   choice('연습')!.click()
   await waitFor('연습 화면', () => document.querySelector('section[aria-label="연습"]') !== null)
@@ -128,6 +135,6 @@ async function run() {
   button('영상 없이 넣기')!.click()
   await waitFor('다시 열기', () => opens.length === 3 && panel() === null)
   await pause(300)
-  return { editor, practice, modal, failed, opens, freed: window.innerHeight - screenBottom('편집') }
+  return { editor, fullScreen, practice, modal, failed, opens, freed: window.innerHeight - screenBottom('편집') }
 }
 Object.assign(window, { runVideoWait: run })
