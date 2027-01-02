@@ -22,9 +22,10 @@ from thebooth.video import RenderError
 
 JobStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 TERMINAL = {"done", "failed", "cancelled"}
-# 모델 받기는 곡 작업과 다른 줄에서 돌아 서로 기다리지 않는다.
-type Lane = Literal["download", "song"]
-LANES: tuple[Lane, ...] = ("download", "song")
+# 줄이 다른 작업은 서로 기다리지 않는다. 내보내기는 몇 분씩 걸리지만 모델을 올리지 않아
+# 그동안 녹음 점수 계산 같은 곡 작업을 함께 돌린다.
+type Lane = Literal["download", "export", "song"]
+LANES: tuple[Lane, ...] = ("download", "export", "song")
 EVENT_LIMIT = 1000
 COMPLETED_LIMIT = 100
 CANCEL_MESSAGE = "취소 요청됨 — 현재 단계가 끝나면 중단합니다"
@@ -39,7 +40,9 @@ def _release_models() -> None:
 
 
 def _lane(kind: str) -> Lane:
-    return "download" if kind == "pull" else "song"
+    if kind == "pull":
+        return "download"
+    return "export" if kind == "export" else "song"
 
 
 class QueueStopped(Exception):
@@ -368,7 +371,7 @@ class JobQueue:
                 # 실패·취소로 끝난 작업은 예외가 모델을 붙잡고 있어 단계 끝에서 비우지 못한다.
                 # 성공한 작업은 단계마다 이미 비웠다.
                 # gc 한 번에 수십 ms라 모든 작업에 돌리지 않는다.
-                # 모델 받기는 모델을 올리지 않고, 그때 도는 곡 작업의 메모리를 건드리면 안 된다.
+                # 다른 줄은 모델을 올리지 않고, 그때 도는 곡 작업의 메모리를 건드리면 안 된다.
                 if lane == "song" and job.status != "done":
                     _release_models()
 

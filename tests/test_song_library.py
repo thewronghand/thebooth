@@ -685,7 +685,7 @@ def test_queued_job_collision_and_cancellation(tmp_path: Path) -> None:
             started.set()
             assert release.wait(5)
 
-        blocker = queue.submit("make", block)
+        blocker = queue.submit("export", block)
         assert started.wait(5)
         payload = {"formats": ["mp3"], "variants": [{"key": 0}], "output_dir": str(tmp_path)}
         try:
