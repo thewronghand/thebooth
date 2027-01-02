@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { hasAlignedLyrics } from '@/features/songs/songLogic'
+import { hasAlignedLyrics, isMaking } from '@/features/songs/songLogic'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
 import { ApiError, errorMessage, type Api, type Song, type TimingBlock, type TimingProblem, type VocalNote } from '@/lib/api'
 import { editedBlocks } from './editedBlocks'
@@ -26,7 +26,7 @@ export function useSongEdits(api: Api, song: Song, { busy, visible, reloadKey, i
   const history = useEditHistory((timingChanged) => { if (timingChanged) setProblems([]); notifyUnsaved() })
   const { edits } = history
   const drafts = edits.timing
-  const songNotes = useSongNotes(api, song.id, song.status.notes, busy || song.status.separation !== 'ready')
+  const songNotes = useSongNotes(api, song.id, song.status.notes, isMaking(song) || song.status.separation !== 'ready')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [timingLoad, setTimingLoad] = useState<{ key: string; api: Api; status: 'ready' | 'error' } | null>(null)
@@ -127,14 +127,15 @@ export function useSongEdits(api: Api, song: Song, { busy, visible, reloadKey, i
 
 export type SongEdits = ReturnType<typeof useSongEdits>
 
-export function useTimingLoad(api: Api, song: Song, busy: boolean, { timingKey, timingSequenceRef, receiveTiming, failTiming }: SongEdits): void {
+export function useTimingLoad(api: Api, song: Song, { timingKey, timingSequenceRef, receiveTiming, failTiming }: SongEdits): void {
+  const making = isMaking(song)
   useAbortableEffect((signal) => {
     const sequence = ++timingSequenceRef.current
-    if (busy || !song.has_lyrics || song.status.alignment !== 'ready') return
+    if (making || !song.has_lyrics || song.status.alignment !== 'ready') return
     void api.getEditorTiming(song.id).then((result) => {
       if (timingSequenceRef.current !== sequence) return
       receiveTiming(result.blocks)
     }).catch((reason: unknown) => { if (timingSequenceRef.current === sequence) failTiming(errorMessage(reason, '타이밍을 불러오지 못했습니다.')) })
     signal.addEventListener('abort', () => { if (timingSequenceRef.current === sequence) timingSequenceRef.current += 1 })
-  }, [api, song.id, song.has_lyrics, song.status.alignment, busy, timingKey, timingSequenceRef, receiveTiming, failTiming])
+  }, [api, song.id, song.has_lyrics, song.status.alignment, making, timingKey, timingSequenceRef, receiveTiming, failTiming])
 }
