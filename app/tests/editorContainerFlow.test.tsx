@@ -253,6 +253,19 @@ it('정렬 실패 도움말이 열려 있으면 편집기에 알려 단축키를
   expect(editor().props.helpOpen).toBe(false)
 })
 
+it('만들기가 끝난 곡을 내보내는 동안 편집기에 같은 타이밍 값을 넘긴다', async () => {
+  const made = snapshot({ id: 'made', kind: 'make', status: 'done' })
+  let current: Song = { ...song, job: null, has_lyrics: true, status: { separation: 'ready', notes: 'ready', alignment: 'ready' }, last_job: made }
+  shared.session = session(current, made); await mountContent(() => current)
+  const reloadKey = () => findElement(content!.tree, (item) => item.type === EditorScreen)!.props.reloadKey
+  const before = reloadKey()
+  expect(before).not.toBeNull()
+  const exporting = snapshot({ id: 'out', kind: 'export', status: 'running' })
+  current = { ...current, job: { job_id: 'out', kind: 'export', status: 'running' }, last_job: exporting }
+  shared.session = session(current, exporting); await update()
+  expect(reloadKey()).toBe(before)
+})
+
 it('편집기는 ffmpeg를 받는 중인지와 끝난 받기를 화면에 그대로 넘긴다', async () => {
   const current: Song = { ...song, job: null, status: { separation: 'ready', notes: 'ready', alignment: 'ready' } }
   shared.session = session(current, null)

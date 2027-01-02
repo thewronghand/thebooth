@@ -983,11 +983,12 @@ describe('편집기 흐름', () => {
     expect(mixer().keyOpen).toBe(false)
   })
   it('늦은 이전 타이밍 조회는 일괄 저장 응답을 덮어쓰지 않는다', async () => {
-    await mount(); await moveKey()
+    let current = song
+    await mount(() => current); await moveKey()
     let finish!: (value: { blocks: TimingBlock[] }) => void
     ;(api.getEditorTiming as ReturnType<typeof vi.fn>).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
-    busy = true; parent!.rerender(); await sync()
-    busy = false; parent!.rerender(); await sync()
+    busy = true; current = { ...song, job: { job_id: 'made', kind: 'make', status: 'running' } }; parent!.rerender(); await sync()
+    busy = false; current = song; parent!.rerender(); await sync()
     const saved = moveBlock(row, 0.05, 10)
     save.mockResolvedValueOnce({ blocks: [saved], problems: [] })
     click(button(parent!.tree, '저장')); await sync()
@@ -1053,6 +1054,18 @@ describe('편집기 흐름', () => {
 
     ;(api.getEditorTiming as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('조회 실패'))
     await mount(); expect(element(parent!.tree, (entry) => entry.type === Timeline).props.emptyState).toBe('error')
+  })
+  it('내보내는 중에 곡을 열어도 타이밍과 음정을 불러온다', async () => {
+    busy = true
+    await mount({ ...song, job: { job_id: 'out', kind: 'export', status: 'running' } })
+    expect(element(parent!.tree, (entry) => entry.type === Timeline).props.blocks).toHaveLength(1)
+    expect(api.getNotes).toHaveBeenCalledOnce()
+  })
+  it('만드는 중에는 타이밍과 음정을 부르지 않는다', async () => {
+    busy = true
+    await mount({ ...song, job: { job_id: 'made', kind: 'make', status: 'running' } })
+    expect(api.getEditorTiming).not.toHaveBeenCalled()
+    expect(api.getNotes).not.toHaveBeenCalled()
   })
   it('저장된 블록 되돌리기는 타임라인에 복원 예정 표시를 남긴다', async () => {
     ;(api.getEditorTiming as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ blocks: [{ ...row, modified: true }] })
