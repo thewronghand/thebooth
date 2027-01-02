@@ -109,14 +109,14 @@ function Ready({ file, recording, result }: { file: PracticeFile; recording: Kep
         {working ? <><span role="status" className="shrink-0">내보내는 중</span><div className="min-w-0 flex-1"><ProgressBar value={exporting.progress} label="내보내기 진행률" /></div></>
           : exporting.saved && <><p role="status" className="min-w-0 flex-1 truncate">{`음악/thebooth에 저장: ${exporting.saved.name}`}</p><IconAction label="공유" icon="share" inverse touch onClick={exporting.share} /></>}
       </div>}
-      <div className="flex flex-col gap-1 landscape:flex-row landscape:items-center landscape:gap-4">
-        <div className="flex min-w-0 flex-1 items-center gap-3 text-sm tabular-nums">
+      <div className="flex flex-col gap-1 landscape:flex-row landscape:flex-wrap landscape:items-center landscape:gap-x-4">
+        <div className="flex min-w-0 flex-1 items-center gap-3 text-sm tabular-nums landscape:min-w-min landscape:grow-999">
           <IconAction label={playing ? '일시 정지' : '다시 듣기'} icon={playing ? 'pause' : 'play'} primary inverse touch onClick={() => { if (playing) replay.pause(); else void play(position >= duration ? 0 : position) }} />
           <span>{clockTime(start + position)}</span>
           <SeekBar position={position} duration={duration} origin={start} onBegin={replay.beginSeek} onMove={replay.moveSeek} onEnd={replay.endSeek} />
           <span>{clockTime(start + duration)}</span>
         </div>
-        <div className="flex items-center gap-3 text-sm">
+        <div className="flex items-center gap-3 text-sm landscape:grow">
           <VoiceSlider className="h-12 min-w-20 flex-1 landscape:w-28" value={replay.voiceDb} onChange={replay.setVoice} />
           <IconAction label="내보내기" icon="export" showLabel inverse touch disabled={working} onClick={() => exporting.start(replay.voiceDb)} />
         </div>
@@ -128,7 +128,7 @@ function Ready({ file, recording, result }: { file: PracticeFile; recording: Kep
 function Score({ final, cut, at, onPlay }: { final: FinalScore; cut: boolean; at: number; onPlay: (start: number) => void }) {
   if ('refusal' in final) return <NoScore refusal={final.refusal} cut={cut} />
   return <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-2 landscape:flex-row landscape:gap-6">
-    <div className="ui-scrollbar flex shrink-0 flex-col items-center justify-center gap-2 landscape:w-44 landscape:overflow-y-auto">
+    <div className="ui-scrollbar flex shrink-0 flex-col items-center justify-center-safe gap-2 landscape:w-44 landscape:overflow-y-auto">
       <div className="flex w-full items-center justify-center gap-8 landscape:flex-col landscape:gap-3">
         <ScoreTotal value={final.score.value} />
         <ScoreFacts scored={final} className="w-36 space-y-2 text-sm landscape:space-y-1" />

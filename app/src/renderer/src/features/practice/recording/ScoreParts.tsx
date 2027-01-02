@@ -28,7 +28,7 @@ export function ScoreNotices({ cut, vocalsSkipped }: { cut: boolean; vocalsSkipp
 }
 
 export function NoScore({ refusal, cut }: { refusal: string; cut: boolean }) {
-  return <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+  return <div className="ui-scrollbar flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-3 overflow-y-auto p-6 text-center">
     <p className="text-sm text-brand-200">최종 점수</p>
     <p className="text-6xl font-bold">–</p>
     <p role="status" className="max-w-md break-keep">{refusal}</p>
