@@ -49,7 +49,7 @@ function answer(route: string, address: URL, body: unknown): Response {
     opens.push(body)
     const deferred = typeof body === 'object' && body !== null && 'defer_video' in body
     return deferred && opens.length > 1
-      ? new Response(JSON.stringify({ error: 'ffmpeg 없음', code: 'video_deferred', name: '아주 긴 이름의 영상 파일.mov' }), { status: 409 })
+      ? new Response(JSON.stringify({ error: 'ffmpeg 없음', code: 'video_deferred', name: '아주 긴 이름의 영상 파일.mp4' }), { status: 409 })
       : new Response(JSON.stringify({ song, recovered: false, restored: false }))
   }
   if (route === 'GET /songs/test/waveform') {
@@ -87,9 +87,10 @@ function onTop(element: Element | null | undefined): boolean {
   const box = element.getBoundingClientRect()
   return element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
 }
-function look() {
+const screenBottom = (name: string) => document.querySelector(`[aria-label="${name}"]:is(section, [role="region"])`)!.getBoundingClientRect().bottom
+function look(screen: string) {
   const box = panel()!.getBoundingClientRect()
-  return { panel: onTop(panel()), cancel: onTop(panel()!.querySelector('button')), width: box.width, offCenter: Math.abs(box.left + box.width / 2 - window.innerWidth / 2), below: window.innerHeight - box.bottom, text: panel()!.innerText }
+  return { panel: onTop(panel()), cancel: onTop(panel()!.querySelector('button')), width: box.width, offCenter: Math.abs(box.left + box.width / 2 - window.innerWidth / 2), gap: box.top - screenBottom(screen), below: window.innerHeight - box.bottom, text: panel()!.innerText }
 }
 
 createRoot(document.getElementById('root')!).render(<LocaleProvider messages={ko}><ToastProvider><RuntimeProvider><SidecarProvider><ModelsProvider><ModelPullRunner /><App /></ModelsProvider></SidecarProvider></RuntimeProvider></ToastProvider></LocaleProvider>)
@@ -102,12 +103,12 @@ async function run() {
   command!({ type: 'open-path', path: '/tmp/b.booth' })
   await waitFor('기다림 패널', () => panel() !== null)
   await pause(300)
-  const editor = look()
+  const editor = look('편집')
   const choice = (name: string) => [...document.querySelectorAll<HTMLElement>('[aria-label="화면 전환"] label')].find((item) => shown(item) && item.textContent?.trim() === name)
   choice('연습')!.click()
   await waitFor('연습 화면', () => document.querySelector('section[aria-label="연습"]') !== null)
   await pause(300)
-  const practice = look()
+  const practice = look('연습')
   choice('편집')!.click()
   await waitFor('편집 화면', () => document.querySelector('section[aria-label="연습"]') === null)
   ;[...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((item) => item.textContent?.trim() === '가사')!.click()
@@ -126,6 +127,7 @@ async function run() {
   const failed = { withoutVideo: onTop(button('영상 없이 넣기')), resume: onTop(button('이어 받기')), text: panel()!.innerText }
   button('영상 없이 넣기')!.click()
   await waitFor('다시 열기', () => opens.length === 3 && panel() === null)
-  return { editor, practice, modal, failed, opens }
+  await pause(300)
+  return { editor, practice, modal, failed, opens, freed: window.innerHeight - screenBottom('편집') }
 }
 Object.assign(window, { runVideoWait: run })

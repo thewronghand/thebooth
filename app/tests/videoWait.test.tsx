@@ -198,7 +198,7 @@ it.each(['창 닫기', '편집기 떠나기'])('음원 넣기 창에서 기다�
   expect(editor.setSource).not.toHaveBeenCalled()
 })
 
-it.each(['노래.mp4', '노래.mov'])('받기가 실패했을 때 영상 없이 넣기를 누르면 %s를 기다리지 않고 한 번 넣는다', async (name) => {
+it.each(['노래.mp4', '노래.webm'])('받기가 실패했을 때 영상 없이 넣기를 누르면 %s를 기다리지 않고 한 번 넣는다', async (name) => {
   const app = await startApp(); await app.drop(name)
   await pull({ kind: 'failed', message: '연결 끊김' }, true)
   await press(app.panel(), 'onWithoutVideo')
@@ -247,7 +247,13 @@ it.each([
   const tip = findElement(tree, (item) => item.type === Tooltip)
   expect(tip !== undefined).toBe(offered)
   if (offered) {
-    expect(tip!.props.content).toBe('소리만 넣어요. 영상은 나중에 음원을 다시 넣어야 보여요')
+    expect(tip!.props.content).toBe('소리만 넣어요. 이 프로젝트에서는 나중에도 영상을 쓸 수 없어요')
     expect(findElement(tip!.props.children as ReactNode, (item) => item.type === Button)?.props.children).toBe('영상 없이 넣기')
   }
+})
+
+it.each([['노래.MP4', true], ['노래.webm', true], ['노래.mov', false], ['노래.m4v', false], ['노래.mkv', false]] as const)('ffmpeg 없이는 읽지 못하는 영상(%s)에는 영상 없이 넣기를 두지 않는다', (name, offered) => {
+  const tree = VideoWaitPanel({ name, phase: { kind: 'failed', message: '연결 끊김' }, onResume: () => {}, onWithoutVideo: () => {}, onCancel: () => {} })
+  expect(findElement(tree, (item) => item.props.children === '영상 없이 넣기') !== undefined).toBe(offered)
+  expect(findElement(tree, (item) => item.props.children === '이어 받기')).toBeDefined()
 })

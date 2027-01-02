@@ -402,3 +402,12 @@ it.each([['없는 것이 있으면 모델 받기를 보인다', false], ['모두
   expect(onMainScreen()).toBe(installed)
   expect(onboardingQueue.getState()).toMatchObject({ pending: installed ? [] : ['htdemucs'], reserved: false })
 })
+
+it('폴더를 저장하다 엔진이 다시 켜지고 폴더 설정도 읽지 못하면, 막아 둔 받기를 풀고 모두 받을 목록에 둔다', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  bridge.getFolderSettings.mockImplementationOnce(async () => { throw new Error('IPC 실패') })
+  onboardingQueue.reserve()
+  await coldStart()
+  expect(onboardingQueue.getState()).toMatchObject({ pending: ['ffmpeg', 'htdemucs', 'whisper-large-v3'], reserved: false })
+  error.mockRestore()
+})

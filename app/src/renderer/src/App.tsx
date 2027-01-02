@@ -24,7 +24,10 @@ import { useApplyEffect } from '@/hooks/useApplyEffect'
 import { syncWindowLayout } from '@/lib/projectFile'
 import { useRuntime } from '@/lib/runtimeContext'
 import { useSidecar } from '@/lib/sidecarContext'
+import { attachBottomDock } from '@/lib/viewHeight'
 import { reportFailure } from '@shared/reportFailure'
+
+const dock = (node: HTMLDivElement | null) => node ? attachBottomDock(node) : undefined
 
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -94,7 +97,7 @@ export default function App() {
   return <div data-main-screen="" className="min-h-(--view-height) bg-surface text-slate-900">
     {opening.dialogs}
     {leave.dialog}
-    {opening.videoWait && <div className="fixed inset-x-4 bottom-4 z-45 mx-auto max-w-lg rounded-xl bg-surface shadow-lg">{opening.videoWait}</div>}
+    {opening.videoWait && <div ref={dock} className="fixed inset-x-0 bottom-0 z-45 bg-surface p-2"><div className="mx-auto max-w-5xl">{opening.videoWait}</div></div>}
     <header><div className="mx-auto flex max-w-5xl items-start justify-between gap-8 px-8 pt-8">
       <div className="flex min-w-0 items-center gap-3">
         <AppIcon className="size-10 shrink-0" />

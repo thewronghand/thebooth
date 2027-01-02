@@ -108,7 +108,9 @@ export function StartScreen({ api, busy, onNew, onOpenDialog, onOpenPath, onSett
         else setFolders(value)
       } catch (reason) {
         reportFailure('[start] 폴더 설정 읽기 실패', reason)
-        if (!signal.aborted) setFolders(null)
+        if (signal.aborted) return
+        if (onboardingQueue.getState().reserved) onboardingQueue.begin(ONBOARDING_MODELS)
+        setFolders(null)
       } finally { stopDeadline() }
     })()
   }, [setFolders, latestFinish])

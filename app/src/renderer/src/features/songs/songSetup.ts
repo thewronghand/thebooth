@@ -10,6 +10,7 @@ function hasExtension(name: string, extensions: readonly string[]): boolean {
 
 export const isSourceFile = (name: string): boolean => hasExtension(name, SOURCE_EXTENSIONS)
 export const isVideoSource = (name: string): boolean => hasExtension(name, VIDEO_SOURCE_EXTENSIONS)
+export const canBeSoundOnly = (name: string): boolean => hasExtension(name, ['mp4', 'webm'])
 
 export interface SetupForm {
   sourcePath: string
