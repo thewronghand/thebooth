@@ -153,13 +153,16 @@ Object.assign(window, { editorPanelCrash: async () => {
   await settle()
   const before = open()
   const status = document.querySelector('[aria-label="믹서"] [role=status]')!
-  const wrapsOnlyBesideInspector = status.getBoundingClientRect().right - status.lastElementChild!.getBoundingClientRect().right + 100
+  const shown = document.createElement('span')
+  shown.textContent = '내보내면 전체 −2.5 dB'
+  status.append(shown)
+  const wrapsOnlyBesideInspector = status.getBoundingClientRect().right - shown.getBoundingClientRect().right + 100
   const extra = document.createElement('div')
   extra.style.width = `${wrapsOnlyBesideInspector}px`; extra.style.height = '16px'
   status.append(extra)
   await settle()
   const grown = open()
-  extra.remove()
+  extra.remove(); shown.remove()
   await settle()
   return [before, grown, open()]
 }, editorStability: async () => {

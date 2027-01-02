@@ -38,6 +38,8 @@ TasteKind = Literal["mr", "vocals", "mix"]
 KINDS: tuple[TasteKind, ...] = ("mr", "vocals", "mix")
 # 폴더 이름: <모델>-<시작(1/100초)>-<길이(초)>-<결과 키 앞 10자>
 TASTE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}-[0-9]{1,9}-[0-9]{1,3}-[0-9a-f]{10}$", re.ASCII)
+# 본 만들기·믹서와 같은 MR 방식. 전 버전이 다른 방식으로 만든 결과는 다시 쓰지 않는다.
+MR_METHOD: MrMethod = "stems"
 SAMPLES_PER_CS = audio.SAMPLE_RATE // 100
 
 
@@ -56,15 +58,8 @@ class Plan:
     model_id: str
     model_key: str
     input_sha: str
-    mr_method: MrMethod
     start_cs: int
     source_stat: tuple[int, int]
-
-
-def mr_method(song: library.Song) -> MrMethod:
-    """본 만들기·믹서와 같은 MR 방식(내보내기 설정, 없으면 stems)."""
-    defaults = song.export_defaults
-    return defaults.mr_method if isinstance(defaults, library.ExportSettings) else "stems"
 
 
 def check_model(model_id: str, models_root: Path, *, installed: bool) -> models.ModelSpec:
@@ -130,9 +125,8 @@ def plan(
     if frames is not None:
         _span(start_cs, frames)
     model_key = pipeline._cache_key(model_id, video_source=library.require_source(song).video)
-    method = mr_method(song)
     input_sha = _input_sha(song)
-    material = json.dumps([VERSION, input_sha, model_key, method, start_cs, SECONDS])
+    material = json.dumps([VERSION, input_sha, model_key, MR_METHOD, start_cs, SECONDS])
     digest = hashlib.sha256(material.encode()).hexdigest()[:10]
     return Plan(
         song.id,
@@ -140,7 +134,6 @@ def plan(
         model_id,
         model_key,
         input_sha,
-        method,
         start_cs,
         _source_stat(lib, song),
     )
@@ -154,7 +147,6 @@ def unchanged(lib: library.Library, song: library.Song, item: Plan) -> bool:
             and _source_stat(lib, song) == item.source_stat
             and pipeline._cache_key(item.model_id, video_source=library.require_source(song).video)
             == item.model_key
-            and mr_method(song) == item.mr_method
         )
     except (OSError, KeyError):
         return False
@@ -223,7 +215,7 @@ def _valid(lib: library.Library, song: library.Song, meta: _Meta, folder: Path) 
     return (
         meta["input_sha"] == _input_sha(song)
         and meta["model_key"] == model_key
-        and meta["mr_method"] == mr_method(song)
+        and meta["mr_method"] == MR_METHOD
         and meta["source_stat"] == stat
         and all((folder / f"{kind}.wav").is_file() for kind in KINDS)
     )
@@ -246,7 +238,6 @@ def _check_unchanged(lib: library.Library, item: Plan) -> library.Song:
         or _source_stat(lib, song) != item.source_stat
         or pipeline._cache_key(item.model_id, video_source=library.require_source(song).video)
         != item.model_key
-        or mr_method(song) != item.mr_method
     ):
         raise ValueError("맛보기 중 원곡이나 설정이 바뀌었습니다. 다시 맛보기를 해 주세요.")
     return song
@@ -305,7 +296,7 @@ def run(
     reporter.stage("write")
     reporter.message("맛보기 결과를 저장하는 중…")
     tracks: dict[TasteKind, audio.Audio] = {
-        "mr": make_mr(excerpt, stems, item.mr_method),
+        "mr": make_mr(excerpt, stems, MR_METHOD),
         "vocals": stems.vocals,
         "mix": excerpt,
     }
@@ -323,7 +314,7 @@ def run(
             "model_id": item.model_id,
             "model_key": item.model_key,
             "input_sha": item.input_sha,
-            "mr_method": item.mr_method,
+            "mr_method": MR_METHOD,
             "source_stat": list(item.source_stat),
             "start": item.start_cs / 100,
             "duration": (last - first) / audio.SAMPLE_RATE,

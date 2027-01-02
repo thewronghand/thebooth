@@ -37,22 +37,22 @@ def test_deleting_song_during_render_does_not_recreate_song(
 
             monkeypatch.setattr(melody, "guide_track", slow_guide)
         elif endpoint == "mr":
-            from thebooth.stems import make_mr
+            make_mr = pipeline.mix_audio
 
             def slow_mr(*args: Any, **kwargs: Any) -> audio.Audio:
                 entered.set()
                 assert release.wait(5)
                 return make_mr(*args, **kwargs)
 
-            monkeypatch.setattr(playback, "make_mr", slow_mr)
+            monkeypatch.setattr(pipeline, "mix_audio", slow_mr)
         else:
             real_mix = pipeline.mix_audio
 
-            def slow_segment(mix: audio.Audio, part: Stems, steps: int, method: Any) -> audio.Audio:
+            def slow_segment(mix: audio.Audio, part: Stems, steps: int, *rest: Any) -> audio.Audio:
                 if mix.shape[1] < full_size:
                     entered.set()
                     assert release.wait(5)
-                return real_mix(mix, part, steps, method)
+                return real_mix(mix, part, steps, *rest)
 
             monkeypatch.setattr(pipeline, "mix_audio", slow_segment)
         base = f"/songs/{song_id}"
@@ -105,11 +105,11 @@ def test_key_rechecks_snapshot_after_excerpt_render(
         full_size = stems.vocals.shape[1]
         real_mix = pipeline.mix_audio
 
-        def slow_segment(mix: audio.Audio, part: Stems, steps: int, method: Any) -> audio.Audio:
+        def slow_segment(mix: audio.Audio, part: Stems, steps: int, *rest: Any) -> audio.Audio:
             if mix.shape[1] < full_size:
                 entered.set()
                 assert release.wait(5)
-            return real_mix(mix, part, steps, method)
+            return real_mix(mix, part, steps, *rest)
 
         monkeypatch.setattr(pipeline, "mix_audio", slow_segment)
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -139,8 +139,7 @@ def test_key_releases_peak_stems_before_copying_preview_stems(
         references: list[weakref.ReferenceType[np.ndarray[Any, Any]]] = []
 
         def observed(*args: Any, **kwargs: Any) -> tuple[Stems, list[melody.Note] | None]:
-            if references:
-                assert references[0]() is None, "곡 전체와 구간 스템 사본이 겹쳤습니다"
+            assert all(held() is None for held in references), "스템 사본이 겹쳤습니다"
             stems, notes = original(*args, **kwargs)
             references.append(weakref.ref(stems.vocals))
             return stems, notes
@@ -152,7 +151,8 @@ def test_key_releases_peak_stems_before_copying_preview_stems(
             json={"semitones": 2, "start": 0, "duration": 1, "mr_method": "stems", "guide": True},
         )
         assert response.status_code == 200
-        assert len(references) == 2
+        # 키 변환, 피크, 구간
+        assert len(references) == 3
 
 
 @pytest.mark.parametrize("endpoint", ["peak", "key"])
@@ -223,11 +223,11 @@ def test_key_rechecks_note_fingerprint_after_excerpt(
         note_key = song.results.notes
         real_mix = pipeline.mix_audio
 
-        def slow(mix: audio.Audio, part: Stems, steps: int, method: Any) -> audio.Audio:
+        def slow(mix: audio.Audio, part: Stems, steps: int, *rest: Any) -> audio.Audio:
             if mix.shape[1] < size:
                 entered.set()
                 assert release.wait(5)
-            return real_mix(mix, part, steps, method)
+            return real_mix(mix, part, steps, *rest)
 
         monkeypatch.setattr(pipeline, "mix_audio", slow)
         with ThreadPoolExecutor(max_workers=1) as pool:

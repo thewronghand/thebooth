@@ -19,6 +19,7 @@ from tests.test_screen_layout import pictured
 from tests.test_server import HEADERS
 from tests.test_song_library import options, renderer, song_client
 from thebooth import library, phone_fonts, portrait, subtitles
+from thebooth.export_settings import PortraitSettings, ScreenSettings
 from thebooth.screen_layout import (
     CINEMA,
     CINEMA_PLAIN,
@@ -39,7 +40,6 @@ from thebooth.screen_layout import (
     ScreenLayout,
     choose_layout,
 )
-from thebooth.song import PortraitSettings, ScreenSettings
 from thebooth.song_export import Drawing
 from thebooth.subtitles.flow import flow_layouts, next_layouts
 from thebooth.subtitles.widths import box_width_factor

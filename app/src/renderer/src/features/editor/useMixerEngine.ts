@@ -1,10 +1,10 @@
 import { useCallback, useRef, useState, useSyncExternalStore, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect'
-import { errorMessage, type Api, type MrMethod, type Song, type Variant } from '@/lib/api'
+import { errorMessage, type Api, type Song, type Variant } from '@/lib/api'
 import { MixerEngine, type PlaybackClock } from './mixerEngine'
 import type { SetMixerError } from './useMixerSettings'
 
-export interface MixerSource { api: Api; song: Song; method: MrMethod; visible: boolean }
+export interface MixerSource { api: Api; song: Song; visible: boolean }
 export interface Playhead {
   position: number; setPosition: Dispatch<SetStateAction<number>>
   playing: boolean; setPlaying: Dispatch<SetStateAction<boolean>>
@@ -24,7 +24,7 @@ function createFailureStore(): FailureStore {
   }
 }
 
-export function useMixerEngine({ api, song, method, visible }: MixerSource, { setPosition, playing, setPlaying, setRepeating }: Playhead, latest: RefObject<{ position: number }>, setError: SetMixerError) {
+export function useMixerEngine({ api, song, visible }: MixerSource, { setPosition, playing, setPlaying, setRepeating }: Playhead, latest: RefObject<{ position: number }>, setError: SetMixerError) {
   const engine = useRef<MixerEngine | null>(null)
   const playingRef = useRef(playing)
   const callbacks = useRef({ setPosition, setPlaying, setRepeating })
@@ -53,9 +53,9 @@ export function useMixerEngine({ api, song, method, visible }: MixerSource, { se
     setWasVisible(visible)
     if (!visible) { setPreview('idle'); setPlaying(false); setRepeating(false) }
   }
-  const [session, setSession] = useState({ api, songId: song.id, visible, method, readyRevision, loadAttempt })
-  if (session.api !== api || session.songId !== song.id || session.visible !== visible || session.method !== method || session.readyRevision !== readyRevision || session.loadAttempt !== loadAttempt) {
-    setSession({ api, songId: song.id, visible, method, readyRevision, loadAttempt })
+  const [session, setSession] = useState({ api, songId: song.id, visible, readyRevision, loadAttempt })
+  if (session.api !== api || session.songId !== song.id || session.visible !== visible || session.readyRevision !== readyRevision || session.loadAttempt !== loadAttempt) {
+    setSession({ api, songId: song.id, visible, readyRevision, loadAttempt })
     setLoadedGuideKey(null); setError('original', null)
     if (visible && readyRevision !== null) { setLoad('1/2'); setError('load', null); setPlayKey(0); setKeyJob(null); setError('key', null) }
     else setLoad('idle')
@@ -76,10 +76,10 @@ export function useMixerEngine({ api, song, method, visible }: MixerSource, { se
     playKeyRef.current = 0
     void (async () => {
       try {
-        await current.loadTrack(api, song.id, 'mr', method, abort.signal)
+        await current.loadTrack(api, song.id, 'mr', abort.signal)
         if (abort.signal.aborted) return
         setLoad('2/2')
-        await current.loadTrack(api, song.id, 'vocals', method, abort.signal)
+        await current.loadTrack(api, song.id, 'vocals', abort.signal)
         if (!abort.signal.aborted) { current.seek(latest.current.position); setLoad('ready') }
       } catch (reason) { if (!abort.signal.aborted) { setLoad('error'); setError('load', errorMessage(reason, '믹서를 준비하지 못했습니다.')) } }
     })()
@@ -90,7 +90,7 @@ export function useMixerEngine({ api, song, method, visible }: MixerSource, { se
       playingRef.current = false; stopPlayback.setPlaying(false); stopPlayback.setRepeating(false); setPreview('idle')
       void current.close()
     })
-  }, [api, song.id, visible, method, readyRevision, loadAttempt, setError, latest, failure, session])
+  }, [api, song.id, visible, readyRevision, loadAttempt, setError, latest, failure, session])
 
   const syncPosition = useCallback(() => callbacks.current.setPosition(clock.current.currentTime), [])
   const markGuideLoaded = useCallback((trackKey: string | null) => setLoadedGuideKey(trackKey), [])

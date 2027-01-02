@@ -119,9 +119,9 @@ def test_export_reuses_shifted_tracks_from_editor(
     calls: list[int] = []
     original = pipeline.mix_audio
 
-    def record(mix: audio.Audio, stems: Any, semitones: int, method: Any) -> audio.Audio:
+    def record(mix: audio.Audio, stems: Any, semitones: int, *rest: Any) -> audio.Audio:
         calls.append(semitones)
-        return original(mix, stems, semitones, method)
+        return original(mix, stems, semitones, *rest)
 
     with fixtures(tmp_path) as client:
         song_id, _ = prepare(client, tmp_path)
@@ -130,20 +130,22 @@ def test_export_reuses_shifted_tracks_from_editor(
             params: dict[str, Any] = {"kind": kind, "scaled": "true", "semitones": 2}
             assert client.get(f"{base}/audio", headers=HEADERS, params=params).status_code == 200
         monkeypatch.setattr(pipeline, "mix_audio", record)
-        options = {
-            "formats": ["mp3"],
-            "variants": [{"key": 2}, {"key": -1}],
-            "guide": False,
-            "save_vocals": True,
-            "output_dir": str(tmp_path / "out"),
-        }
         (tmp_path / "out").mkdir()
-        job = client.post(f"{base}/export", headers=HEADERS, json=options)
-        assert job.status_code == 202, job.text
-        wait_for(client, job.json()["job_id"], "done")
-        # +2는 편집기 결과를 쓰고, 만들어 두지 않은 -1만 새로 바꾼다
-        assert calls == [-1]
-        assert len(list((tmp_path / "out").glob("*.mp3"))) == 4
+        for tracks in (["mr"], ["vocals"], ["mr", "vocals"]):
+            calls.clear()
+            options = {
+                "formats": ["mp3"],
+                "variants": [{"key": 2}, {"key": -1}],
+                "tracks": tracks,
+                "output_dir": str(tmp_path / "out"),
+            }
+            job = client.post(f"{base}/export", headers=HEADERS, json=options)
+            assert job.status_code == 202, job.text
+            wait_for(client, job.json()["job_id"], "done")
+            # +2는 편집기 결과를 쓰고, 만들어 두지 않은 -1만 새로 바꾼다.
+            # 더한 소리는 편집기가 만들어 두지 않는다.
+            assert calls == ([-1] if len(tracks) == 1 else [2, -1])
+        assert len(list((tmp_path / "out").glob("*.mp3"))) == 6
 
 
 def test_peak_reuses_shifted_mr_from_editor(
@@ -152,9 +154,9 @@ def test_peak_reuses_shifted_mr_from_editor(
     calls: list[int] = []
     original = pipeline.mix_audio
 
-    def record(mix: audio.Audio, stems: Any, semitones: int, method: Any) -> audio.Audio:
+    def record(mix: audio.Audio, stems: Any, semitones: int, *rest: Any) -> audio.Audio:
         calls.append(semitones)
-        return original(mix, stems, semitones, method)
+        return original(mix, stems, semitones, *rest)
 
     monkeypatch.setattr(pipeline, "mix_audio", record)
     with fixtures(tmp_path) as client:

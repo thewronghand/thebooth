@@ -49,12 +49,12 @@ it('믹서 트랙 배율 헤더와 키 미리듣기 요청을 전송한다', asy
     .mockResolvedValueOnce(new Response('{"reduction_db":-2.5}'))
     .mockResolvedValueOnce(new Response(new Uint8Array([2]), { headers: { 'X-Thebooth-Gain': '2.5', 'X-Thebooth-Reduction': '-0.8' } }))
   vi.stubGlobal('fetch', fetchMock)
-  const track = await api.mixerTrack('song', 'vocals', 'subtract')
+  const track = await api.mixerTrack('song', 'vocals')
   expect(track.gain).toBe(1.75)
-  expect(fetchMock.mock.calls[0][0].search).toBe('?kind=vocals&mr_method=subtract&scaled=true')
-  expect(await api.previewPeak('song', 'subtract', true, -4)).toEqual({ reduction_db: -2.5 })
-  expect(fetchMock.mock.calls[1][0].search).toBe('?mr_method=subtract&guide=true&guide_db=-4')
-  const body = { semitones: 2, gender: 'm2f' as const, start: 9, duration: 20, mr_method: 'subtract' as const, guide: true, guide_db: -4 }
+  expect(fetchMock.mock.calls[0][0].search).toBe('?kind=vocals&scaled=true')
+  expect(await api.previewPeak('song', true, -4)).toEqual({ reduction_db: -2.5 })
+  expect(fetchMock.mock.calls[1][0].search).toBe('?guide=true&guide_db=-4')
+  const body = { semitones: 2, gender: 'm2f' as const, start: 9, duration: 20, tracks: ['mr' as const, 'vocals' as const], guide: true, guide_db: -4 }
   expect(await api.previewKey('song', body)).toMatchObject({ gain: 2.5, reduction: -0.8 })
   expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual(body)
 })
@@ -62,6 +62,6 @@ it('믹서 트랙 배율 헤더와 키 미리듣기 요청을 전송한다', asy
 it('가이드가 꺼져 있으면 감소량 요청에 가이드 음량을 넣지 않는다', async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response('{"reduction_db":0}'))
   vi.stubGlobal('fetch', fetchMock)
-  await api.previewPeak('song', 'stems', false, -3)
-  expect(fetchMock.mock.calls[0][0].search).toBe('?mr_method=stems&guide=false')
+  await api.previewPeak('song', false, -3)
+  expect(fetchMock.mock.calls[0][0].search).toBe('?guide=false')
 })

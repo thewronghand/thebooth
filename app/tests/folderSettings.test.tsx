@@ -12,6 +12,7 @@ import { WriteHelpView } from '@/components/WriteHelpView'
 import { FolderPreferences, FolderSettingsForm, FolderSetup } from '@/features/start/FolderSettings'
 import { StartScreen } from '@/features/start/StartScreen'
 import { ExportForm } from '@/features/songs/ExportForm'
+import { useInlineExportForm } from './fixtures/exportFormHarness'
 import { ExportModal } from '@/features/songs/ExportModal'
 import { initialExport } from '@/features/songs/songLogic'
 import type { WriteHelp } from '@/lib/folderCheck'
@@ -209,7 +210,7 @@ describe('내보내기 폴더', () => {
     let form = initialExport(null)
     const onChange = vi.fn((next: typeof form | ((previous: typeof form) => typeof form)) => { form = typeof next === 'function' ? next(form) : next })
     const check = vi.fn(async (): Promise<WriteHelp | null> => ({ message: WRITE_BLOCKED_WINDOWS, executables: ['thebooth.exe', 'python.exe'] }))
-    harness = new HookHarness(() => ExportForm({ song, models: [], busy: false, onPrepare: () => {}, onExport: () => {}, value: form, onChange, checkFolder: check }))
+    harness = new HookHarness(() => useInlineExportForm({ song, models: [], busy: false, onPrepare: () => {}, onExport: () => {}, value: form, onChange, checkFolder: check }))
     await settle()
     click('폴더 선택'); await settle()
     expect(check).toHaveBeenCalledWith('/picked')

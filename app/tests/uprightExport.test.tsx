@@ -10,6 +10,7 @@ import { exportScreen, videoSummary } from '@/features/songs/exportScreen'
 import { initialExport } from '@/features/songs/songLogic'
 import type { Api, ExportSettings, Model, Song } from '@/lib/api'
 import { findElement, HookHarness, type Element } from './hookHarness'
+import { useInlineExportForm } from './fixtures/exportFormHarness'
 import { exportDefaults, modelOf, songOf, songSource } from './fixtures'
 
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
@@ -30,26 +31,30 @@ function element(tree: ReactNode, predicate: (item: Element) => boolean): Elemen
 
 describe('내보낼 영상의 방향', () => {
   function form(formats: ExportSettings['formats'], orientation?: 'landscape' | 'portrait', onExport = vi.fn()) {
-    harness = new HookHarness(() => ExportForm({ song, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport, value: { ...initialExport(song.export_defaults), formats }, onChange: () => {}, orientation, api, scene: 7 }))
+    harness = new HookHarness(() => useInlineExportForm({ song, models: [ffmpeg], busy: false, onPrepare: () => {}, onExport, value: { ...initialExport(song.export_defaults), formats }, onChange: () => {}, orientation, api, scene: 7 }))
     return harness
   }
   const choice = () => element(harness!.tree, (item) => item.type === SegmentedControl && item.props['aria-label'] === '영상 방향')
-  const summary = () => element(harness!.tree, (item) => item.type === 'p' && typeof item.props.children === 'string').props.children as string
 
-  it('MP4를 고르지 않으면 잠그고 이유를 달며, 미리보기를 띄우지 않고 가로로 보낸다', async () => {
+  it('MP4를 고르지 않으면 잠그고 이유를 달며, 미리보기는 잠긴 채 남기고 가로로 보낸다', async () => {
     const onExport = vi.fn()
     await form(['mp3'], 'portrait', onExport).flush()
     expect(choice().props).toMatchObject({ disabled: true, value: 'landscape' })
     expect(element(harness!.tree, (item) => item.type === LockTip && findElement(item.props.children as ReactNode, (child) => child.type === SegmentedControl) !== undefined).props.reason).toBe('영상 (MP4)를 고르면 정할 수 있습니다.')
-    expect(findElement(harness!.tree, (item) => item.type === ExportPreview)).toBeUndefined()
+    expect(element(harness!.tree, (item) => item.type === ExportPreview).props.orientation).toBe('landscape')
+    expect(element(harness!.tree, (item) => item.type === 'fieldset' && item.props['aria-label'] === '화면').props.disabled).toBe(true)
     ;(element(harness!.tree, (item) => item.props.children === '내보내기').props.onClick as () => void)()
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ orientation: 'landscape' }))
+  })
+  it('화면은 쓰지만 영상을 만들지 않으면 방향만 흐리게 한다', async () => {
+    const dim = async (formats: ExportSettings['formats']) => { await form(formats).flush(); const { className } = choice().props; harness!.unmount(); return className }
+    expect([await dim(['boothplay']), await dim(['mp3']), await dim(['mp4'])]).toEqual(['opacity-50', undefined, undefined])
   })
   it('세로를 고르면 세로 크기와 화면을 요약하고, 그 방향으로 미리 보고 내보낸다', async () => {
     const onExport = vi.fn()
     await form(['mp4', 'mp3'], 'portrait', onExport).flush()
     expect(choice().props).toMatchObject({ disabled: false, value: 'portrait' })
-    expect(summary()).toMatch(/^1080×1920 · 계기판 · 배경 이미지 · 라이트/)
+    expect(findElement(harness!.tree, (item) => item.props.children === '1080×1920')).toBeDefined()
     expect(element(harness!.tree, (item) => item.type === ExportPreview).props).toMatchObject({ orientation: 'portrait', position: 7 })
     ;(element(harness!.tree, (item) => item.props.children === '내보내기').props.onClick as () => void)()
     expect(onExport).toHaveBeenCalledWith(expect.objectContaining({ orientation: 'portrait', resolution: '1920x1080' }))
@@ -83,13 +88,15 @@ describe('내보내기 미리보기', () => {
     const form: ExportSettings = { ...initialExport(song.export_defaults), layout: 'collage', portrait: { layout: 'duo', box_tone: 'dark', lyric_scale: 80 } }
     expect(exportScreen(song, form, 'landscape')).toMatchObject({ layout: 'collage', squareView: 'radar', lyrics: true })
     expect(exportScreen(song, form, 'portrait')).toMatchObject({ layout: 'duo', boxTone: 'dark', lyricScale: 80, lyrics: true })
-    expect(videoSummary(song, form, 'portrait')).toContain('그림 두 칸 · 배경 이미지 · 다크')
-    expect(videoSummary(song, form, 'portrait')).toContain('가사 80%')
+    const { theme, details } = videoSummary(song, form, 'portrait')
+    expect(theme).toMatch(/Dark$/)
+    expect(details).toEqual(expect.arrayContaining([{ label: '레이아웃', value: '그림 두 칸' }, { label: '가사', value: '80%' }]))
   })
   it('사진이나 영상을 넣은 세로 칸은 요약에서 비주얼라이저로 세지 않는다', () => {
     const filled: Song = { ...song, slot_media: { square: { filename: 'slot-square-1.png', original_name: '바다.png', kind: 'image' } } }
     const form = initialExport(song.export_defaults)
-    expect(videoSummary(song, form, 'portrait')).toContain('Radar')
-    expect(videoSummary(filled, form, 'portrait')).not.toContain('Radar')
+    const drawn = (current: Song) => videoSummary(current, form, 'portrait').details.find(({ label }) => label === '비주얼라이저')?.value
+    expect(drawn(song)).toContain('Radar')
+    expect(drawn(filled)).not.toContain('Radar')
   })
 })

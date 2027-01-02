@@ -239,7 +239,6 @@ def test_names_multi_export_and_preconditions(tmp_path: Path) -> None:
     settings = options(
         tmp_path,
         formats=["mp3", "mp4"],
-        save_vocals=True,
         guide=True,
         variants=[{"key": 0}, {"gender": "f2m", "key": 0}, {"gender": "m2f", "key": -1}],
     )
@@ -247,10 +246,7 @@ def test_names_multi_export_and_preconditions(tmp_path: Path) -> None:
     result = lib.export(song.id, settings, prepared, Drawing(video_renderer=renderer))
     first, second, third = result.variants
     assert first["label"] == "원키" and first["paths"]["mp3"].name == "_CON - 원키 (2).mp3"
-    assert {path.stem for key, path in first["paths"].items() if key != "vocals"} == {
-        "_CON - 원키 (2)"
-    }
-    assert first["paths"]["vocals"].name == "_CON - 원키 (2) 보컬.mp3"
+    assert {path.stem for path in first["paths"].values()} == {"_CON - 원키 (2)"}
     assert second["label"] == "여→남 -5" and third["label"] == "남→여 +5 키 -1"
     assert all(path.is_file() for item in result.variants for path in item["paths"].values())
     assert (tmp_path / "_CON - 원키.ass").read_bytes() == b"existing"
@@ -831,9 +827,9 @@ def test_export_file_created_by_another_process_has_korean_error(
     collided: list[Path] = []
 
     def create_collision(
-        folder: Path, title: str, variant: library.Variant, *, upright: bool
+        folder: Path, title: str, variant: library.Variant, **options: Any
     ) -> dict[str, Path]:
-        paths = original(folder, title, variant, upright=upright)
+        paths = original(folder, title, variant, **options)
         paths["mp3"].write_bytes(b"existing")
         collided.append(paths["mp3"])
         return paths

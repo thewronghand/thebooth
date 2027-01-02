@@ -25,13 +25,13 @@ from tests.test_song_library import make_library, options, renderer, song_client
 from tests.test_video_source import run
 from tests.test_visualizer import _real_ffmpeg
 from thebooth import library, project, song_slot_media, tools
+from thebooth.export_settings import PortraitSettings
 from thebooth.portrait import portrait_slots
 from thebooth.prepared_job import SLOT_FILE_CHANGED, SLOT_FILE_MISSING
 from thebooth.project import workspace
 from thebooth.project.file import digest_of
 from thebooth.screen_layout import DUO, DUO_PLAIN, OUTLINE_AREAS, MediaSlot
 from thebooth.server.state import ServerState
-from thebooth.song import PortraitSettings
 from thebooth.song_export import Drawing
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.frame import frame_events

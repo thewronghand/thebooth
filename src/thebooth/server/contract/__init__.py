@@ -24,6 +24,7 @@ from thebooth.server.contract.editor import (
 )
 from thebooth.server.contract.engine import DeletedModel, FolderProbe, Fonts, Health, Model
 from thebooth.server.contract.jobs import (
+    ExportEstimate,
     JobSnapshot,
     JobStarted,
     RecordedPitch,
@@ -80,6 +81,7 @@ RESPONSES: dict[str, object] = {
     "POST /fs/probe": FolderProbe,
     "POST /songs/{song_id}/make": JobStarted,
     "POST /songs/{song_id}/export": JobStarted,
+    "POST /songs/{song_id}/export/estimate": ExportEstimate,
     "GET /songs/{song_id}/waveform": WaveformRange | Waveform,
     "GET /songs/{song_id}/notes": SongNotes,
     "PUT /songs/{song_id}/notes": SongNotes,

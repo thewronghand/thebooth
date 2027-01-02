@@ -73,7 +73,7 @@ def add_taste_results(app: FastAPI, state: ServerState) -> None:
     def list_tastes(song_id: str) -> object:
         with song_library.lock:
             song = song_library.read(song_id)
-            return {"items": taste.results(song_library, song), "mr_method": taste.mr_method(song)}
+            return {"items": taste.results(song_library, song), "mr_method": taste.MR_METHOD}
 
     @app.get("/songs/{song_id}/taste/source")
     def taste_source(song_id: str, start: float) -> object:

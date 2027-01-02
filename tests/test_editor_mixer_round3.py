@@ -16,7 +16,7 @@ from tests.test_server import HEADERS
 from tests.test_song_library import make_library
 from thebooth import audio, cache, melody, pipeline, song_source
 from thebooth.server import responses
-from thebooth.stems import Stems, make_mr
+from thebooth.stems import Stems
 
 
 def synthetic_stems(folder: Path) -> Stems:
@@ -55,9 +55,9 @@ def test_key_reduction_matches_full_export_and_cache_reuses_whole_key(
         original = pipeline.mix_audio
         lengths: list[tuple[int, int]] = []
 
-        def observe(mix: audio.Audio, part: Stems, semitones: int, method: Any) -> audio.Audio:
+        def observe(mix: audio.Audio, part: Stems, semitones: int, *rest: Any) -> audio.Audio:
             lengths.append((mix.shape[1], semitones))
-            return original(mix, part, semitones, method)
+            return original(mix, part, semitones, *rest)
 
         monkeypatch.setattr(pipeline, "mix_audio", observe)
         url = f"/songs/{song_id}/preview/key"
@@ -73,7 +73,9 @@ def test_key_reduction_matches_full_export_and_cache_reuses_whole_key(
             response = client.post(url, headers={**HEADERS, "Origin": "app://thebooth"}, json=body)
             actual, _ = unpack(response)
             reduction = float(response.headers["x-thebooth-reduction"])
-            assert reduction == pytest.approx(expected[step][1], abs=1e-6)
+            # 키를 바꾼 곡 전체 소리는 16비트 파일로 남겨 다시 쓴다
+            tolerance = 1e-3 if step else 1e-6
+            assert reduction == pytest.approx(expected[step][1], abs=tolerance)
             assert "X-Thebooth-Reduction" in response.headers["access-control-expose-headers"]
             rendered = actual * (10 ** (reduction / 20))
             target = audio.fit_peak(expected[step][0])[
@@ -249,29 +251,17 @@ def test_stream_closes_handle_when_iteration_is_cancelled(
 def test_audio_calculation_releases_lock_and_rechecks_stems(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, endpoint: str
 ) -> None:
-    from thebooth import playback
-
     entered, release = threading.Event(), threading.Event()
     with fixtures(tmp_path) as client:
         song_id, folder = prepare(client, tmp_path)
-        if endpoint == "mr":
-            original_mr = make_mr
+        original_mix = pipeline.mix_audio
 
-            def slow_mr(*args: Any, **kwargs: Any) -> audio.Audio:
-                entered.set()
-                assert release.wait(5)
-                return original_mr(*args, **kwargs)
+        def slow_mix(*args: Any, **kwargs: Any) -> audio.Audio:
+            entered.set()
+            assert release.wait(5)
+            return original_mix(*args, **kwargs)
 
-            monkeypatch.setattr(playback, "make_mr", slow_mr)
-        else:
-            original_mix = pipeline.mix_audio
-
-            def slow_mix(*args: Any, **kwargs: Any) -> audio.Audio:
-                entered.set()
-                assert release.wait(5)
-                return original_mix(*args, **kwargs)
-
-            monkeypatch.setattr(pipeline, "mix_audio", slow_mix)
+        monkeypatch.setattr(pipeline, "mix_audio", slow_mix)
         base = f"/songs/{song_id}"
         with ThreadPoolExecutor(max_workers=2) as pool:
             if endpoint == "mr":

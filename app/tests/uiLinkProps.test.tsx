@@ -6,7 +6,7 @@ import { findElement, HookHarness, type Element } from './hookHarness'
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), ...await import('./hookHarness') }))
 vi.mock('@/lib/modelsContext', () => ({ useModels: () => ({ models: [] }) }))
 import { StartScreen } from '@/features/start/StartScreen'
-import { ExportForm } from '@/features/songs/ExportForm'
+import { useInlineExportForm } from './fixtures/exportFormHarness'
 import { initialExport } from '@/features/songs/songLogic'
 import { songOf, songSource } from './fixtures'
 
@@ -17,12 +17,12 @@ function link(tree: ReactNode, text: string): Element { const result = findEleme
 it('시작 화면과 내보내기의 링크는 문장 색을 상속한다', async () => {
   const api = { recentProjects: async () => { throw new Error('오류') }, legacySongs: async () => [] } as unknown as Api
   const list = new HookHarness(() => StartScreen({ api, busy: false, onNew: () => {}, onOpenDialog: () => {}, onOpenPath: () => {}, onSettings: () => {}, onPrepare: () => {}, legacyDeferred: false, onDeferLegacy: () => {}, onOpenSong: () => {}, onMigratingChange: () => {} }))
-  const form = new HookHarness(() => ExportForm({ song, models: [], busy: false, onPrepare: () => {}, onExport: () => {}, value: { ...initialExport(null), formats: ['mp4'] }, onChange: () => {} }))
+  const form = new HookHarness(() => useInlineExportForm({ song, models: [], busy: false, onPrepare: () => {}, onExport: () => {}, value: { ...initialExport(null), formats: ['mp4'] }, onChange: () => {} }))
   harnesses.push(list, form); await list.flush(); await form.flush()
   for (const item of [link(list.tree, '환경 설정에서 받기'), link(list.tree, '다시 불러오기'), link(form.tree, '환경 설정')]) expect(item.props.color).toBe('inherit')
 })
 it('내보내기의 [환경 설정] 링크는 환경 설정에서 해결할 이유(ffmpeg 미설치)에만 붙는다', async () => {
-  const checking = new HookHarness(() => ExportForm({ song, models: null, busy: false, onPrepare: () => {}, onExport: () => {}, value: { ...initialExport(null), formats: ['mp4'] }, onChange: () => {} }))
+  const checking = new HookHarness(() => useInlineExportForm({ song, models: null, busy: false, onPrepare: () => {}, onExport: () => {}, value: { ...initialExport(null), formats: ['mp4'] }, onChange: () => {} }))
   harnesses.push(checking); await checking.flush()
   expect(findElement(checking.tree, (item) => item.props.appearance === 'link' && item.props.children === '환경 설정')).toBeUndefined()
 })

@@ -23,8 +23,7 @@ interface Props extends Playhead {
 export function useMixer({ api, song, visible, duration, block, onSaved, ...playhead }: Props) {
   const [errorState, setErrors] = useState<Record<MixerErrorKind, string | null>>({ load: null, peak: null, preview: null, guide: null, original: null, save: null, mixerSave: null, playback: null, key: null })
   const setError = useCallback((kind: MixerErrorKind, message: string | null) => setErrors((old) => old[kind] === message ? old : { ...old, [kind]: message }), [])
-  const method = song.export_defaults?.mr_method ?? 'stems'
-  const source: MixerSource = { api, song, method, visible }
+  const source: MixerSource = { api, song, visible }
   const latest = useLatestRef({ position: playhead.position, onSaved })
   const settings = useMixerSettings({ api, song, visible, latest, setError })
   const { controls, setTrack } = settings
@@ -57,7 +56,7 @@ export function useMixer({ api, song, visible, duration, block, onSaved, ...play
     mixer: {
       controls, load, guideLoading: guide.loading, originalLoading, guideSaving: settings.saving, reduction: level.reduction,
       errors: mix.failed ? { ...errorState, load: '믹서를 준비하지 못했습니다.' } : errorState,
-      key: settings.key, gender: settings.gender, preview: mix.preview, method, playKey: mix.playKey, keyLoading: playKey.loading, readyKeys: playKey.readyKeys,
+      key: settings.key, gender: settings.gender, preview: mix.preview, playKey: mix.playKey, keyLoading: playKey.loading, readyKeys: playKey.readyKeys,
       setTrack, commitGuide: settings.commitGuide, toggleGuide: guide.toggle, toggleMute,
       ...transport,
       hearKey: keyPreview.hear, stopPreview: keyPreview.stop, makeKey: playKey.make, cancelKey: playKey.cancel, chooseReadyKey: playKey.chooseReady,

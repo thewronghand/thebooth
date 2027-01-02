@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from thebooth import library
+from thebooth.export_settings import LAYOUT_FIELDS
 from thebooth.server.requests import (
     BackgroundRequest,
     SongCreateRequest,
@@ -13,7 +14,6 @@ from thebooth.server.requests import (
 )
 from thebooth.server.responses import error
 from thebooth.server.state import JobConflict, ServerState
-from thebooth.song import LAYOUT_FIELDS
 
 
 def add_song_source(app: FastAPI, state: ServerState) -> None:

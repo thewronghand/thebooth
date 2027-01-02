@@ -1,4 +1,4 @@
-import type { AnyLayout, ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MediaSlot, MrMethod, PortraitDefaults, Responses, Song, TasteGains, TimingProblem, TrackerColors, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
+import type { AnyLayout, ExportDefaults, ExportFormat, Gender, JobSnapshot, LyricsEditorState, MediaSlot, PortraitDefaults, Responses, Song, TasteGains, TimingProblem, TrackerColors, Variant, VisualizerFrameSpec, VocalNote } from './apiTypes'
 import { holdEngine } from './engineWrites'
 import { noteStartedJob } from './startedJobs'
 
@@ -13,6 +13,7 @@ export type SoundSource = VisualizerFrameSpec['square_source']
 export type SlotName = 'square' | 'second' | 'third' | 'fourth' | 'fifth' | 'sixth'
 export type WideView = VisualizerFrameSpec['wide_view']
 export type LayoutChoice = NonNullable<ExportDefaults['layout']>
+export type ExportTrack = NonNullable<ExportDefaults['tracks']>[number]
 export type VisualizerStyle = VisualizerFrameSpec['style']
 export type ScreenTheme = NonNullable<ExportDefaults['screen_theme']>
 export type LyricsFormat = LyricsEditorState['format']
@@ -22,8 +23,7 @@ export interface ExportSettings {
   variants: Variant[]
   guide: boolean
   guide_level_db: number
-  mr_method: MrMethod
-  save_vocals: boolean
+  tracks: ExportTrack[]
   output_dir: string
   output_dir_picked?: boolean
   file_name?: string | null
@@ -63,7 +63,7 @@ export type ScreenSettingsPatch = Partial<Pick<ExportSettings, 'resolution' | 'b
 export type SourceField = `${SlotName}_source`
 export type SourceQuery = Partial<Record<SourceField, SoundSource>>
 export interface VisualizerSceneQuery extends SourceQuery { square_view: SquareView; wide_view: WideView; second_view?: SquareView; third_view?: SmallView; fourth_view?: SmallView; fifth_view?: SmallView; sixth_view?: SmallView; layout?: AnyLayout; box_tone?: BoxTone; background?: VideoBackground }
-export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; mr_method: MrMethod; guide: boolean; guide_db: number }
+export interface PreviewKeyRequest { semitones: number; gender: Gender; start: number; duration: number; tracks?: ExportTrack[]; guide: boolean; guide_db: number }
 export interface PlaybackData { data: ArrayBuffer; gain: number; reduction?: number }
 export type WaveformKind = 'vocals' | 'mr' | 'original'
 export interface TimingUpdate { index: number; span?: [number, number]; chars?: [number, number][] }
@@ -199,7 +199,8 @@ const songApi = ({ request }: Transport) => ({
   setSlotMedia: (id: string, slot: MediaSlot, path: string, screen: MediaScreen) => request('PUT /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { json: { path }, query: { screen } }),
   deleteSlotMedia: (id: string, slot: MediaSlot, screen: MediaScreen) => request('DELETE /songs/{song_id}/slots/{slot}', { song_id: id, slot }, { query: { screen } }),
   makeSong: (id: string) => request('POST /songs/{song_id}/make', { song_id: id }),
-  exportSong: (id: string, body: ExportRequest) => request('POST /songs/{song_id}/export', { song_id: id }, { json: body })
+  exportSong: (id: string, body: ExportRequest) => request('POST /songs/{song_id}/export', { song_id: id }, { json: body }),
+  estimateExport: (id: string, body: ExportRequest, signal?: AbortSignal) => request('POST /songs/{song_id}/export/estimate', { song_id: id }, { json: body, signal })
 })
 
 const lyricsApi = ({ request }: Transport) => ({
@@ -222,11 +223,11 @@ const soundApi = ({ request, responseFor, mediaUrl }: Transport) => ({
   saveNotes: (id: string, notes: VocalNote[] | null) => request('PUT /songs/{song_id}/notes', { song_id: id }, { json: { notes } }),
   flattenNotes: (id: string, body: FlattenRequest, signal?: AbortSignal) => request('POST /songs/{song_id}/notes/flatten', { song_id: id }, { json: body, signal }),
   audioUrl: (id: string, kind: 'mix' | 'vocals') => mediaUrl(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}`),
-  mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide' | 'original', method: MrMethod, signal?: AbortSignal, semitones = 0) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&mr_method=${method}&scaled=true${semitones ? `&semitones=${semitones}` : ''}`, { signal })),
-  previewPeak: (id: string, method: MrMethod, guide: boolean, db: number, signal?: AbortSignal, semitones = 0) => request('GET /songs/{song_id}/preview/peak', { song_id: id }, {
-    query: { mr_method: method, guide, guide_db: guide ? db : undefined, semitones: semitones || undefined }, signal
+  mixerTrack: async (id: string, kind: 'mr' | 'vocals' | 'guide' | 'original', signal?: AbortSignal, semitones = 0) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/audio?kind=${kind}&scaled=true${semitones ? `&semitones=${semitones}` : ''}`, { signal })),
+  previewPeak: (id: string, guide: boolean, db: number, signal?: AbortSignal, semitones = 0) => request('GET /songs/{song_id}/preview/peak', { song_id: id }, {
+    query: { guide, guide_db: guide ? db : undefined, semitones: semitones || undefined }, signal
   }),
-  playbackKeys: (id: string, method: MrMethod, signal?: AbortSignal) => request('GET /songs/{song_id}/playback/keys', { song_id: id }, { query: { mr_method: method }, signal }),
+  playbackKeys: (id: string, signal?: AbortSignal) => request('GET /songs/{song_id}/playback/keys', { song_id: id }, { signal }),
   previewKey: async (id: string, body: PreviewKeyRequest, signal?: AbortSignal) => playbackData(await responseFor(`/songs/${encodeURIComponent(id)}/preview/key`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }), true)
 })
 
@@ -251,7 +252,7 @@ const tasteApi = ({ request, responseFor }: Transport) => ({
 })
 
 const recordingApi = ({ request, responseFor }: Transport) => ({
-  analyzeRecording: (id: string, recording: string, body: { takes: RecordedTake[]; mr_method: MrMethod }) => request('POST /songs/{song_id}/recordings/{recording_id}/analyze', { song_id: id, recording_id: recording }, { json: body }),
+  analyzeRecording: (id: string, recording: string, body: { takes: RecordedTake[] }) => request('POST /songs/{song_id}/recordings/{recording_id}/analyze', { song_id: id, recording_id: recording }, { json: body }),
   recordedPitch: (id: string, recording: string, signal?: AbortSignal) => request('GET /songs/{song_id}/recordings/{recording_id}/pitch', { song_id: id, recording_id: recording }, { signal }),
   recordedSound: async (id: string, recording: string, kind: 'backing' | 'voice', range: { frame: number; frames: number }, signal?: AbortSignal) => (await responseFor(`${recordingPath(id, recording)}/sound?kind=${kind}&frame=${range.frame}&frames=${range.frames}`, { signal })).arrayBuffer(),
   exportRecording: (id: string, recording: string, body: { output_dir: string; voice_db: number }) => request('POST /songs/{song_id}/recordings/{recording_id}/export', { song_id: id, recording_id: recording }, { json: body })

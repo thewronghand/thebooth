@@ -9,15 +9,16 @@ import sys
 import tempfile
 import time
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, NotRequired, TypedDict
 
 from thebooth import keys, write_access
+from thebooth.export_settings import Variant
 from thebooth.progress import Progress
-from thebooth.song import Variant
+from thebooth.stems import MR_ONLY, Track
 
 _RESERVED = re.compile(
     r"^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", re.I
@@ -47,17 +48,28 @@ def key_label(variant: Variant) -> str:
     return label
 
 
-def _name_paths(folder: Path, base: str, number: str, screen: str) -> dict[str, Path]:
+def _track_label(tracks: Collection[Track]) -> str:
+    """MR만 담은 파일은 이름에 표시하지 않는다."""
+    if "vocals" not in tracks:
+        return ""
+    return " 보컬+MR" if "mr" in tracks else " 보컬"
+
+
+def _name_paths(folder: Path, base: str, screen: str, ending: str) -> dict[str, Path]:
     return {
-        "mp3": folder / f"{base}{number}.mp3",
-        "mp4": folder / f"{base}{screen}{number}.mp4",
-        "ass": folder / f"{base}{screen}{number}.ass",
-        "vocals": folder / f"{base}{number} 보컬.mp3",
+        "mp3": folder / f"{base}{ending}.mp3",
+        "mp4": folder / f"{base}{screen}{ending}.mp4",
+        "ass": folder / f"{base}{screen}{ending}.ass",
     }
 
 
 def available_paths(
-    folder: Path, title: str, variant: Variant, *, upright: bool = False
+    folder: Path,
+    title: str,
+    variant: Variant,
+    *,
+    tracks: Collection[Track] = MR_ONLY,
+    upright: bool = False,
 ) -> dict[str, Path]:
     """`upright`면 영상과 그 자막의 이름에만 「세로」를 붙인다."""
     base = f"{safe_title(title)} - {key_label(variant)}"
@@ -65,7 +77,7 @@ def available_paths(
     number = 1
     while True:
         suffix = "" if number == 1 else f" ({number})"
-        paths = _name_paths(folder, base, suffix, screen)
+        paths = _name_paths(folder, base, screen, suffix + _track_label(tracks))
         if not any(path.exists() or path.is_symlink() for path in paths.values()):
             return paths
         number += 1

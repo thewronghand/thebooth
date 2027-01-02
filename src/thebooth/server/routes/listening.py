@@ -14,6 +14,7 @@ from thebooth.note_ranges import Flattening
 from thebooth.server.requests import FlattenRequest, KeyPreviewRequest, NotesRequest
 from thebooth.server.responses import error, playback_response
 from thebooth.server.state import ServerState
+from thebooth.stems import TRACKS
 from thebooth.visualizer.payload import note_rows
 
 
@@ -229,6 +230,7 @@ def add_key_preview(app: FastAPI, state: ServerState) -> None:
                         method=body.mr_method,
                         guide=body.guide,
                         guide_db=body.guide_db,
+                        tracks=tuple(track for track in TRACKS if track in body.tracks),
                     ),
                     peak_cache,
                 )

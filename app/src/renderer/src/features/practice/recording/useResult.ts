@@ -26,17 +26,16 @@ export function useResult(api: Api, song: Song, recording: KeptRecording, lines:
   const [material, setMaterial] = useState<{ pitch: RecordedPitch; notes: VocalNote[] } | null>(null)
   const [resting, setResting] = useState(recording.scoreError)
   const { snapshot, error } = useJob(jobId)
-  const method = song.export_defaults?.mr_method ?? 'stems'
   const { id, takes } = recording
   useAbortableEffect((signal) => {
     if (resting !== null) return
-    void recordingDesk.startJob(id, api, () => api.analyzeRecording(song.id, id, { takes: takes.map(({ frame, frames, position, semitones }) => ({ frame, frames, position, semitones })), mr_method: method })).then((started) => {
+    void recordingDesk.startJob(id, api, () => api.analyzeRecording(song.id, id, { takes: takes.map(({ frame, frames, position, semitones }) => ({ frame, frames, position, semitones })) })).then((started) => {
       const stop = () => { void api.cancelJob(started).catch(() => {}) }
       if (signal.aborted) { stop(); return }
       signal.addEventListener('abort', stop)
       setJobId(started)
     }).catch((reason: unknown) => { if (!signal.aborted) setFailure(errorMessage(reason, FAILED)) })
-  }, [api, song.id, id, takes, method, attempt, resting])
+  }, [api, song.id, id, takes, attempt, resting])
   const gpuError = snapshot?.detail?.kind === 'gpu' ? snapshot.error ?? FAILED : null
   useApplyEffect(() => { if (gpuError !== null) recordingDesk.scoreStopped(id, gpuError) }, [id, gpuError])
   const done = snapshot?.status === 'done'

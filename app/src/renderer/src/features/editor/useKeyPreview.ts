@@ -6,7 +6,7 @@ import type { SetMixerError } from './useMixerSettings'
 
 interface Playing { guide: TrackControls; reduction: number | null; pause: () => number }
 
-export function useKeyPreview({ api, song, method }: MixerSource, { engine, playingRef, previewRequestRef, load, preview, setPreview, playKey, keyJob }: MixerSession, { setPosition, setPlaying, setRepeating }: Playhead, { guide, reduction, pause }: Playing, setError: SetMixerError) {
+export function useKeyPreview({ api, song }: MixerSource, { engine, playingRef, previewRequestRef, load, preview, setPreview, playKey, keyJob }: MixerSession, { setPosition, setPlaying, setRepeating }: Playhead, { guide, reduction, pause }: Playing, setError: SetMixerError) {
   async function hear(variant: Variant): Promise<void> {
     const current = engine.current; const total = totalSemitones(variant)
     if (!current || load !== 'ready' || reduction === null || total === playKey || Math.abs(total) > 12 || preview !== 'idle' || keyJob !== null) return
@@ -17,7 +17,7 @@ export function useKeyPreview({ api, song, method }: MixerSource, { engine, play
     const abort = new AbortController(); previewRequestRef.current = abort
     try {
       await activation
-      const data = await current.loadPreview(api, song.id, { semitones: variant.key, gender: variant.gender, start: time, duration: 20, mr_method: method, guide: guide.enabled, guide_db: guide.db }, abort.signal)
+      const data = await current.loadPreview(api, song.id, { semitones: variant.key, gender: variant.gender, start: time, duration: 20, guide: guide.enabled, guide_db: guide.db }, abort.signal)
       if (abort.signal.aborted || engine.current !== current) return
       await current.playPreview(data, time)
       if (!abort.signal.aborted && current.playing) { playingRef.current = true; setPosition(time); setPreview('playing'); setPlaying(true) }

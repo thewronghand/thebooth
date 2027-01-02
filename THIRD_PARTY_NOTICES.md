@@ -23,8 +23,8 @@ thebooth는 GPL-3.0-or-later로 배포한다(`LICENSE`). 아래는 레포에 포
 | DotGothic16 (© 2020 The DotGothic16 Project Authors) — RPG 테마의 가나·한자 글꼴. `@fontsource/dotgothic16` 5.3.2의 파일 | SIL Open Font License 1.1 | `app/licenses/dotgothic16/LICENSE` — 설치 파일의 `resources/licenses/dotgothic16/`에 들어간다 |
 | Pretendard (© 2021 Kil Hyung-jin) — Synth·Dither·Akira·Jelly·Riso 테마 글꼴. `pretendard` 1.3.9의 파일 | SIL Open Font License 1.1 | `app/licenses/pretendard/LICENSE` — 설치 파일의 `resources/licenses/pretendard/`에 들어간다 |
 | Archivo (© 2020 The Archivo Project Authors) — Akira 테마의 영문·숫자 글꼴. `@fontsource-variable/archivo` 6.0.3의 파일 | SIL Open Font License 1.1 | `app/licenses/archivo/LICENSE` — 설치 파일의 `resources/licenses/archivo/`에 들어간다 |
-| Synth Display — Synth 테마의 제목 글꼴. Black Han Sans(© 2015 The Black Han Sans Project Authors)를 고친 것으로 `@thewrong/ui` 0.23.0에 들어 있다 | SIL Open Font License 1.1 | `app/licenses/synth-display/LICENSE` — 설치 파일의 `resources/licenses/synth-display/`에 들어간다 |
-| Akira Wide — Akira 테마의 제목·버튼 한글 글꼴. Pretendard(© 2021 Kil Hyung-jin)를 고친 것으로 `@thewrong/ui` 0.23.0에 들어 있다 | SIL Open Font License 1.1 | `app/licenses/akira-wide/LICENSE` — 설치 파일의 `resources/licenses/akira-wide/`에 들어간다 |
+| Synth Display — Synth 테마의 제목 글꼴. Black Han Sans(© 2015 The Black Han Sans Project Authors)를 고친 것으로 `@thewrong/ui` 0.24.0에 들어 있다 | SIL Open Font License 1.1 | `app/licenses/synth-display/LICENSE` — 설치 파일의 `resources/licenses/synth-display/`에 들어간다 |
+| Akira Wide — Akira 테마의 제목·버튼 한글 글꼴. Pretendard(© 2021 Kil Hyung-jin)를 고친 것으로 `@thewrong/ui` 0.24.0에 들어 있다 | SIL Open Font License 1.1 | `app/licenses/akira-wide/LICENSE` — 설치 파일의 `resources/licenses/akira-wide/`에 들어간다 |
 | fflate 0.8.4 (Arjun Barrett) — 폰용 연습 파일 읽기. 폰 앱에만 들어간다 | MIT | npm 배포본의 LICENSE |
 | qr 0.7.2 (Paul Miller) — QR 그리기(PC)와 읽기(폰 앱) | MIT OR Apache-2.0 중 MIT를 고름 | npm 배포본의 LICENSE-MIT |
 | @sentry/core 11.28.0 (Functional Software, Inc.) — 동의한 오류 정보 보내기 | MIT | npm 배포본의 LICENSE |

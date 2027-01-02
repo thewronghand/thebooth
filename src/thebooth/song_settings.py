@@ -5,15 +5,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from thebooth import make_check, models
-from thebooth.song import (
+from thebooth.export_settings import (
     MIXER_FIELDS,
     ExportSettings,
-    MakeSettings,
     ScreenSettings,
-    Song,
     Variant,
     with_mixer_key,
 )
+from thebooth.song import MakeSettings, Song
 
 if TYPE_CHECKING:
     from thebooth.library import Library

@@ -14,11 +14,11 @@ from pathlib import Path
 from tests.flat_options import subtitle_look
 from tests.test_phone_subtitles import UNITS, aligned
 from thebooth import phone_fonts, practice_file, subtitles
+from thebooth.export_settings import PortraitSettings
 from thebooth.melody import Note
 from thebooth.portrait import portrait_slots
 from thebooth.progress import NullProgress
 from thebooth.screen_layout import DUO, FULL, PANEL, MediaSlot
-from thebooth.song import PortraitSettings
 from thebooth.tone import LIGHT
 from thebooth.visualizer.common import LEVEL_RATE, VisualizerStyle
 from thebooth.visualizer.payload import layout_payload, media_boxes, slot_boxes

@@ -18,10 +18,9 @@ async function decode(context: AudioContext, value: PlaybackData): Promise<Pract
 async function openEngine(api: Api, song: Song, options: PracticeOptions, signal: AbortSignal): Promise<PracticeEngine> {
   const context = new AudioContext({ sampleRate: SAMPLE_RATE })
   try {
-    const method = song.export_defaults?.mr_method ?? 'stems'
     const [mr, vocals, notes] = await Promise.all([
-      api.mixerTrack(song.id, 'mr', method, signal).then((value) => decode(context, value)),
-      api.mixerTrack(song.id, 'vocals', method, signal).then((value) => decode(context, value)),
+      api.mixerTrack(song.id, 'mr', signal).then((value) => decode(context, value)),
+      api.mixerTrack(song.id, 'vocals', signal).then((value) => decode(context, value)),
       hasNotes(song) ? api.getNotes(song.id, signal).then((result) => result.notes) : []
     ])
     signal.throwIfAborted()

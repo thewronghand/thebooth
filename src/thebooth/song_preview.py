@@ -18,6 +18,7 @@ from thebooth import (
     video_options,
 )
 from thebooth.audio import SAMPLE_RATE
+from thebooth.export_settings import Countdown, TitleCard
 from thebooth.lyric_words import lyric_words
 from thebooth.portrait import covered_slots
 from thebooth.screen_layout import (
@@ -30,7 +31,7 @@ from thebooth.screen_layout import (
     choose_layout,
     is_portrait,
 )
-from thebooth.song import Countdown, Song, TitleCard, require_source, subtitle_extras
+from thebooth.song import Song, require_source, subtitle_extras
 from thebooth.subtitle_look import SubtitleLook
 from thebooth.subtitles.area import lyrics_area
 from thebooth.timing_batch import TimingProblem, TimingUpdate

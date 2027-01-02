@@ -16,9 +16,12 @@ import numpy as np
 
 from thebooth import atomic_file, audio
 
-TrackKind = Literal["mr", "vocals", "guide", "original"]
+# `mix`는 보컬과 MR을 더한 소리다. 키를 바꾼 미리듣기의 피크를 잴 때만 쓴다.
+TrackKind = Literal["mr", "vocals", "guide", "original", "mix"]
 # 편집기에서 곡 전체를 바꾼 키(0 제외)를 종류별로 몇 개까지 남길지. 내보내기도 이 결과를 다시 쓴다.
 KEY_TRACK_COUNT = 4
+# 더한 소리는 내보내기 창이 첫 번째 키로만 만든다.
+KEY_MIX_COUNT = 1
 # 키 부호(+/-)가 이름 구분자 "-"와 겹치므로 부호를 붙여 읽는다
 _SHIFTED_STEM = re.compile(r"k([+-]\d+)-(.+)")
 
@@ -118,7 +121,7 @@ def remove_wav(path: Path) -> None:
 
 
 def prune_tracks(folder: Path, kind: TrackKind, fingerprint: str, keep: Path) -> None:
-    """지문이 바뀐 결과는 모두, 키를 바꾼 결과는 최근 KEY_TRACK_COUNT개만 남긴다."""
+    """지문이 바뀐 결과는 모두, 키를 바꾼 결과는 최근 몇 개만 남긴다."""
     shifted: list[Path] = []
     for old in folder.glob(f"mixer-{kind}-*.wav"):
         parsed = track_key(old, kind)
@@ -138,6 +141,6 @@ def prune_tracks(folder: Path, kind: TrackKind, fingerprint: str, keep: Path) ->
             return 0
 
     shifted.sort(key=recent, reverse=True)
-    for old in shifted[KEY_TRACK_COUNT:]:
+    for old in shifted[KEY_MIX_COUNT if kind == "mix" else KEY_TRACK_COUNT :]:
         if old != keep:
             remove_wav(old)

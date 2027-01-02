@@ -10,9 +10,9 @@ import os
 import threading
 import wave
 from collections import OrderedDict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 
@@ -27,7 +27,7 @@ from thebooth.playback_files import (
     track_name,
     write_wav,
 )
-from thebooth.stems import MrMethod, Stems, make_mr
+from thebooth.stems import MR_ONLY, TRACKS, MrMethod, Stems, Track
 
 KEY_CACHE_COUNT = 6
 KEY_MARGIN_SECONDS = 1.0
@@ -176,7 +176,7 @@ def track(
     if kind == "original":
         # 원곡 파일 자체를 읽으므로 '원곡에서 보컬 빼기'와 같은 기준으로 지문을 만든다
         method = "subtract"
-    if kind in ("mr", "original") and method == "subtract":
+    if kind in ("mr", "original", "mix") and method == "subtract":
         _check_recovered_source(lib, song)
     need_guide = kind == "guide"
     key_method = None if kind == "vocals" else method
@@ -200,14 +200,10 @@ def track(
         samples = melody.guide_track(notes, stems.vocals, semitones, 0.0)[:1]
     elif kind == "original":
         samples = _source_mix(lib, song, stems)
-    elif method == "stems":
-        samples = (
-            audio.shift_key(stems.accompaniment, semitones) if semitones else stems.accompaniment
-        )
     else:
-        samples = make_mr(_source_mix(lib, song, stems), stems, method)
-        if semitones:
-            samples = audio.shift_key(samples, semitones)
+        mix = stems.accompaniment if method == "stems" else _source_mix(lib, song, stems)
+        tracks = TRACKS if kind == "mix" else MR_ONLY
+        samples = pipeline.mix_audio(mix, stems, semitones, method, tracks)
     temp, gain = write_wav(lib.root, samples)
     try:
         with lib.lock:
@@ -239,17 +235,14 @@ def cached_keys(lib: library.Library, song: library.Song, method: MrMethod) -> l
     return sorted(found["mr"] & found["vocals"])
 
 
-def load_cached(
+def find_cached(
     lib: library.Library,
     song: library.Song,
-    kind: Literal["mr", "vocals"],
+    kind: TrackKind,
     method: MrMethod,
     semitones: int,
-) -> audio.Audio | None:
-    """편집기에서 만들어 둔 키 변경 결과를 읽는다.
-
-    없거나 결과가 바뀌었으면 None을 돌려주고, 내보내기가 새로 만든다.
-    """
+) -> tuple[Path, float] | None:
+    """편집기에서 만들어 둔 키 변경 결과의 파일과 배율. 없거나 결과가 바뀌었으면 None."""
     with lib.lock:
         try:
             current = _checked(lib, song, False)
@@ -259,7 +252,22 @@ def load_cached(
         fingerprint = _fingerprint(
             lib, current, folder, None if kind == "vocals" else method, False
         )
-        found = cached_wav(folder / ".playback" / track_name(kind, semitones, fingerprint))
+        return cached_wav(folder / ".playback" / track_name(kind, semitones, fingerprint))
+
+
+def load_cached(
+    lib: library.Library,
+    song: library.Song,
+    kind: TrackKind,
+    method: MrMethod,
+    semitones: int,
+) -> audio.Audio | None:
+    """편집기에서 만들어 둔 키 변경 결과를 읽는다.
+
+    없거나 결과가 바뀌었으면 None을 돌려주고, 내보내기가 새로 만든다.
+    """
+    with lib.lock:
+        found = find_cached(lib, song, kind, method, semitones)
         if found is None:
             return None
         path, gain = found
@@ -284,6 +292,7 @@ def reduction(
     db: float,
     memo: PeakCache | None = None,
     semitones: int = 0,
+    tracks: Sequence[Track] = MR_ONLY,
 ) -> float:
     if method == "subtract":
         _check_recovered_source(lib, song)
@@ -292,20 +301,26 @@ def reduction(
         folder = lib.folder(song.id)
         fingerprint = _fingerprint(lib, song, folder, method, guide)
         signature = json.dumps(
-            [song.id, fingerprint, method, guide, db if guide else None, semitones]
+            [song.id, fingerprint, method, guide, db if guide else None, semitones, list(tracks)]
         )
         hit = memo.get(signature) if memo is not None else None
         if hit is not None:
             return hit
+    # 키를 바꾼 곡 전체 소리는 파일로 남겨 다시 쓴다. 가이드 음량만 바꿀 때마다 곡 전체 키
+    # 변환을 다시 돌지 않게 한다.
+    shifted = None
+    if semitones:
+        kind: TrackKind = tracks[0] if len(tracks) == 1 else "mix"
+        track(lib, song, kind, method, semitones)
+        shifted = load_cached(lib, song, kind, method, semitones)
+    with lib.lock:
+        _verify(lib, song, method, guide, fingerprint)
         stems, notes = _data(lib, song, guide, copy_stems=True)
-    # 키를 바꿨으면 편집기가 만들어 둔 같은 키의 MR을 다시 쓴다. 가이드 음량만 바꿀 때마다
-    # 곡 전체 키 변환을 다시 돌지 않게 한다(없으면 직접 만든다).
-    shifted = load_cached(lib, song, "mr", method, semitones) if semitones else None
     if shifted is not None and shifted.shape == stems.vocals.shape:
         result = shifted
     else:
         mix = stems.accompaniment if method == "stems" else _source_mix(lib, song, stems)
-        result = pipeline.mix_audio(mix, stems, semitones, method)
+        result = pipeline.mix_audio(mix, stems, semitones, method, tracks)
         del mix
     del shifted
     if notes is not None:
@@ -331,6 +346,7 @@ class KeyClip:
     method: MrMethod
     guide: bool
     guide_db: float
+    tracks: tuple[Track, ...] = MR_ONLY
 
 
 def key_preview(
@@ -341,7 +357,7 @@ def key_preview(
 ) -> tuple[Path, float, float]:
     semitones = keys.total_semitones(clip.gender, clip.steps)
     start, duration = clip.start, clip.duration
-    method, guide, db = clip.method, clip.guide, clip.guide_db
+    method, guide, db, tracks = clip.method, clip.guide, clip.guide_db, clip.tracks
     if method == "subtract":
         _check_recovered_source(lib, song)
     with lib.lock:
@@ -360,11 +376,20 @@ def key_preview(
         last = min(size, first + int(duration * audio.SAMPLE_RATE))
         if last <= first:
             raise ValueError("미리듣기 구간이 너무 짧습니다.")
-        signature = [fingerprint, semitones, first, last, method, guide, db if guide else None]
+        signature = [
+            fingerprint,
+            semitones,
+            first,
+            last,
+            method,
+            guide,
+            db if guide else None,
+            tracks,
+        ]
         key = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
         path = folder / ".playback" / f"key-{key}.wav"
         found = cached_wav(path)
-    value = reduction(lib, song, method, guide, db, memo, semitones)
+    value = reduction(lib, song, method, guide, db, memo, semitones, tracks)
     if found is None:
         # 곡 전체 피크의 사본을 놓은 뒤 구간용 스템을 읽는다.
         with lib.lock:
@@ -375,7 +400,7 @@ def key_preview(
         left, right = max(0, first - margin), min(size, last + margin)
         mix = stems.accompaniment if method == "stems" else _source_mix(lib, song, stems)
         excerpt = Stems(stems.vocals[:, left:right], stems.accompaniment[:, left:right])
-        shifted = pipeline.mix_audio(mix[:, left:right], excerpt, semitones, method)
+        shifted = pipeline.mix_audio(mix[:, left:right], excerpt, semitones, method, tracks)
         result = shifted[:, first - left : last - left]
         if notes is not None:
             full_guide = melody.guide_track(notes, stems.vocals, semitones, db)
